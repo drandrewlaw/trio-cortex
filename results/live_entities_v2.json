@@ -1,0 +1,313 @@
+[
+  {
+    "event_id": "evt_live_ee02d95626ee",
+    "timestamp": "2026-03-24T15:59:01.540097+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street is captured under bright sunlight, featuring a gray Tesla Model Y parked on the curb beside a sidewalk lined with greenery and a wooden fence, with a vintage car parked further down the street and a modern house with a yellow door in the background.",
+    "change": "Vehicle arrived: gray tesla tesla model y, black unknown classic car",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        },
+        {
+          "type": "classic car",
+          "color": "black",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_f6fb4b593c4d",
+    "timestamp": "2026-03-24T15:59:39.565540+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street is captured under bright sunlight, featuring a gray Tesla Model Y parked on the curb beside a neatly trimmed hedge, with a modern gray house and wooden fence in the background, and a blue trash bin nearby.",
+    "change": "Vehicle left: black unknown classic car",
+    "event_type": "vehicle_left",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_f7be9c516966",
+    "timestamp": "2026-03-24T16:00:15.571769+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street on a sunny day, featuring a gray Tesla Model Y parked on the curb beside a sidewalk lined with greenery and a modern house with a gray garage door and yellow trim, with no visible movement or activity.",
+    "change": "Scene changed significantly",
+    "event_type": "activity",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_545fc1a4d3a5",
+    "timestamp": "2026-03-24T16:00:52.056626+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A stationary security camera captures a sunny suburban street with a gray Tesla Model Y parked on the curb, a blue vintage car parked on the sidewalk, and a modern house with a garage door and wooden fence in the background, all under a clear sky with abundant greenery.",
+    "change": "Vehicle arrived: blue vintage classic car",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        },
+        {
+          "type": "classic car",
+          "color": "blue",
+          "brand": "vintage"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_94b07923a580",
+    "timestamp": "2026-03-24T16:01:29.630824+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street is captured by a security camera, showing a gray Tesla Model Y parked on the curb beside a sidewalk lined with greenery and a wooden fence, with a vintage car parked further down the street and a modern house with a garage in the background under a clear, sunny sky.",
+    "change": "Vehicle arrived: black unknown classic car; Vehicle left: blue vintage classic car",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        },
+        {
+          "type": "classic car",
+          "color": "black",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_17041d9694bf",
+    "timestamp": "2026-03-24T16:02:07.576287+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street is captured by a security camera, showing a gray Tesla Model Y parked on the curb beside a neatly trimmed hedge, with a blue trash bin nearby and a modern house featuring a gray garage door and wooden fence in the background under a clear, sunny sky.",
+    "change": "Vehicle left: black unknown classic car",
+    "event_type": "vehicle_left",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_1ad5b00a479b",
+    "timestamp": "2026-03-24T16:03:21.585769+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street on a sunny day, featuring a gray Tesla Model Y parked on the curb beside a neatly trimmed hedge, with a modern house and wooden fence in the background, and no visible movement or activity.",
+    "change": "Vehicle arrived: gray tesla tesla model y",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_72babee406a1",
+    "timestamp": "2026-03-24T16:03:57.577697+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A white garbage truck with environmental messaging is parked on a residential street beside a dark gray Tesla Model Y, with lush greenery and a wooden fence in the background under a clear sky.",
+    "change": "Vehicle arrived: white zeph garbage truck, dark gray tesla electric sedan; Vehicle left: gray tesla tesla model y",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "garbage truck",
+          "color": "white",
+          "brand": "ZEPH",
+          "action": "parked",
+          "security_relevant": true
+        },
+        {
+          "type": "electric sedan",
+          "color": "dark gray",
+          "brand": "Tesla",
+          "action": "parked",
+          "security_relevant": true
+        }
+      ],
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_288739e5ebe8",
+    "timestamp": "2026-03-24T16:04:35.607519+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street is captured under bright sunlight, featuring a gray Tesla Model Y parked on the curb beside a neatly trimmed hedge, with a modern gray house and wooden fence in the background, and a blue trash bin nearby.",
+    "change": "Vehicle arrived: gray tesla tesla model y; Vehicle left: white zeph garbage truck, dark gray tesla electric sedan",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_3d33360c9019",
+    "timestamp": "2026-03-24T16:05:13.628855+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A daytime security camera captures a quiet residential street with a gray Tesla Model Y parked on the curb, a blue trash bin nearby, and a modern house with a gray garage door and yellow accent, all framed by lush greenery and a clear blue sky.",
+    "change": "Scene changed significantly",
+    "event_type": "activity",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_915eabdd17d1",
+    "timestamp": "2026-03-24T16:05:51.591666+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A stationary gray Tesla Model Y is parked on the street in front of a modern house with a gray garage door and wooden fence, under a clear sunny sky with abundant greenery and trees surrounding the area.",
+    "change": "Scene changed significantly",
+    "event_type": "activity",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_e4a50b576d34",
+    "timestamp": "2026-03-24T16:06:27.628968+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A sunny residential street is captured by a security camera, showing a gray Tesla Model Y parked on the curb beside a blue trash can, with a vintage car parked further down the street and a modern house with a gray garage door and wooden fence in the background.",
+    "change": "Vehicle arrived: black unknown classic car",
+    "event_type": "vehicle_arrived",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        },
+        {
+          "type": "classic car",
+          "color": "black",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_92382d66268c",
+    "timestamp": "2026-03-24T16:07:41.651728+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A security camera captures a sunny suburban street with a gray Tesla Model Y parked on the curb, a blue trash can nearby, and a person walking on the sidewalk in the foreground, all framed by lush greenery and a modern house with a garage.",
+    "change": "1 person(s) appeared; Vehicle left: black unknown classic car",
+    "event_type": "person_appeared",
+    "entities": {
+      "persons": [
+        {
+          "attire": "blue jacket, jeans, white sneakers",
+          "gender": "female",
+          "age_group": "adult",
+          "role": "pedestrian",
+          "items": [
+            "phone"
+          ]
+        }
+      ],
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray",
+          "brand": "Tesla"
+        }
+      ],
+      "action": "walking",
+      "security_relevant": false,
+      "people_count": 1
+    }
+  }
+]

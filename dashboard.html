@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trio Knowledge Graph Explorer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e0e0e0; }
+  .header { background: #1a1d27; padding: 20px 32px; border-bottom: 1px solid #2a2d37; display: flex; align-items: center; justify-content: space-between; }
+  .header h1 { font-size: 20px; font-weight: 600; color: #fff; }
+  .header h1 span { color: #2563eb; }
+  .header .status { font-size: 12px; color: #6b7280; }
+  .header .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; margin-right: 6px; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  .controls { display: flex; gap: 12px; margin-bottom: 24px; align-items: center; flex-wrap: wrap; }
+  .controls select, .controls input { background: #1a1d27; border: 1px solid #2a2d37; color: #e0e0e0; padding: 8px 14px; border-radius: 6px; font-size: 14px; }
+  .controls select { min-width: 200px; }
+  .controls input { flex: 1; min-width: 300px; }
+  .controls button { background: #2563eb; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 14px; cursor: pointer; font-weight: 500; }
+  .controls button:hover { background: #1d4ed8; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+  .card { background: #1a1d27; border: 1px solid #2a2d37; border-radius: 10px; padding: 20px; }
+  .card h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: #6b7280; margin-bottom: 12px; }
+  .card .big { font-size: 36px; font-weight: 700; color: #fff; }
+  .card .big.high { color: #22c55e; }
+  .card .big.medium { color: #eab308; }
+  .card .big.low { color: #ef4444; }
+  .card .sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
+  .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .bar-label { font-size: 12px; color: #9ca3af; width: 80px; text-align: right; }
+  .bar-track { flex: 1; height: 20px; background: #252833; border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; transition: width 0.5s; }
+  .bar-fill.blue { background: #2563eb; }
+  .bar-fill.green { background: #22c55e; }
+  .bar-fill.yellow { background: #eab308; }
+  .bar-fill.red { background: #ef4444; }
+  .bar-value { font-size: 12px; color: #e0e0e0; width: 50px; font-variant-numeric: tabular-nums; }
+  .full-width { grid-column: 1 / -1; }
+  .insight { padding: 12px 16px; border-left: 3px solid #2563eb; background: #151821; margin-bottom: 8px; border-radius: 0 6px 6px 0; }
+  .insight.high { border-left-color: #ef4444; }
+  .insight.medium { border-left-color: #eab308; }
+  .insight .type { font-size: 10px; font-weight: 600; text-transform: uppercase; color: #6b7280; }
+  .insight .text { font-size: 13px; color: #d1d5db; margin-top: 4px; line-height: 1.5; }
+  .query-result { background: #151821; border: 1px solid #2563eb33; border-radius: 8px; padding: 20px; margin-top: 16px; }
+  .query-result .question { font-size: 13px; color: #6b7280; margin-bottom: 8px; }
+  .query-result .answer { font-size: 15px; color: #e0e0e0; line-height: 1.6; }
+  .query-result .source { font-size: 11px; color: #2563eb; margin-top: 8px; }
+  .traffic-chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; margin-top: 12px; }
+  .traffic-bar { flex: 1; background: #2563eb; border-radius: 3px 3px 0 0; min-width: 8px; transition: height 0.5s; position: relative; }
+  .traffic-bar:hover { background: #3b82f6; }
+  .traffic-bar .tip { display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: #333; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 10px; white-space: nowrap; margin-bottom: 4px; }
+  .traffic-bar:hover .tip { display: block; }
+  .traffic-labels { display: flex; gap: 3px; margin-top: 4px; }
+  .traffic-labels span { flex: 1; text-align: center; font-size: 9px; color: #6b7280; }
+  .loading { color: #6b7280; font-size: 13px; padding: 40px; text-align: center; }
+  .drink-pills { display: flex; gap: 8px; margin-top: 8px; }
+  .pill { padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 500; }
+  .pill.tall { background: #1e3a5f; color: #60a5fa; }
+  .pill.grande { background: #1e3a2f; color: #4ade80; }
+  .pill.venti { background: #3a1e3f; color: #c084fc; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1><span>Trio</span> Knowledge Graph Explorer</h1>
+  <div class="status" id="status"><span class="dot"></span>Connecting...</div>
+</div>
+
+<div class="container">
+  <!-- Controls -->
+  <div class="controls">
+    <select id="camera" onchange="loadAll()">
+      <option value="">All Cameras</option>
+    </select>
+    <input id="query" type="text" placeholder="Ask a question... e.g. 'is the customer base affluent?'" onkeydown="if(event.key==='Enter')askQuery()">
+    <button onclick="askQuery()">Ask KG</button>
+    <button onclick="reloadKG()" style="background:#22c55e">Reload Live Data</button>
+  </div>
+
+  <!-- Query Result -->
+  <div id="queryResult" style="display:none"></div>
+
+  <!-- KPI Cards -->
+  <div class="grid" id="cards">
+    <div class="loading">Loading knowledge graph...</div>
+  </div>
+</div>
+
+<script>
+const API = 'http://' + window.location.hostname + ':8001';
+
+async function api(path) {
+  const res = await fetch(API + path);
+  return res.json();
+}
+
+async function loadAll() {
+  const camera = document.getElementById('camera').value;
+  const qs = camera ? `?camera=${encodeURIComponent(camera)}` : '';
+
+  const [health, affluence, security, traffic, demographics, intelligence] = await Promise.all([
+    api('/kg/health'),
+    api('/kg/affluence' + qs),
+    api('/kg/security' + qs),
+    api('/kg/traffic' + qs),
+    api('/kg/demographics' + qs),
+    api('/kg/intelligence' + qs),
+  ]);
+
+  document.getElementById('status').innerHTML = `<span class="dot"></span>${health.entities} entities · ${health.cameras.length} cameras`;
+
+  // Populate camera dropdown (once)
+  const sel = document.getElementById('camera');
+  if (sel.options.length <= 1) {
+    health.cameras.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      sel.appendChild(opt);
+    });
+  }
+
+  // Build cards
+  const scoreClass = affluence.affluence_score > 60 ? 'high' : affluence.affluence_score > 25 ? 'medium' : 'low';
+
+  let html = '';
+
+  // Row 1: KPI cards
+  html += `
+    <div class="card">
+      <h3>Affluence Score</h3>
+      <div class="big ${scoreClass}">${affluence.affluence_score}/100</div>
+      <div class="sub">${affluence.affluence_label} · ASP $${affluence.asp} · ${affluence.total_persons} persons</div>
+    </div>
+    <div class="card">
+      <h3>Security Posture</h3>
+      <div class="big ${security.badge_compliance_pct > 70 ? 'high' : security.badge_compliance_pct > 40 ? 'medium' : 'low'}">${security.badge_compliance_pct}%</div>
+      <div class="sub">Badge compliance · ${security.propped_doors} propped doors · ${security.after_hours} after-hours</div>
+    </div>
+  `;
+
+  // Row 2: Attire + Drinks
+  html += `<div class="card">
+    <h3>Visitor Attire</h3>`;
+  const attireTotal = affluence.total_persons || 1;
+  for (const [label, data] of Object.entries(affluence.attire || {})) {
+    const pct = data.pct || 0;
+    const color = label === 'business' ? 'blue' : label === 'uniform' ? 'yellow' : label === 'casual' ? 'green' : 'blue';
+    html += `<div class="bar-row">
+      <span class="bar-label">${label}</span>
+      <div class="bar-track"><div class="bar-fill ${color}" style="width:${Math.max(pct, 1)}%"></div></div>
+      <span class="bar-value">${pct}%</span>
+    </div>`;
+  }
+  html += `</div>`;
+
+  html += `<div class="card">
+    <h3>Drink Size Mix</h3>`;
+  if (Object.keys(affluence.drinks || {}).length > 0) {
+    html += `<div class="drink-pills">`;
+    for (const [size, count] of Object.entries(affluence.drinks)) {
+      html += `<span class="pill ${size}">${size}: ${count}</span>`;
+    }
+    html += `</div>`;
+    html += `<div class="sub" style="margin-top:12px">Average spend: $${affluence.asp} · Food attach: ${affluence.food_attach_pct || 0}%</div>`;
+  } else {
+    html += `<div class="sub">No drink data observed</div>`;
+  }
+  html += `</div>`;
+
+  // Row 3: Traffic chart
+  const hours = traffic.by_hour || {};
+  const maxTraffic = Math.max(...Object.values(hours), 1);
+  html += `<div class="card full-width">
+    <h3>Hourly Traffic · Peak: ${traffic.peak_hour} (${traffic.peak_count} events) · Avg: ${traffic.avg_hourly}/hr</h3>
+    <div class="traffic-chart">`;
+  for (let h = 6; h <= 22; h++) {
+    const key = `${String(h).padStart(2,'0')}:00`;
+    const val = hours[key] || 0;
+    const pct = (val / maxTraffic) * 100;
+    html += `<div class="traffic-bar" style="height:${Math.max(pct, 2)}%"><span class="tip">${key}: ${val}</span></div>`;
+  }
+  html += `</div>
+    <div class="traffic-labels">`;
+  for (let h = 6; h <= 22; h++) html += `<span>${h}</span>`;
+  html += `</div></div>`;
+
+  // Row 4: Security details
+  html += `<div class="card">
+    <h3>Security Events</h3>
+    <div class="bar-row"><span class="bar-label">Unauthorized</span><div class="bar-track"><div class="bar-fill red" style="width:${Math.min(security.unauthorized*10,100)}%"></div></div><span class="bar-value">${security.unauthorized}</span></div>
+    <div class="bar-row"><span class="bar-label">Tailgating</span><div class="bar-track"><div class="bar-fill red" style="width:${Math.min(security.tailgating*10,100)}%"></div></div><span class="bar-value">${security.tailgating}</span></div>
+    <div class="bar-row"><span class="bar-label">Propped</span><div class="bar-track"><div class="bar-fill yellow" style="width:${Math.min(security.propped_doors*10,100)}%"></div></div><span class="bar-value">${security.propped_doors}</span></div>
+    <div class="bar-row"><span class="bar-label">After-hours</span><div class="bar-track"><div class="bar-fill yellow" style="width:${Math.min(security.after_hours*10,100)}%"></div></div><span class="bar-value">${security.after_hours}</span></div>
+    <div class="bar-row"><span class="bar-label">Patrol</span><div class="bar-track"><div class="bar-fill green" style="width:${Math.min(security.patrol_events*10,100)}%"></div></div><span class="bar-value">${security.patrol_events}</span></div>
+  </div>`;
+
+  // Demographics
+  html += `<div class="card">
+    <h3>Demographics</h3>`;
+  const demoTotal = demographics.total || 1;
+  for (const [label, data] of Object.entries(demographics.gender || {})) {
+    html += `<div class="bar-row"><span class="bar-label">${label}</span><div class="bar-track"><div class="bar-fill blue" style="width:${data.pct || 0}%"></div></div><span class="bar-value">${data.pct || 0}%</span></div>`;
+  }
+  html += `<div class="sub" style="margin-top:8px">Age groups:</div>`;
+  for (const [label, data] of Object.entries(demographics.age || {})) {
+    html += `<div class="bar-row"><span class="bar-label">${label}</span><div class="bar-track"><div class="bar-fill green" style="width:${data.pct || 0}%"></div></div><span class="bar-value">${data.pct || 0}%</span></div>`;
+  }
+  html += `</div>`;
+
+  // Row 5: Emergent Intelligence
+  html += `<div class="card full-width">
+    <h3>Emergent Intelligence (${intelligence.insights?.length || 0} patterns detected)</h3>`;
+  if (intelligence.insights && intelligence.insights.length > 0) {
+    for (const i of intelligence.insights) {
+      html += `<div class="insight ${i.severity}">
+        <div class="type">${i.type} · ${i.severity}</div>
+        <div class="text">${i.text}</div>
+      </div>`;
+    }
+  } else {
+    html += `<div class="sub">No emergent patterns detected for this selection.</div>`;
+  }
+  html += `</div>`;
+
+  document.getElementById('cards').innerHTML = html;
+}
+
+async function askQuery() {
+  const q = document.getElementById('query').value.trim();
+  if (!q) return;
+  const camera = document.getElementById('camera').value;
+  const qs = `q=${encodeURIComponent(q)}${camera ? '&camera=' + encodeURIComponent(camera) : ''}`;
+
+  const div = document.getElementById('queryResult');
+  div.style.display = 'block';
+  div.innerHTML = '<div class="query-result"><div class="answer">Querying knowledge graph...</div></div>';
+
+  const data = await api('/kg/query?' + qs);
+  div.innerHTML = `<div class="query-result">
+    <div class="question">Q: ${data.question}</div>
+    <div class="answer">${data.answer}</div>
+    <div class="source">Source: ${data.source}</div>
+  </div>`;
+}
+
+async function reloadKG() {
+  const res = await fetch(API + '/kg/reload', {method: 'POST'});
+  const data = await res.json();
+  alert(`Reloaded: ${data.demo_entities} demo + ${data.live_entities} live = ${data.total} total`);
+  loadAll();
+}
+
+loadAll();
+// Auto-reload every 5 minutes
+setInterval(() => { loadAll(); }, 300000);
+</script>
+</body>
+</html>

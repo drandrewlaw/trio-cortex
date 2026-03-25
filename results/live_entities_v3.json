@@ -1,0 +1,164 @@
+[
+  {
+    "event_id": "evt_7692f433a0e7",
+    "timestamp": "2026-03-24T19:37:09.007524+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street on a sunny day with two parked cars in front of a modern house, surrounded by lush greenery and trees casting shadows, no people or movement detected.",
+    "change": "Unknown vehicle(s): blue unknown car, gray bmw car; [Rule: Unknown vehicle (daytime)]",
+    "severity": "medium",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "gray",
+          "brand": "BMW"
+        },
+        {
+          "type": "car",
+          "color": "blue",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0,
+      "weather": "sunny"
+    },
+    "yolo": {
+      "people_count": 0,
+      "vehicle_count": 2,
+      "by_class": {
+        "car": 1,
+        "truck": 1,
+        "person": 0
+      },
+      "velocity": 0.0,
+      "confidence": 1.0,
+      "raw_detections": 0
+    }
+  },
+  {
+    "event_id": "evt_8924df98cf52",
+    "timestamp": "2026-03-24T19:37:46.488993+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "The scene remains unchanged from the previous frame with no new movement or activity observed.",
+    "change": "Unknown vehicle(s): blue unknown car, gray unknown car; [Rule: Unknown vehicle (daytime)]",
+    "severity": "medium",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "blue",
+          "brand": "unknown"
+        },
+        {
+          "type": "car",
+          "color": "gray",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0,
+      "weather": "sunny",
+      "lighting": "day"
+    },
+    "yolo": {
+      "people_count": 0,
+      "vehicle_count": 2,
+      "by_class": {
+        "car": 2,
+        "person": 0
+      },
+      "velocity": 0.0,
+      "confidence": 1.0,
+      "raw_detections": 0
+    }
+  },
+  {
+    "event_id": "evt_5d67dd516578",
+    "timestamp": "2026-03-24T19:38:24.645881+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "The scene remains static with no new movement or changes in the environment, maintaining the same sunny conditions and parked vehicles as before.",
+    "change": "Unknown vehicle(s): silver unknown car; [Rule: Unknown vehicle (daytime)]",
+    "severity": "medium",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "blue",
+          "brand": "unknown"
+        },
+        {
+          "type": "car",
+          "color": "silver",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0,
+      "weather": "sunny",
+      "lighting": "daylight"
+    },
+    "yolo": {
+      "people_count": 0,
+      "vehicle_count": 2,
+      "by_class": {
+        "car": 1,
+        "truck": 1,
+        "person": 0
+      },
+      "velocity": 0.0,
+      "confidence": 1.0,
+      "raw_detections": 0
+    }
+  },
+  {
+    "event_id": "evt_4225d29144a2",
+    "timestamp": "2026-03-24T19:42:22.908099+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "The scene remains static with no new movement or changes from the previous frame, maintaining the same sunny conditions, parked vehicles, and surrounding greenery.",
+    "change": "Unknown vehicle(s): silver bmw car; [Rule: Unknown vehicle (daytime)]",
+    "severity": "medium",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "silver",
+          "brand": "BMW"
+        },
+        {
+          "type": "car",
+          "color": "blue",
+          "brand": "unknown"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 1,
+      "weather": "sunny",
+      "lighting": "daylight"
+    },
+    "yolo": {
+      "people_count": 1,
+      "vehicle_count": 2,
+      "by_class": {
+        "car": 1,
+        "truck": 1,
+        "person": 1
+      },
+      "velocity": 0.09,
+      "confidence": 0.0,
+      "raw_detections": 1
+    }
+  }
+]

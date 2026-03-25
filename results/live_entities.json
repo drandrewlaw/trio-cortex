@@ -1,0 +1,1457 @@
+[
+  {
+    "event_id": "evt_live_8f62e7e53e4d",
+    "timestamp": "2026-03-24T14:07:58.678001+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black SUV in a garage, and a vintage car parked nearby, with trees and a wooden fence in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_bbfcf12c9c84",
+    "timestamp": "2026-03-24T14:08:58.361001+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the curb, a black BMW SUV in a driveway, and a vintage car parked beside a trash bin, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW SUV",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_95a5110a9f90",
+    "timestamp": "2026-03-24T14:09:59.997343+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black BMW SUV in a garage, and a vintage car parked nearby, with lush greenery and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_b8ff7adadb8f",
+    "timestamp": "2026-03-24T14:10:58.737645+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the curb, a black BMW SUV in a garage, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW SUV",
+          "color": "black"
+        },
+        {
+          "type": "Vintage car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_effddc506596",
+    "timestamp": "2026-03-24T14:11:59.836452+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black BMW parked in a driveway, and a vintage car parked on the sidewalk, with lush greenery and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_b9a63d64f24e",
+    "timestamp": "2026-03-24T14:12:58.688822+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the curb beside a wooden fence, with other vehicles and trash bins nearby.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_59b274151653",
+    "timestamp": "2026-03-24T14:13:57.834542+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the street, with a modern house featuring a garage and wooden fence, and several trash bins nearby.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_5d8ae2afd199",
+    "timestamp": "2026-03-24T14:14:58.707110+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the street, with a modern house featuring a garage and wooden fence in the background, and a few trash bins nearby.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_65da99301b97",
+    "timestamp": "2026-03-24T14:15:59.004621+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A stationary security camera captures a quiet residential street with parked cars, including a gray Tesla and a black BMW, under a partly cloudy sky, with no movement or activity.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_5068fdcfb9a8",
+    "timestamp": "2026-03-24T14:16:57.830920+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a vintage car, and a modern house with a wooden fence and trash bins, under a partly cloudy sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "old car",
+          "color": "blue"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_21932e7edd40",
+    "timestamp": "2026-03-24T14:17:57.892358+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a house with a garage, with a distorted lower portion of the frame.",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "Classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_a9b94abb348d",
+    "timestamp": "2026-03-24T14:18:57.955071+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black BMW in a driveway, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_8831ce8aabe9",
+    "timestamp": "2026-03-24T14:19:57.931414+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb beside a sidewalk, with a modern house and other parked cars in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_97bd86962f9a",
+    "timestamp": "2026-03-24T14:20:57.912924+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the curb, a black BMW SUV in a driveway, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW SUV",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_d92c66d5c548",
+    "timestamp": "2026-03-24T14:21:58.822144+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the curb, a black BMW SUV parked in a driveway, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW SUV",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_8e6542b3cbaf",
+    "timestamp": "2026-03-24T14:22:57.942434+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black BMW in the driveway, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_c9d3e7d3417c",
+    "timestamp": "2026-03-24T14:23:59.891541+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a garage, and surrounding greenery, with a noticeable vertical distortion affecting the lower half of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "old car",
+          "color": "blue"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_5a41c0f63acf",
+    "timestamp": "2026-03-24T14:24:58.916450+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a garage, and surrounding greenery under a clear sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "Mercedes",
+          "color": "blue"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_9e33b8222d71",
+    "timestamp": "2026-03-24T14:25:58.933998+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a driveway with a dark-colored Tesla and a black BMW parked in front of a modern house with a garage, surrounded by trees and trash bins.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "dark gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_44cac9b7e3ca",
+    "timestamp": "2026-03-24T14:26:58.822502+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a garage, and surrounding greenery with a timestamp and camera brand overlay.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_d6b1084986fe",
+    "timestamp": "2026-03-24T14:27:58.624219+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a house with a garage, with a distorted vertical bar effect on the right side of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "Mercedes",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_73baef229035",
+    "timestamp": "2026-03-24T14:28:59.327744+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A security camera captures a residential street scene with parked cars and a house, but the image is distorted with vertical stripes.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "sedan",
+          "color": "black"
+        },
+        {
+          "type": "sedan",
+          "color": "black"
+        },
+        {
+          "type": "sedan",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_7c8a6e8933c1",
+    "timestamp": "2026-03-24T14:29:59.552789+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a modern house with a driveway, several parked cars, and surrounding greenery under bright daylight.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_39c53321ceee",
+    "timestamp": "2026-03-24T14:30:59.551501+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a garage, and surrounding greenery with a timestamp and camera brand overlay.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_461cadb6d18a",
+    "timestamp": "2026-03-24T14:31:58.367308+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a modern house with a driveway, two parked cars, and surrounding greenery under bright sunlight.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_d218567120af",
+    "timestamp": "2026-03-24T14:32:57.907375+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb with a black car and a gray sedan in the driveway, surrounded by greenery and a modern house with a wooden fence.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "Sedan",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_d465f558b0e3",
+    "timestamp": "2026-03-24T14:33:57.888436+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with parked cars, trimmed hedges, and a modern house under bright sunlight, captured by a security camera.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_f74a15663576",
+    "timestamp": "2026-03-24T14:34:57.952357+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with a gray Tesla parked on the curb, surrounded by greenery and a modern house with a garage, under bright sunlight.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_2c25792b9080",
+    "timestamp": "2026-03-24T14:35:57.907309+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with a gray Tesla Model Y parked on the curb, surrounded by greenery and a modern house with a garage, under bright sunlight.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_8f36a3d3be29",
+    "timestamp": "2026-03-24T14:36:58.677250+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, trash bins, and a modern house with trees and a wooden fence, with a noticeable vertical distortion in the lower half of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "sedan",
+          "color": "black"
+        },
+        {
+          "type": "sedan",
+          "color": "black"
+        },
+        {
+          "type": "sedan",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_230c03edf4cb",
+    "timestamp": "2026-03-24T14:37:57.933201+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with a gray Tesla parked on the curb, surrounded by greenery and a modern house with a garage, under a clear sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_9ed1f31ccdd8",
+    "timestamp": "2026-03-24T14:38:58.641762+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a house with a garage, partially obscured by a vertical color distortion effect.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_8bb3d1f42499",
+    "timestamp": "2026-03-24T14:39:58.906217+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a house with a garage, partially obscured by vertical distortion.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "Mercedes",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_cb4390248066",
+    "timestamp": "2026-03-24T14:40:57.892750+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, trash bins, and a modern house with a garage, under a bright, clear sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_dca2cf047c78",
+    "timestamp": "2026-03-24T14:41:58.988822+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black SUV in a driveway, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "classic car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_21f338879993",
+    "timestamp": "2026-03-24T14:42:58.668027+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A security camera captures a residential driveway with parked cars and surrounding greenery, though the image is distorted with vertical color bars.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "sedan",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "sedan",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_fa2a55e9dde8",
+    "timestamp": "2026-03-24T14:43:58.825047+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A security camera captures a residential driveway with parked cars, surrounded by trees and a wooden fence, with a distorted lower portion of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_e82cbdda41f1",
+    "timestamp": "2026-03-24T14:44:58.706725+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a garage, and surrounding greenery with a digital timestamp and logo overlay.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_5c5f0694eb16",
+    "timestamp": "2026-03-24T14:45:57.896216+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A security camera captures a residential street with parked cars and trees, but the lower half of the frame is distorted with vertical color bars.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_285c5eda8518",
+    "timestamp": "2026-03-24T14:46:59.452713+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a garage, and surrounding greenery with a distorted vertical strip on the right side.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_11e4a93bf32e",
+    "timestamp": "2026-03-24T14:47:58.729598+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential driveway with a gray Tesla Model Y parked, surrounded by greenery and a modern house with a wooden fence, under a clear sky with timestamp and camera branding visible.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_7f77c977ff76",
+    "timestamp": "2026-03-24T14:48:58.792487+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the street with a modern house and surrounding greenery, under a clear sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_47683ccc64a2",
+    "timestamp": "2026-03-24T14:49:57.864737+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a modern house with greenery, with a digital timestamp and logo overlay.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "old car",
+          "color": "blue"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_5480050531c4",
+    "timestamp": "2026-03-24T14:50:59.199138+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars, a sidewalk, and a house with a garage, under clear daylight conditions.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_0c2ad851fd88",
+    "timestamp": "2026-03-24T14:51:58.893204+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A security camera captures a quiet residential street with parked cars, including a gray Tesla, under a clear sky, with a distorted lower portion of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_03eaf918edc8",
+    "timestamp": "2026-03-24T14:52:57.902188+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a house with a garage, with a noticeable horizontal color distortion affecting the lower portion of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_9e3d09ddf5f6",
+    "timestamp": "2026-03-24T14:53:57.888909+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, with a modern house and other vehicles in the background, and a digital timestamp overlay.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "Classic Car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_49ae4184f525",
+    "timestamp": "2026-03-24T14:54:59.336283+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, a black sedan in a driveway, and a vintage car parked nearby, with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "Sedan",
+          "color": "black"
+        },
+        {
+          "type": "Vintage Car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_ae43b74fd176",
+    "timestamp": "2026-03-24T14:55:58.995490+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla Model Y parked on the curb, with a modern house and surrounding greenery, under clear daylight conditions.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "SUV",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_1d906af4ee7e",
+    "timestamp": "2026-03-24T14:56:57.893724+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, with other vehicles and a modern house in the background, under clear daylight conditions.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "SUV",
+          "color": "black"
+        },
+        {
+          "type": "Classic Car",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_b22b2a2aa942",
+    "timestamp": "2026-03-24T14:58:57.873017+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing a gray Tesla parked on the curb, with a modern house and surrounding greenery, and a distorted lower portion of the frame.",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_81651d04736b",
+    "timestamp": "2026-03-24T14:59:57.887189+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A residential street scene captured by a security camera, showing parked cars and a house with a modern design, with a horizontal color distortion affecting the lower portion of the frame.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "old car",
+          "color": "blue"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_3548e1aeaa8f",
+    "timestamp": "2026-03-24T15:00:57.884200+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with parked cars and lush greenery, captured under bright daylight with no visible movement or activity.",
+    "entities": {
+      "persons": [],
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        },
+        {
+          "type": "old car",
+          "color": "black"
+        }
+      ],
+      "action": "none",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_696ae1433670",
+    "timestamp": "2026-03-24T15:01:57.899613+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with a gray Tesla parked on the curb, surrounded by greenery and a modern house with a garage, under a clear sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_cb04e7cb66f3",
+    "timestamp": "2026-03-24T15:02:57.916816+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with a gray Tesla Model Y parked on the curb, surrounded by greenery and a modern house with a garage, under a clear sky.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla Model Y",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_ca36b754e9b3",
+    "timestamp": "2026-03-24T15:03:57.908940+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with parked cars, including a blue Tesla and a gray sedan, surrounded by greenery and a modern house with a wooden fence.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "blue"
+        },
+        {
+          "type": "Tesla",
+          "color": "gray"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_a99c84f74e84",
+    "timestamp": "2026-03-24T15:04:57.986465+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with a gray Tesla parked on the curb, a black BMW parked in a garage, and a blue trash bin nearby, all under a clear sky with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  },
+  {
+    "event_id": "evt_live_3adac33a90c4",
+    "timestamp": "2026-03-24T15:05:57.878620+00:00",
+    "camera_id": "cam_home_front",
+    "camera_name": "Home — Front Door",
+    "description": "A quiet residential street with parked cars, including a gray Tesla and a black BMW, under a clear sky with trees and a modern house in the background.",
+    "entities": {
+      "vehicles": [
+        {
+          "type": "Tesla",
+          "color": "gray"
+        },
+        {
+          "type": "BMW",
+          "color": "black"
+        }
+      ],
+      "action": "parked",
+      "security_relevant": false,
+      "people_count": 0
+    }
+  }
+]

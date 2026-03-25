@@ -1,0 +1,164 @@
+{
+  "cam_home_front": {
+    "camera_name": "Home — Front Door",
+    "known_vehicles": [
+      {
+        "entity_type": "vehicle",
+        "key": "silver unknown car",
+        "first_seen": "2026-03-24T21:55:33.578460+00:00",
+        "last_seen": "2026-03-24T21:57:51.177044+00:00",
+        "times_seen": 4,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "blue unknown car",
+        "first_seen": "2026-03-24T21:56:41.786491+00:00",
+        "last_seen": "2026-03-24T21:57:51.177044+00:00",
+        "times_seen": 3,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "black  sedan",
+        "first_seen": "2026-03-24T23:55:11.607991+00:00",
+        "last_seen": "2026-03-25T03:02:14.721068+00:00",
+        "times_seen": 30,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "gray  sedan",
+        "first_seen": "2026-03-24T23:55:11.607991+00:00",
+        "last_seen": "2026-03-25T02:24:22.216131+00:00",
+        "times_seen": 7,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "black  suv",
+        "first_seen": "2026-03-25T00:01:19.019062+00:00",
+        "last_seen": "2026-03-25T03:03:00.798328+00:00",
+        "times_seen": 43,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "silver  sedan",
+        "first_seen": "2026-03-25T00:17:23.543202+00:00",
+        "last_seen": "2026-03-25T01:10:25.142094+00:00",
+        "times_seen": 2,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "dark gray  sedan",
+        "first_seen": "2026-03-25T00:36:07.890995+00:00",
+        "last_seen": "2026-03-25T00:36:07.890995+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "dark gray  suv",
+        "first_seen": "2026-03-25T00:46:16.597340+00:00",
+        "last_seen": "2026-03-25T02:42:33.264601+00:00",
+        "times_seen": 9,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "beige  truck",
+        "first_seen": "2026-03-25T01:43:01.394251+00:00",
+        "last_seen": "2026-03-25T01:43:01.394251+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "beige  hatchback",
+        "first_seen": "2026-03-25T01:46:36.740004+00:00",
+        "last_seen": "2026-03-25T01:46:36.740004+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "gray  suv",
+        "first_seen": "2026-03-25T02:24:22.216131+00:00",
+        "last_seen": "2026-03-25T02:24:22.216131+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "blue  sedan",
+        "first_seen": "2026-03-25T02:24:22.216131+00:00",
+        "last_seen": "2026-03-25T02:24:22.216131+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "black  pickup",
+        "first_seen": "2026-03-25T02:46:31.749526+00:00",
+        "last_seen": "2026-03-25T02:46:31.749526+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "black  truck",
+        "first_seen": "2026-03-25T02:49:11.983461+00:00",
+        "last_seen": "2026-03-25T02:59:08.638943+00:00",
+        "times_seen": 5,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "no vehicle visible  unknown",
+        "first_seen": "2026-03-25T02:52:56.120512+00:00",
+        "last_seen": "2026-03-25T02:52:56.120512+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      }
+    ],
+    "known_persons": [
+      {
+        "entity_type": "person",
+        "key": "casual visitor",
+        "first_seen": "2026-03-24T21:55:33.578460+00:00",
+        "last_seen": "2026-03-24T21:56:41.786491+00:00",
+        "times_seen": 5,
+        "is_regular": true
+      },
+      {
+        "entity_type": "person",
+        "key": "dark hat, white shirt, dark pants, shoulder bag unknown",
+        "first_seen": "2026-03-24T23:55:11.607991+00:00",
+        "last_seen": "2026-03-25T00:01:19.019062+00:00",
+        "times_seen": 2,
+        "is_regular": false
+      },
+      {
+        "entity_type": "person",
+        "key": "light blue polo shirt, dark jeans unknown",
+        "first_seen": "2026-03-25T01:50:54.458613+00:00",
+        "last_seen": "2026-03-25T01:50:54.458613+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      }
+    ],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [
+      "walking",
+      "parked"
+    ],
+    "total_observations": 36,
+    "last_updated": "2026-03-25T03:03:00.798328+00:00"
+  }
+}
