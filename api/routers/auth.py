@@ -47,6 +47,12 @@ DEMO_USERS = {
         "display_name": "Foot Traffic Analytics",
         "role": "traffic_analyst",
     },
+    "test": {
+        "password": "1234",
+        "tenant": "test",
+        "display_name": "Pipeline Test",
+        "role": "test_analyst",
+    },
     "airport": {
         "password": "1234",
         "tenant": "airport",
@@ -108,6 +114,22 @@ TENANT_CONFIG: dict[str, dict] = {
             "What's the current foot traffic volume?",
             "What are the peak hours today?",
             "How does today compare to yesterday?",
+        ],
+    },
+    "test": {
+        "password": "1234",
+        "tenant": "test",
+        "display_name": "Pipeline Test",
+        "role": "test_analyst",
+    },
+    "test": {
+        "dashboard_title": "Pipeline Test Lab",
+        "report_type": "operations",
+        "camera_filter": ["test", "avenue", "benchmark"],
+        "suggested_questions": [
+            "What anomalies were detected?",
+            "How many people walked by?",
+            "Describe the activity pattern.",
         ],
     },
     "airport": {

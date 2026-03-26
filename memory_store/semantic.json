@@ -304,7 +304,6 @@
     ],
     "avg_people_per_hour": 0.0,
     "typical_actions": [
-      "people walking on street",
       "The ambulance is stationary in the street, while pedestrians walk along the sidewalk and people gather outside the pub",
       "The Dublin Fire Brigade ambulance is parked on the street while people walk by.",
       "crowd walking on street",
@@ -313,10 +312,11 @@
       "people walking and standing in a busy street scene",
       "walking",
       "walking in busy street",
-      "walking in street"
+      "walking in street",
+      "walking down the street"
     ],
-    "total_observations": 64,
-    "last_updated": "2026-03-26T21:13:58.989469+00:00"
+    "total_observations": 90,
+    "last_updated": "2026-03-26T21:51:21.485299+00:00"
   },
   "cam_midway_airport": {
     "camera_name": "Chicago Midway — Airport Runway",
@@ -344,54 +344,6 @@
         "last_seen": "2026-03-26T19:34:13.125991+00:00",
         "times_seen": 1,
         "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "black  truck",
-        "first_seen": "2026-03-26T21:25:27.850451+00:00",
-        "last_seen": "2026-03-26T21:25:27.850451+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "black  car",
-        "first_seen": "2026-03-26T21:25:27.850451+00:00",
-        "last_seen": "2026-03-26T21:25:27.850451+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "white  van",
-        "first_seen": "2026-03-26T21:36:57.391846+00:00",
-        "last_seen": "2026-03-26T21:36:57.391846+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "red  car",
-        "first_seen": "2026-03-26T21:36:57.391846+00:00",
-        "last_seen": "2026-03-26T21:36:57.391846+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "silver  car",
-        "first_seen": "2026-03-26T21:36:57.391846+00:00",
-        "last_seen": "2026-03-26T21:36:57.391846+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "dark  car",
-        "first_seen": "2026-03-26T21:36:57.391846+00:00",
-        "last_seen": "2026-03-26T21:36:57.391846+00:00",
-        "times_seen": 1,
-        "is_regular": false
       }
     ],
     "known_persons": [],
@@ -405,11 +357,22 @@
       "static view of airport runway",
       "none",
       "driving",
-      "A person in a black t-shirt carrying a black bag is walking near a black pickup truck on a road near an airport",
-      "vehicles moving on road",
-      "cars parked on wet road"
+      "A person in a black t-shirt carrying a black bag is walking near a black pickup truck on a road near an airport"
     ],
-    "total_observations": 30,
-    "last_updated": "2026-03-26T21:40:23.130667+00:00"
+    "total_observations": 22,
+    "last_updated": "2026-03-26T19:40:58.109744+00:00"
+  },
+  "cam_test_video": {
+    "camera_name": "Test — Street Camera Video",
+    "known_vehicles": [],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [],
+    "total_observations": 10,
+    "last_updated": "2026-03-26T21:55:51.388406+00:00"
   }
 }
