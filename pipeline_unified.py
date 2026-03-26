@@ -68,6 +68,7 @@ class UnifiedPipeline:
         from cortex.memory_agent import MemoryAgent
         from cortex.scene_tracker import SceneTracker
         from cortex.entity_tracker import EntityTracker
+        from cortex.synthesis import SynthesisEngine
 
         mem_dir = str(Path(__file__).parent / "memory_store")
         self.memory = AgentMemory(mem_dir)
