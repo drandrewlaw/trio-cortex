@@ -275,3 +275,29 @@ insights (id, camera_id, type, confidence, signals_json,
 -- LLM-generated daily/weekly summaries
 digests (id, camera_id, period, summary, insights_json, created_at)
 ```
+
+## Four-Layer Cognitive Model
+
+```
+Layer 1: PERCEPTION (感知)    — pixel-level change detection
+  Stream → Hash → MOG2 → "something moved"
+  Output: motion events, frames
+
+Layer 2: EXTRACTION (提取)    — semantic understanding  
+  YOLO → VLM → "it's a black Tesla Model Y, person in blue jacket"
+  Output: entities, descriptions, counts
+
+Layer 3: MEMORY (记忆)        — temporal association
+  Semantic + Episodic → "I've seen this car 30 times, it's regular"
+  Output: known entities, baselines, episode history
+
+Layer 4: SYNTHESIS (综合)     — meaning & intelligence
+  Baseline + Dwell + Pattern → "this van has been here 2h, unusual"
+  Output: insights, alerts, digests, patterns
+```
+
+Each layer adds a dimension of understanding:
+  Perception: pixel changes
+  Extraction: what is it
+  Memory:     have I seen it before
+  Synthesis:  what does it mean

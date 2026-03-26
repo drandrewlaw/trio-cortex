@@ -77,6 +77,7 @@ def create_app() -> FastAPI:
         metrics,
         report_export,
         reports,
+        system_metrics,
     )
 
     app.include_router(auth.router)
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     app.include_router(alerts.router)
     app.include_router(auto_alerts.router)
     app.include_router(chat.router)
+    app.include_router(system_metrics.router)
 
     # ── Include trio-core inference router ─────────────────────────────────
     # This allows the cortex server to also serve inference endpoints,

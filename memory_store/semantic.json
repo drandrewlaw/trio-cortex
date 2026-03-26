@@ -304,18 +304,19 @@
     ],
     "avg_people_per_hour": 0.0,
     "typical_actions": [
-      "walking",
-      "people walking on street, ambulance driving",
       "ambulance parked on street, people walking around",
       "standing",
       "people walking on street",
       "The ambulance is stationary in the street, while pedestrians walk along the sidewalk and people gather outside the pub",
       "The Dublin Fire Brigade ambulance is parked on the street while people walk by.",
       "crowd walking on street",
-      "people walking on a busy street at night"
+      "people walking on a busy street at night",
+      "walking on street",
+      "people walking and standing in a busy street scene",
+      "walking"
     ],
-    "total_observations": 30,
-    "last_updated": "2026-03-26T20:15:27.263068+00:00"
+    "total_observations": 48,
+    "last_updated": "2026-03-26T20:39:37.420610+00:00"
   },
   "cam_midway_airport": {
     "camera_name": "Chicago Midway — Airport Runway",
