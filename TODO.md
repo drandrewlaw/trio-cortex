@@ -1,86 +1,66 @@
 # Trio Enterprise — TODO
 
-## ~~P0-1: Pipeline Unification~~ ✅ DONE (2026-03-26)
+## Done ✅
 
-5 cameras on unified pipeline architecture:
-- home/xyzz → RTSP (real Reolink)
-- foottraffic/1234 → EarthCam Times Square Street (NYC)
-- security/1234 → EarthCam Marco Island Bike Shop (FL)
-- fund/1234 → EarthCam Dublin Temple Bar (Ireland)
-- airport/1234 → EarthCam Chicago Midway Airport (IL)
+- Pipeline Unification — 5 cameras, unified 6-layer architecture
+- trio-core Open Source — public on GitHub, 4-round review, BFG cleaned
+- Shared Inference — VLM+YOLO loaded once, pipelines ~80MB each
+- Synthesis Engine v1 — baseline + dwell + pattern mining + anomaly scoring
+- Entity Identity — spatial anchoring + appearance key + user labeling
+- System Metrics — /status page with 4-layer dashboard + hardware gauges
+- GLOSSARY.md — standardized metric definitions
+- Autoresearch — 8 experiments, best config found (78.9/100)
+- EarthCam continuous stream — MOG2 motion detection (was polling)
+- SOTA pipeline — hash + MOG2 + YOLO gate + temporal context
 
-Old pipelines deleted. Only pipeline_unified.py remains.
-Shared inference via trio-core API (~80MB per pipeline).
+## P0: Scene Understanding (next)
 
-## ~~P0-2: trio-core Open Source~~ ✅ DONE (2026-03-26)
+### Research: World Model vs Specific Modules
+- Investigating: is "Routine Detector → Event Classifier → Procedural Learning" the right abstraction?
+- Or should we build a more general "Scene World Model" that subsumes all three?
+- Key question: what approach works for ANY scene type (home/retail/security/airport)?
+- Agent researching SOTA: CoALA, world models, scene graphs, Palantir ontology
 
-- Stripped to pure inference engine (-5163 lines of application code)
-- 4-round multi-persona review (Security Expert, ML Engineer, Tech Beginner, OSS Contributor)
-- BFG cleaned git history (IPs, passwords, DB blobs removed)
-- README 8/10 score: quickstart, glossary, troubleshooting, examples
-- Security fixes: code injection, body limits, timing attack, tracker bug
-- GitHub: public, issue templates, good-first-issues, SECURITY.md
-- https://github.com/machinefi/trio-core — PUBLIC
+### Pending Implementation (after research)
+- [ ] Per-entity routine learning ("Tesla leaves 8am Mon-Fri")
+- [ ] Event classification (routine vs noteworthy vs anomaly, per entity+time)
+- [ ] User feedback loop (dismiss/confirm → adjust rules)
+- [ ] Scene-specific semantic templates (Home vs Finance vs Security)
+- [ ] Temporal escalation ("3rd time in 7 days → CRITICAL")
+- [ ] Proactive intelligence ("package uncollected 30min → remind")
 
-## P0-3: Intelligence Synthesis Layer — NEXT
+### Wow Moment Test Cases
+1. Home: "未知人在门口站4分钟后离开，像快递员但没包裹"
+2. Finance: "SBUX周二午餐连续3周下降 vs 公司指引SSS +3%"
+3. Security: "Badge #4472第3次非工作时间进Server Room，无工单"
 
-5 pipelines producing data. Build the "wow" layer:
-- [ ] Temporal Analyzer: hourly/daily/weekly trends, period-over-period comparison
-- [ ] Pattern Miner: recurring entities (e.g. "delivery at 3:30pm daily")
-- [ ] Duration Tracker: entity dwell time (e.g. "van parked for 2 hours")
-- [ ] Intelligence Synthesizer: natural language briefs combining all signals
-- [ ] Proactive Alerts: push notifications, daily summaries, weekly reports
-- [ ] Airport cross-correlation: VLM aircraft detection + FlightAware API → flight ID
-- [ ] Goal: "event logger" → "intelligence platform"
+## P1: Frontend + UX
 
-## P1: This Week
+- [ ] Synthesis insights → Dashboard intelligence feed
+- [ ] Analytics: baseline band on traffic chart
+- [ ] Alerts: show insights not raw events
+- [ ] Ask Trio: inject daily insights into chat context
+- [ ] Entity management UI (name entities, set labels)
 
-### Frontend
-- [ ] Scene-specific analytics views for fund/security/airport
-- [ ] Airport dashboard: aircraft count, movements/hour
-- [ ] Fund dashboard: foot traffic trend, demographics
-- [ ] Security dashboard: incident timeline, vehicle dwell time
-- [ ] Start Cloudflare tunnel for public demo
+## P2: Autoresearch Productization
 
-### trio-core OSS Growth
-- [ ] GitHub Actions CI (pytest + ruff on push)
-- [ ] Respond to first issues/PRs
-- [ ] HackerNews / Reddit launch post
-- [ ] PyPI publish v0.9.0 with inference_server
-
-### Code Hygiene
-- [ ] Commit + push trio-cortex latest (api/ moved here)
-- [ ] Commit + push trio-console latest
-- [ ] Update ARCHITECTURE.md with 5-pipeline setup
-
-## P2: Next Week
-
-### Autoresearch Productization
-- [ ] Grounding DINO + SAM for auto-labeling ($0/camera)
+- [ ] Grounding DINO + SAM auto-labeling ($0/camera)
 - [ ] Optuna Bayesian optimization
 - [ ] Drift detection (KL divergence)
-- [ ] Auto-tune API: POST /api/cameras/{id}/auto-tune
-- [ ] "Plug camera, magic happens"
+- [ ] Auto-tune API endpoint
+- [ ] Adaptive motion sensitivity (self-feedback)
 
-### Data Sources
-- [ ] UCF-Crime dataset for diverse security scenarios
-- [ ] FlightAware API for airport cross-correlation
-- [ ] More EarthCam sources
+## P3: Multi-Agent + Scaling
 
-## P3: Monthly
-
-### Multi-Agent Camera Intelligence
 - [ ] Cross-camera entity linking
-- [ ] Temporal reasoning across cameras
-- [ ] Unified knowledge graph
-- [ ] Mirofish-inspired multi-agent discussion
+- [ ] Multi-agent knowledge fusion (Mirofish-inspired)
+- [ ] External data enrichers (weather, flight, calendar APIs)
+- [ ] Airport FlightAware cross-correlation
+- [ ] VLM model upgrade (wait for mlx-community Qwen3.5)
 
-### VLM
-- [ ] Wait for mlx-community Qwen3.5-VL official quantization
-- [ ] Per-scene model selection
-- [ ] Re-run autoresearch with new models
+## P4: Enterprise
 
-### Enterprise
 - [ ] SSO / RBAC (LiteLLM enterprise model)
 - [ ] Audit logging
 - [ ] Multi-GPU inference scaling
+- [ ] Prometheus metrics endpoint
