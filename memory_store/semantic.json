@@ -364,7 +364,48 @@
   },
   "cam_bikeshop": {
     "camera_name": "Marco Island — Bike Shop Security",
-    "known_vehicles": [],
+    "known_vehicles": [
+      {
+        "entity_type": "vehicle",
+        "key": "white  truck",
+        "first_seen": "2026-03-26T21:20:27.599099+00:00",
+        "last_seen": "2026-03-26T21:20:27.599099+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "white  car",
+        "first_seen": "2026-03-26T21:20:27.599099+00:00",
+        "last_seen": "2026-03-26T21:23:39.039537+00:00",
+        "times_seen": 2,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "yellow  bicycle",
+        "first_seen": "2026-03-26T21:20:27.599099+00:00",
+        "last_seen": "2026-03-26T21:20:27.599099+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "dark grey  pickup truck",
+        "first_seen": "2026-03-26T21:23:39.039537+00:00",
+        "last_seen": "2026-03-26T21:23:39.039537+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "silver  pickup truck",
+        "first_seen": "2026-03-26T21:23:39.039537+00:00",
+        "last_seen": "2026-03-26T21:23:39.039537+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      }
+    ],
     "known_persons": [],
     "quiet_hours": [
       22,
@@ -373,9 +414,10 @@
     "avg_people_per_hour": 0.0,
     "typical_actions": [
       "A woman in a grey coat walks past a white Mercedes-Benz sedan in a parking lot",
-      "A man in a blue shirt is bending over to pick up a white object from the ground near a bicycle in a parking lot."
+      "A man in a blue shirt is bending over to pick up a white object from the ground near a bicycle in a parking lot.",
+      "none"
     ],
-    "total_observations": 2,
-    "last_updated": "2026-03-26T21:18:15.410139+00:00"
+    "total_observations": 4,
+    "last_updated": "2026-03-26T21:23:39.039537+00:00"
   }
 }

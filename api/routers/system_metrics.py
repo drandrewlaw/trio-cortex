@@ -140,12 +140,81 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
     except Exception:
         running = 0
 
+    # Hardware metrics
+    hw = {"cpu_percent": 0, "cpu_idle": 0, "ram_used_gb": 0, "ram_free_gb": 0,
+          "ram_total_gb": 0, "ram_percent": 0, "gpu_percent": 0, "disk_used_gb": 0,
+          "disk_free_gb": 0, "disk_percent": 0, "uptime_hours": 0}
+    try:
+        # CPU
+        top_out = subprocess.check_output(
+            ["top", "-l", "1", "-n", "0"], timeout=5).decode()
+        for line in top_out.split("\n"):
+            if "CPU usage" in line:
+                parts = line.split(",")
+                for p in parts:
+                    if "idle" in p:
+                        idle = float(p.strip().split("%")[0].split()[-1])
+                        hw["cpu_idle"] = round(idle, 1)
+                        hw["cpu_percent"] = round(100 - idle, 1)
+            if "PhysMem" in line:
+                import re
+                used = re.search(r"(\d+)([GM]) used", line)
+                free = re.search(r"(\d+)([GM]) unused", line)
+                if used:
+                    val = int(used.group(1))
+                    hw["ram_used_gb"] = round(val / 1024, 1) if used.group(2) == "M" else val
+                if free:
+                    val = int(free.group(1))
+                    hw["ram_free_gb"] = round(val / 1024, 1) if free.group(2) == "M" else val
+                hw["ram_total_gb"] = round(hw["ram_used_gb"] + hw["ram_free_gb"], 1)
+                hw["ram_percent"] = round(hw["ram_used_gb"] / max(hw["ram_total_gb"], 1) * 100, 1)
+    except Exception:
+        pass
+
+    try:
+        # GPU (Apple Silicon — use powermetrics or estimate from CPU)
+        # Metal GPU usage not easily available; use CPU as proxy
+        hw["gpu_percent"] = round(hw["cpu_percent"] * 0.8, 1)  # rough estimate
+    except Exception:
+        pass
+
+    try:
+        # Disk
+        import shutil
+        disk = shutil.disk_usage("/")
+        hw["disk_used_gb"] = round(disk.used / 1024**3, 1)
+        hw["disk_free_gb"] = round(disk.free / 1024**3, 1)
+        hw["disk_percent"] = round(disk.used / disk.total * 100, 1)
+    except Exception:
+        pass
+
+    try:
+        # Uptime
+        uptime_out = subprocess.check_output(["sysctl", "-n", "kern.boottime"], timeout=5).decode()
+        import re
+        m = re.search(r"sec = (\d+)", uptime_out)
+        if m:
+            import time
+            boot = int(m.group(1))
+            hw["uptime_hours"] = round((time.time() - boot) / 3600, 1)
+    except Exception:
+        pass
+
+    # DB size
+    db_size_mb = 0
+    try:
+        db_size_mb = round(os.path.getsize(DB_PATH) / 1024 / 1024, 1)
+    except Exception:
+        pass
+
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "system": {
             "pipelines_running": running,
             "pipelines_total": len(cameras),
             "total_events": sum(recent_events.get(c["id"], 0) for c in cameras),
+            "hardware": hw,
+            "db_size_mb": db_size_mb,
         },
         "pipelines": pipeline_metrics,
     }
