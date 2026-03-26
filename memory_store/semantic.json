@@ -242,7 +242,23 @@
         "entity_type": "vehicle",
         "key": "black",
         "first_seen": "2026-03-26T19:13:07.183178+00:00",
-        "last_seen": "2026-03-26T19:13:07.183178+00:00",
+        "last_seen": "2026-03-26T19:32:30.554898+00:00",
+        "times_seen": 2,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "white",
+        "first_seen": "2026-03-26T19:32:30.554898+00:00",
+        "last_seen": "2026-03-26T19:32:30.554898+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "yellow  vehicle",
+        "first_seen": "2026-03-26T19:33:34.870672+00:00",
+        "last_seen": "2026-03-26T19:33:34.870672+00:00",
         "times_seen": 1,
         "is_regular": false
       }
@@ -255,10 +271,12 @@
     "avg_people_per_hour": 0.0,
     "typical_actions": [
       "people walking in the street",
-      "people walking and vehicles parked"
+      "people walking and vehicles parked",
+      "walking",
+      "crowd gathering"
     ],
-    "total_observations": 31,
-    "last_updated": "2026-03-26T19:15:20.030856+00:00"
+    "total_observations": 38,
+    "last_updated": "2026-03-26T19:33:34.870672+00:00"
   },
   "cam_dublin_templebar": {
     "camera_name": "Dublin — Temple Bar Street",
@@ -306,5 +324,37 @@
     ],
     "total_observations": 22,
     "last_updated": "2026-03-26T19:05:38.931552+00:00"
+  },
+  "cam_midway_airport": {
+    "camera_name": "Chicago Midway — Airport Runway",
+    "known_vehicles": [
+      {
+        "entity_type": "vehicle",
+        "key": "white  truck",
+        "first_seen": "2026-03-26T19:24:07.476524+00:00",
+        "last_seen": "2026-03-26T19:24:07.476524+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "blue  car",
+        "first_seen": "2026-03-26T19:24:07.476524+00:00",
+        "last_seen": "2026-03-26T19:24:07.476524+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      }
+    ],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [
+      "vehicles moving on the road"
+    ],
+    "total_observations": 6,
+    "last_updated": "2026-03-26T19:27:26.429916+00:00"
   }
 }

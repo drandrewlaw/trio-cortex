@@ -44,8 +44,12 @@ class ContinuousStreamProcessor:
 
     def __init__(self, rtsp_url: str, fps: int = 5,
                  min_contour_area: int = 3000,
-                 motion_frames_required: int = 3):
+                 motion_frames_required: int = 3,
+                 url_refresher: callable = None,
+                 ffmpeg_headers: str = None):
         self.rtsp_url = rtsp_url
+        self._url_refresher = url_refresher  # callable that returns fresh URL (for HLS token refresh)
+        self._ffmpeg_headers = ffmpeg_headers  # extra headers for HLS (User-Agent, Referer)
         self.target_fps = fps
         self.min_contour_area = min_contour_area
         self.motion_frames_required = motion_frames_required
@@ -116,12 +120,31 @@ class ContinuousStreamProcessor:
         READ_TIMEOUT = 30  # seconds — if no data for 30s, reconnect
 
         while not self._stop_event.is_set():
-            logger.info("Starting persistent ffmpeg connection (fps=%d)...", fps)
+            # Refresh URL if refresher provided (HLS token expiry)
+            stream_url = self.rtsp_url
+            if self._url_refresher:
+                try:
+                    fresh = self._url_refresher()
+                    if fresh:
+                        stream_url = fresh
+                except Exception as e:
+                    logger.warning("URL refresh failed: %s, using last URL", e)
+
+            # Build ffmpeg command — auto-detect RTSP vs HLS
+            is_rtsp = stream_url.startswith("rtsp://")
+            cmd = ["ffmpeg"]
+            if is_rtsp:
+                cmd += ["-rtsp_transport", "tcp"]
+            if self._ffmpeg_headers:
+                cmd += ["-headers", self._ffmpeg_headers]
+            cmd += ["-i", stream_url,
+                    "-vf", f"scale={W}:{H},fps={fps}",
+                    "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+
+            logger.info("Starting persistent ffmpeg connection (fps=%d, %s)...",
+                         fps, "RTSP" if is_rtsp else "HLS")
             proc = subprocess.Popen(
-                ["ffmpeg", "-rtsp_transport", "tcp",
-                 "-i", self.rtsp_url,
-                 "-vf", f"scale={W}:{H},fps={fps}",
-                 "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                cmd,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 bufsize=frame_size * 2,
             )

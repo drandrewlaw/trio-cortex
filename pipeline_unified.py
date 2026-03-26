@@ -186,21 +186,46 @@ class UnifiedPipeline:
                 for p in patterns:
                     logger.info("    [%s] %s", p.get("type", "?"), p.get("description", ""))
 
-    # ── Full pipeline: frame → detect → describe → remember → assess → store ──
+    # ── Full pipeline: frame → detect → (changed?) → describe → remember → assess → store ──
+
+    _last_counts: tuple[int, int] = (-1, -1)
+    _unchanged_streak: int = 0
+    _force_vlm_every: int = 10  # force VLM every N frames even if unchanged (baseline refresh)
 
     async def process_frame(self, frame_bgr: np.ndarray, jpeg: bytes):
-        """Run the full cognitive pipeline on a single frame."""
+        """Run the full cognitive pipeline on a single frame.
+
+        YOLO runs on every frame (cheap, ~50ms). VLM only runs when
+        the scene actually changed (people/vehicle count differs from last frame).
+        This saves ~90% of GPU time on static scenes.
+        """
         self.stats["frames"] += 1
         t0 = time.time()
         now_str = datetime.now().strftime("%H:%M:%S")
 
-        # Layer 1: Detect (via trio-core API)
+        # Layer 1: Detect (cheap — YOLO via trio-core API, ~50ms)
         yolo = self.detect(frame_bgr)
         people = yolo["people_count"]
         vehicles = yolo["vehicle_count"]
+        current = (people, vehicles)
+
+        # Check if scene changed (skip VLM if nothing changed)
+        changed = current != self._last_counts
+        self._unchanged_streak = 0 if changed else self._unchanged_streak + 1
+        force_refresh = self._unchanged_streak >= self._force_vlm_every
+
+        if not changed and not force_refresh:
+            logger.debug("[%s] No change (%dp, %dv) — skipping VLM", now_str, people, vehicles)
+            return
+
+        self._last_counts = current
         crops = yolo.get("crops_b64", yolo.get("crops", []))
 
-        # Layer 2: Describe
+        if force_refresh and not changed:
+            logger.info("[%s] Periodic refresh (%dp, %dv) — running VLM", now_str, people, vehicles)
+            self._unchanged_streak = 0
+
+        # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
         desc, entities = self.describe(frame_bgr, crops, now_str)
         entities["people_count"] = people
         self.stats["vlm_calls"] += 1
@@ -261,56 +286,56 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
 
 
 async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, interval: int):
-    """EarthCam HLS source: periodic frame capture with token refresh."""
+    """EarthCam HLS source: continuous stream with MOG2 motion detection.
+
+    Internally refreshes HLS tokens every ~25 minutes (tokens expire at 30min).
+    Externally behaves like RTSP — persistent ffmpeg stream → MOG2 → YOLO → VLM.
+    """
+    from cortex.stream import ContinuousStreamProcessor
     from earthcam_proxy import fetch_stream_url
-    import subprocess
-    import tempfile
+
+    # Get initial stream URL
+    initial_url = fetch_stream_url(cam_key)
+    if not initial_url:
+        logger.error("Cannot get initial stream URL for %s", cam_key)
+        return
+
+    # URL refresher — called by stream processor on reconnect (token expiry)
+    def refresh_url():
+        return fetch_stream_url(cam_key)
+
+    stream = ContinuousStreamProcessor(
+        initial_url,
+        fps=2,
+        min_contour_area=800,
+        url_refresher=refresh_url,
+        ffmpeg_headers="User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
+    )
+    event_queue = asyncio.Queue(maxsize=10)
+    await stream.start(event_queue)
 
     end_time = time.time() + hours * 3600
-    logger.info("EarthCam source started: %s (%.1f hours, every %ds)", cam_key, hours, interval)
+    logger.info("EarthCam continuous stream started: %s (%.1f hours)", cam_key, hours)
 
-    while time.time() < end_time:
-        try:
-            url = fetch_stream_url(cam_key)
-            if not url:
-                logger.warning("Failed to get stream URL, retrying in 30s...")
-                await asyncio.sleep(30)
+    try:
+        while time.time() < end_time:
+            try:
+                event = await asyncio.wait_for(event_queue.get(), timeout=60)
+            except asyncio.TimeoutError:
+                logger.info("Idle 60s | stream: %d frames, %d motion, %d events",
+                             stream.stats["frames_processed"],
+                             stream.stats["motion_detected"],
+                             pipeline.stats["events_stored"])
                 continue
 
-            # Capture frame
-            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
-                tmp_path = tmp.name
+            # Convert stream event to frame for unified pipeline
+            frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
+            frame_bgr = frame_rgb[:, :, ::-1].copy()
 
-            cmd = [
-                "ffmpeg", "-y",
-                "-headers", "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
-                "-i", url, "-frames:v", "1", "-q:v", "2", tmp_path,
-            ]
-            result = subprocess.run(cmd, capture_output=True, timeout=30)
-
-            if result.returncode != 0 or not os.path.exists(tmp_path):
-                logger.warning("Frame capture failed")
-                await asyncio.sleep(interval)
-                continue
-
-            frame_bgr = cv2.imread(tmp_path)
-            with open(tmp_path, "rb") as f:
-                jpeg = f.read()
-            os.unlink(tmp_path)
-
-            if frame_bgr is None:
-                await asyncio.sleep(interval)
-                continue
-
-            # Run unified pipeline
-            await pipeline.process_frame(frame_bgr, jpeg)
-
-        except Exception as e:
-            logger.warning("Error: %s", e)
-
-        await asyncio.sleep(interval)
-
-    pipeline.finish()
+            await pipeline.process_frame(frame_bgr, event.jpeg)
+    finally:
+        stream.stop()
+        pipeline.finish()
 
 
 async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, interval: int):
@@ -379,7 +404,7 @@ async def main():
     logger.info("  Camera: %s (%s)", camera_name, args.camera_id)
     logger.info("  Source: %s", args.source)
     logger.info("  Duration: %.1f hours", args.hours)
-    logger.info("  Architecture: Capture → YOLO → VLM → Memory → Assess → Store")
+    logger.info("  Architecture: Stream → MOG2 → YOLO → (changed?) → VLM → Memory → Store")
     logger.info("=" * 60)
 
     if args.source == "rtsp":
@@ -389,7 +414,7 @@ async def main():
     elif args.source == "earthcam":
         if not args.earthcam_id:
             parser.error("--earthcam-id required for EarthCam source")
-        await run_earthcam(pipeline, args.earthcam_id, args.hours, args.interval)
+        await run_earthcam(pipeline, args.earthcam_id, args.hours, 0)
     elif args.source == "file":
         if not args.file:
             parser.error("--file required for file source")
