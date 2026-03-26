@@ -1,0 +1,142 @@
+{
+  "ent_cbd0f283": {
+    "entity_id": "ent_cbd0f283",
+    "camera_id": "cam_midway_airport",
+    "entity_type": "vehicle",
+    "appearance_key": "black_truck",
+    "user_label": null,
+    "display_name": "Black Truck",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:25:27.850313+00:00",
+    "last_seen": "2026-03-26T21:25:27.850400+00:00",
+    "times_seen": 2,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:25:27.850313+00:00",
+      "2026-03-26T21:25:27.850400+00:00"
+    ],
+    "confidence": 0.6,
+    "notes": ""
+  },
+  "ent_abcda0fc": {
+    "entity_id": "ent_abcda0fc",
+    "camera_id": "cam_midway_airport",
+    "entity_type": "vehicle",
+    "appearance_key": "white_van",
+    "user_label": null,
+    "display_name": "White Van",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:36:57.391239+00:00",
+    "last_seen": "2026-03-26T21:36:57.391239+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:36:57.391239+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_f21e0a51": {
+    "entity_id": "ent_f21e0a51",
+    "camera_id": "cam_midway_airport",
+    "entity_type": "vehicle",
+    "appearance_key": "red_car",
+    "user_label": null,
+    "display_name": "Red Car",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:36:57.391331+00:00",
+    "last_seen": "2026-03-26T21:36:57.391331+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:36:57.391331+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_bdbb4203": {
+    "entity_id": "ent_bdbb4203",
+    "camera_id": "cam_midway_airport",
+    "entity_type": "vehicle",
+    "appearance_key": "silver_car",
+    "user_label": null,
+    "display_name": "Silver Car",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:36:57.391372+00:00",
+    "last_seen": "2026-03-26T21:36:57.391372+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:36:57.391372+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_ad2d40a4": {
+    "entity_id": "ent_ad2d40a4",
+    "camera_id": "cam_midway_airport",
+    "entity_type": "vehicle",
+    "appearance_key": "dark_car",
+    "user_label": null,
+    "display_name": "Dark Car",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:36:57.391402+00:00",
+    "last_seen": "2026-03-26T21:36:57.391402+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:36:57.391402+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  }
+}
