@@ -211,15 +211,23 @@ class UnifiedPipeline:
 
         temporal_context: e.g. "people changed from 3 to 5" — injected into VLM prompt.
         """
+        from cortex.metrics import get_metrics
+        m = get_metrics(self.camera_id)
+
         self.stats["frames"] += 1
+        m.increment("frames_processed")
         t0 = time.time()
         now_str = datetime.now().strftime("%H:%M:%S")
 
         # Layer 1: Detect (cheap — YOLO via trio-core API, ~50ms)
-        yolo = self.detect(frame_bgr)
+        with m.measure("yolo"):
+            yolo = self.detect(frame_bgr)
         people = yolo["people_count"]
         vehicles = yolo["vehicle_count"]
         current = (people, vehicles)
+        m.record_gauge("yolo.people", people)
+        m.record_gauge("yolo.vehicles", vehicles)
+        m.record_gauge("yolo.detections", people + vehicles)
 
         # Check if scene changed (skip VLM if nothing changed)
         changed = current != self._last_counts
@@ -227,7 +235,7 @@ class UnifiedPipeline:
         force_refresh = self._unchanged_streak >= self._force_vlm_every
 
         if not changed and not force_refresh:
-            logger.debug("[%s] No change (%dp, %dv) — skipping VLM", now_str, people, vehicles)
+            m.increment("vlm_skipped")
             return
 
         self._last_counts = current
@@ -238,16 +246,20 @@ class UnifiedPipeline:
             self._unchanged_streak = 0
 
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
-        # Inject temporal context so VLM knows WHAT changed, not just what IS
-        desc, entities = self.describe(frame_bgr, crops,
-                                        f"{now_str} | {temporal_context}" if temporal_context else now_str)
+        with m.measure("vlm"):
+            desc, entities = self.describe(frame_bgr, crops,
+                                            f"{now_str} | {temporal_context}" if temporal_context else now_str)
         entities["people_count"] = people
         self.stats["vlm_calls"] += 1
+        m.increment("vlm_calls")
+        m.record_gauge("vlm.description_length", len(desc))
         logger.info("[%s] %d people, %d vehicles (%.1fs) | %s",
                      now_str, people, vehicles, time.time() - t0, desc[:80])
 
-        # Layer 2.5: Entity Identity — match detections to persistent entities
-        tracked_entities = self._track_entities(entities, yolo, desc)
+        # Layer 2.5: Entity Identity
+        with m.measure("entity_tracking"):
+            tracked_entities = self._track_entities(entities, yolo, desc)
+        m.record_gauge("entities.matched", len(tracked_entities) if tracked_entities else 0)
         if tracked_entities:
             entity_names = self.entity_tracker.entity_names_for_description(tracked_entities)
             # Enrich description with tracked entity names
@@ -261,23 +273,38 @@ class UnifiedPipeline:
             ]
 
         # Layer 3: Remember
-        self.remember(entities, desc, people, vehicles)
+        with m.measure("memory"):
+            self.remember(entities, desc, people, vehicles)
 
         # Layer 4: Assess
-        change, severity = self.assess(entities, desc)
+        with m.measure("assess"):
+            change, severity = self.assess(entities, desc)
+        m.record_gauge("assess.severity", {"info": 0, "medium": 1, "high": 2, "critical": 3}.get(severity, 0))
 
         # Layer 5: Synthesize (baseline + dwell + anomaly scoring)
-        insights = self.synthesis.process_event(
-            self.camera_id, people, vehicles, entities, desc,
-            datetime.now(timezone.utc).isoformat())
+        with m.measure("synthesis"):
+            insights = self.synthesis.process_event(
+                self.camera_id, people, vehicles, entities, desc,
+                datetime.now(timezone.utc).isoformat())
         if insights:
             self.stats["insights_generated"] += len(insights)
+            m.increment("insights_generated", len(insights))
             for ins in insights:
                 logger.info("  INSIGHT [%s] %s: %s",
                              ins.severity, ins.insight_type, ins.narrative[:100])
 
         # Layer 6: Store
-        await self.store(desc, jpeg, entities, people, vehicles, change, severity)
+        with m.measure("store"):
+            await self.store(desc, jpeg, entities, people, vehicles, change, severity)
+        m.increment("events_stored")
+
+        # Record end-to-end latency
+        m.record_gauge("pipeline.e2e_ms", (time.time() - t0) * 1000)
+
+        # Periodic metrics save (every 5 events, shared via file for API server)
+        if self.stats["events_stored"] % 5 == 0:
+            from cortex.metrics import save_metrics
+            save_metrics(str(Path(__file__).parent / "memory_store" / "pipeline_metrics.json"))
 
     def _track_entities(self, entities: dict, yolo: dict, desc: str) -> list:
         """Extract detections from VLM entities + YOLO crops and match to tracked entities.

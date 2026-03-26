@@ -1,0 +1,95 @@
+{
+  "cam_metrics_test": {
+    "camera_id": "cam_metrics_test",
+    "uptime_seconds": 105,
+    "pipeline": {
+      "total_frames": 16,
+      "total_events": 5,
+      "total_insights": 0,
+      "end_to_end_avg_ms": 5594.9,
+      "error_rate_pct": 0.0,
+      "stage_utilization_pct": {
+        "yolo": 3.3,
+        "vlm": 96.6,
+        "entity_tracking": 0.0,
+        "memory": 0.0,
+        "assess": 0.0,
+        "synthesis": 0.0,
+        "store": 0.1
+      }
+    },
+    "stages": {
+      "yolo": {
+        "name": "yolo",
+        "calls": 16,
+        "errors": 0,
+        "avg_ms": 184.1,
+        "p50_ms": 112.1,
+        "p99_ms": 1341.0
+      },
+      "vlm": {
+        "name": "vlm",
+        "calls": 5,
+        "errors": 0,
+        "avg_ms": 5405.0,
+        "p50_ms": 4523.5,
+        "p99_ms": 8935.4
+      },
+      "entity_tracking": {
+        "name": "entity_tracking",
+        "calls": 5,
+        "errors": 0,
+        "avg_ms": 0.1,
+        "p50_ms": 0.1,
+        "p99_ms": 0.3
+      },
+      "memory": {
+        "name": "memory",
+        "calls": 5,
+        "errors": 0,
+        "avg_ms": 0.1,
+        "p50_ms": 0.1,
+        "p99_ms": 0.1
+      },
+      "assess": {
+        "name": "assess",
+        "calls": 5,
+        "errors": 0,
+        "avg_ms": 0.1,
+        "p50_ms": 0.0,
+        "p99_ms": 0.1
+      },
+      "synthesis": {
+        "name": "synthesis",
+        "calls": 5,
+        "errors": 0,
+        "avg_ms": 0.4,
+        "p50_ms": 0.4,
+        "p99_ms": 0.5
+      },
+      "store": {
+        "name": "store",
+        "calls": 5,
+        "errors": 0,
+        "avg_ms": 5.2,
+        "p50_ms": 6.1,
+        "p99_ms": 7.1
+      }
+    },
+    "gauges": {
+      "yolo.people": 0,
+      "yolo.vehicles": 6,
+      "yolo.detections": 6,
+      "vlm.description_length": 65,
+      "entities.matched": 2,
+      "assess.severity": 2,
+      "pipeline.e2e_ms": 4538.283109664917
+    },
+    "counters": {
+      "frames_processed": 16,
+      "vlm_calls": 5,
+      "events_stored": 5,
+      "vlm_skipped": 11
+    }
+  }
+}

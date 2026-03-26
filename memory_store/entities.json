@@ -1,11 +1,11 @@
 {
-  "ent_cdc7198d": {
-    "entity_id": "ent_cdc7198d",
-    "camera_id": "cam_bikeshop",
+  "ent_a37d8a03": {
+    "entity_id": "ent_a37d8a03",
+    "camera_id": "cam_timessquare",
     "entity_type": "vehicle",
-    "appearance_key": "white_truck",
+    "appearance_key": "black",
     "user_label": null,
-    "display_name": "White Truck",
+    "display_name": "Black",
     "spatial_cluster": [
       0.0,
       0.0
@@ -46,75 +46,237 @@
       [
         0.0,
         0.0
-      ],
-      [
-        0.0,
-        0.0
-      ],
-      [
-        0.0,
-        0.0
       ]
     ],
-    "first_seen": "2026-03-26T21:20:27.598784+00:00",
-    "last_seen": "2026-03-26T21:40:45.285465+00:00",
-    "times_seen": 11,
+    "first_seen": "2026-03-26T21:51:07.570464+00:00",
+    "last_seen": "2026-03-26T23:02:20.766303+00:00",
+    "times_seen": 9,
     "is_regular": true,
     "visit_timestamps": [
-      "2026-03-26T21:20:27.598784+00:00",
-      "2026-03-26T21:20:27.598943+00:00",
-      "2026-03-26T21:23:39.039415+00:00",
-      "2026-03-26T21:23:39.039461+00:00",
-      "2026-03-26T21:23:39.039477+00:00",
-      "2026-03-26T21:23:55.597342+00:00",
-      "2026-03-26T21:23:55.597525+00:00",
-      "2026-03-26T21:34:31.723326+00:00",
-      "2026-03-26T21:34:31.723455+00:00",
-      "2026-03-26T21:40:45.285445+00:00",
-      "2026-03-26T21:40:45.285465+00:00"
-    ],
-    "confidence": 0.6,
-    "notes": ""
-  },
-  "ent_78439eea": {
-    "entity_id": "ent_78439eea",
-    "camera_id": "cam_bikeshop",
-    "entity_type": "vehicle",
-    "appearance_key": "yellow_bicycle",
-    "user_label": null,
-    "display_name": "Yellow Bicycle",
-    "spatial_cluster": [
-      0.0,
-      0.0
-    ],
-    "spatial_history": [
-      [
-        0.0,
-        0.0
-      ],
-      [
-        0.0,
-        0.0
-      ]
-    ],
-    "first_seen": "2026-03-26T21:20:27.598983+00:00",
-    "last_seen": "2026-03-26T21:23:55.597622+00:00",
-    "times_seen": 2,
-    "is_regular": false,
-    "visit_timestamps": [
-      "2026-03-26T21:20:27.598983+00:00",
-      "2026-03-26T21:23:55.597622+00:00"
+      "2026-03-26T21:51:07.570464+00:00",
+      "2026-03-26T22:00:03.075748+00:00",
+      "2026-03-26T22:06:53.933604+00:00",
+      "2026-03-26T22:09:17.295290+00:00",
+      "2026-03-26T22:21:29.949394+00:00",
+      "2026-03-26T22:39:15.788270+00:00",
+      "2026-03-26T22:45:36.894902+00:00",
+      "2026-03-26T22:50:16.420962+00:00",
+      "2026-03-26T23:02:20.766303+00:00"
     ],
     "confidence": 0.95,
     "notes": ""
   },
-  "ent_004815d1": {
-    "entity_id": "ent_004815d1",
-    "camera_id": "cam_bikeshop",
+  "ent_b165540c": {
+    "entity_id": "ent_b165540c",
+    "camera_id": "cam_timessquare",
     "entity_type": "vehicle",
-    "appearance_key": "grey_car",
+    "appearance_key": "yellow",
     "user_label": null,
-    "display_name": "Grey Car",
+    "display_name": "Yellow",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:00:03.075592+00:00",
+    "last_seen": "2026-03-26T23:02:20.766273+00:00",
+    "times_seen": 19,
+    "is_regular": true,
+    "visit_timestamps": [
+      "2026-03-26T22:00:03.075592+00:00",
+      "2026-03-26T22:06:53.933580+00:00",
+      "2026-03-26T22:10:21.196289+00:00",
+      "2026-03-26T22:18:00.022924+00:00",
+      "2026-03-26T22:18:00.022963+00:00",
+      "2026-03-26T22:18:00.022976+00:00",
+      "2026-03-26T22:19:04.048065+00:00",
+      "2026-03-26T22:19:04.048130+00:00",
+      "2026-03-26T22:21:29.949355+00:00",
+      "2026-03-26T22:23:41.982694+00:00",
+      "2026-03-26T22:28:15.073608+00:00",
+      "2026-03-26T22:28:15.073620+00:00",
+      "2026-03-26T22:37:11.625430+00:00",
+      "2026-03-26T22:39:15.788089+00:00",
+      "2026-03-26T22:45:36.894834+00:00",
+      "2026-03-26T22:45:36.894877+00:00",
+      "2026-03-26T22:45:36.894891+00:00",
+      "2026-03-26T22:47:40.486840+00:00",
+      "2026-03-26T23:02:20.766273+00:00"
+    ],
+    "confidence": 0.95,
+    "notes": ""
+  },
+  "ent_44838d7f": {
+    "entity_id": "ent_44838d7f",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "white",
+    "user_label": null,
+    "display_name": "White",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:00:03.075708+00:00",
+    "last_seen": "2026-03-26T22:47:40.486876+00:00",
+    "times_seen": 13,
+    "is_regular": true,
+    "visit_timestamps": [
+      "2026-03-26T22:00:03.075708+00:00",
+      "2026-03-26T22:06:53.933616+00:00",
+      "2026-03-26T22:09:17.295238+00:00",
+      "2026-03-26T22:09:17.295277+00:00",
+      "2026-03-26T22:19:04.048111+00:00",
+      "2026-03-26T22:19:04.048144+00:00",
+      "2026-03-26T22:22:34.271890+00:00",
+      "2026-03-26T22:28:15.073575+00:00",
+      "2026-03-26T22:32:29.796219+00:00",
+      "2026-03-26T22:37:11.625458+00:00",
+      "2026-03-26T22:39:15.788252+00:00",
+      "2026-03-26T22:45:36.894915+00:00",
+      "2026-03-26T22:47:40.486876+00:00"
+    ],
+    "confidence": 0.95,
+    "notes": ""
+  },
+  "ent_962d8919": {
+    "entity_id": "ent_962d8919",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "red",
+    "user_label": null,
+    "display_name": "Red",
     "spatial_cluster": [
       0.0,
       0.0
@@ -125,23 +287,239 @@
         0.0
       ]
     ],
-    "first_seen": "2026-03-26T21:23:55.597396+00:00",
-    "last_seen": "2026-03-26T21:23:55.597396+00:00",
+    "first_seen": "2026-03-26T22:00:03.075778+00:00",
+    "last_seen": "2026-03-26T22:00:03.075778+00:00",
     "times_seen": 1,
     "is_regular": false,
     "visit_timestamps": [
-      "2026-03-26T21:23:55.597396+00:00"
+      "2026-03-26T22:00:03.075778+00:00"
     ],
     "confidence": 0.0,
     "notes": ""
   },
-  "ent_a8cfa6ac": {
-    "entity_id": "ent_a8cfa6ac",
-    "camera_id": "cam_bikeshop",
+  "ent_3ba2bcde": {
+    "entity_id": "ent_3ba2bcde",
+    "camera_id": "cam_timessquare",
     "entity_type": "vehicle",
-    "appearance_key": "black_car",
+    "appearance_key": "white_and_red",
     "user_label": null,
-    "display_name": "Black Car",
+    "display_name": "White And Red",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:06:53.933426+00:00",
+    "last_seen": "2026-03-26T22:06:53.933426+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:06:53.933426+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_7f3cb464": {
+    "entity_id": "ent_7f3cb464",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "blue_and_yellow",
+    "user_label": null,
+    "display_name": "Blue And Yellow",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:06:53.933537+00:00",
+    "last_seen": "2026-03-26T22:06:53.933537+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:06:53.933537+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_a8282adf": {
+    "entity_id": "ent_a8282adf",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "white_and_blue",
+    "user_label": null,
+    "display_name": "White And Blue",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:10:21.196191+00:00",
+    "last_seen": "2026-03-26T22:10:21.196191+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:10:21.196191+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_5109f471": {
+    "entity_id": "ent_5109f471",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "dark_gray",
+    "user_label": null,
+    "display_name": "Dark Gray",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:10:21.196311+00:00",
+    "last_seen": "2026-03-26T22:10:21.196311+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:10:21.196311+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_9c06d14b": {
+    "entity_id": "ent_9c06d14b",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "silver",
+    "user_label": null,
+    "display_name": "Silver",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:21:29.949413+00:00",
+    "last_seen": "2026-03-26T22:21:29.949413+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:21:29.949413+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_81eda73b": {
+    "entity_id": "ent_81eda73b",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "red_and_white",
+    "user_label": null,
+    "display_name": "Red And White",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:39:15.788138+00:00",
+    "last_seen": "2026-03-26T22:39:15.788138+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:39:15.788138+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_dc84b4f1": {
+    "entity_id": "ent_dc84b4f1",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "blue",
+    "user_label": null,
+    "display_name": "Blue",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:47:40.486887+00:00",
+    "last_seen": "2026-03-26T22:47:40.486887+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:47:40.486887+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_7458d8cd": {
+    "entity_id": "ent_7458d8cd",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "taxi",
+    "user_label": null,
+    "display_name": "Taxi",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T22:53:23.028365+00:00",
+    "last_seen": "2026-03-26T22:53:23.028365+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T22:53:23.028365+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_42e16785": {
+    "entity_id": "ent_42e16785",
+    "camera_id": "cam_timessquare",
+    "entity_type": "vehicle",
+    "appearance_key": "car",
+    "user_label": null,
+    "display_name": "Car",
     "spatial_cluster": [
       0.0,
       0.0
@@ -160,70 +538,16 @@
         0.0
       ]
     ],
-    "first_seen": "2026-03-26T21:23:55.597550+00:00",
-    "last_seen": "2026-03-26T21:34:31.723440+00:00",
+    "first_seen": "2026-03-26T22:53:23.028460+00:00",
+    "last_seen": "2026-03-26T22:53:23.028521+00:00",
     "times_seen": 3,
     "is_regular": false,
     "visit_timestamps": [
-      "2026-03-26T21:23:55.597550+00:00",
-      "2026-03-26T21:34:31.723357+00:00",
-      "2026-03-26T21:34:31.723440+00:00"
+      "2026-03-26T22:53:23.028460+00:00",
+      "2026-03-26T22:53:23.028505+00:00",
+      "2026-03-26T22:53:23.028521+00:00"
     ],
-    "confidence": 0.6,
-    "notes": ""
-  },
-  "ent_210055d9": {
-    "entity_id": "ent_210055d9",
-    "camera_id": "cam_bikeshop",
-    "entity_type": "vehicle",
-    "appearance_key": "blue_car",
-    "user_label": null,
-    "display_name": "Blue Car",
-    "spatial_cluster": [
-      0.0,
-      0.0
-    ],
-    "spatial_history": [
-      [
-        0.0,
-        0.0
-      ]
-    ],
-    "first_seen": "2026-03-26T21:34:31.723371+00:00",
-    "last_seen": "2026-03-26T21:34:31.723371+00:00",
-    "times_seen": 1,
-    "is_regular": false,
-    "visit_timestamps": [
-      "2026-03-26T21:34:31.723371+00:00"
-    ],
-    "confidence": 0.0,
-    "notes": ""
-  },
-  "ent_b67b059e": {
-    "entity_id": "ent_b67b059e",
-    "camera_id": "cam_bikeshop",
-    "entity_type": "vehicle",
-    "appearance_key": "tan_sedan",
-    "user_label": null,
-    "display_name": "Tan Sedan",
-    "spatial_cluster": [
-      0.0,
-      0.0
-    ],
-    "spatial_history": [
-      [
-        0.0,
-        0.0
-      ]
-    ],
-    "first_seen": "2026-03-26T21:40:45.285321+00:00",
-    "last_seen": "2026-03-26T21:40:45.285321+00:00",
-    "times_seen": 1,
-    "is_regular": false,
-    "visit_timestamps": [
-      "2026-03-26T21:40:45.285321+00:00"
-    ],
-    "confidence": 0.0,
+    "confidence": 0.95,
     "notes": ""
   }
 }

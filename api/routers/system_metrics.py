@@ -247,3 +247,21 @@ async def admin_metrics(request: Request):
 
     cameras = await store.list_cameras()
     return await _build_metrics(store, cameras)
+
+
+@router.get("/pipeline-metrics")
+async def pipeline_metrics():
+    """Per-stage pipeline metrics for all cameras. No auth — admin endpoint.
+
+    Returns per-camera breakdown of latency, throughput, and quality metrics
+    at each pipeline stage (YOLO, VLM, entity, memory, synthesis, store).
+    """
+    # Read from shared file (pipelines write metrics, API server reads)
+    metrics_path = MEMORY_STORE / "pipeline_metrics.json"
+    cameras = {}
+    if metrics_path.exists():
+        try:
+            cameras = json.loads(metrics_path.read_text())
+        except Exception:
+            pass
+    return {"timestamp": datetime.now(timezone.utc).isoformat(), "cameras": cameras}
