@@ -229,41 +229,82 @@
   },
   "cam_timessquare": {
     "camera_name": "Times Square — Street Cam",
-    "known_vehicles": [],
+    "known_vehicles": [
+      {
+        "entity_type": "vehicle",
+        "key": "black  car",
+        "first_seen": "2026-03-26T19:10:57.081545+00:00",
+        "last_seen": "2026-03-26T19:10:57.081545+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "black",
+        "first_seen": "2026-03-26T19:13:07.183178+00:00",
+        "last_seen": "2026-03-26T19:13:07.183178+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      }
+    ],
     "known_persons": [],
     "quiet_hours": [
       22,
       6
     ],
     "avg_people_per_hour": 0.0,
-    "typical_actions": [],
-    "total_observations": 6,
-    "last_updated": "2026-03-26T17:27:45.058325+00:00"
-  },
-  "cam_ts_retail": {
-    "camera_name": "Times Square — Retail District 4K",
-    "known_vehicles": [],
-    "known_persons": [],
-    "quiet_hours": [
-      22,
-      6
+    "typical_actions": [
+      "people walking in the street",
+      "people walking and vehicles parked"
     ],
-    "avg_people_per_hour": 0.0,
-    "typical_actions": [],
-    "total_observations": 3,
-    "last_updated": "2026-03-26T17:35:11.040726+00:00"
+    "total_observations": 31,
+    "last_updated": "2026-03-26T19:15:20.030856+00:00"
   },
   "cam_dublin_templebar": {
     "camera_name": "Dublin — Temple Bar Street",
-    "known_vehicles": [],
+    "known_vehicles": [
+      {
+        "entity_type": "vehicle",
+        "key": "white with yellow markings  ambulance",
+        "first_seen": "2026-03-26T18:32:56.862770+00:00",
+        "last_seen": "2026-03-26T18:32:56.862770+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "yellow  ambulance",
+        "first_seen": "2026-03-26T18:42:19.962654+00:00",
+        "last_seen": "2026-03-26T18:42:19.962654+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "white",
+        "first_seen": "2026-03-26T18:51:48.117595+00:00",
+        "last_seen": "2026-03-26T18:51:48.117595+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      }
+    ],
     "known_persons": [],
     "quiet_hours": [
       22,
       6
     ],
     "avg_people_per_hour": 0.0,
-    "typical_actions": [],
-    "total_observations": 16,
-    "last_updated": "2026-03-26T18:11:44.332545+00:00"
+    "typical_actions": [
+      "walking",
+      "people walking on street, ambulance driving",
+      "ambulance parked on street, people walking around",
+      "standing",
+      "people walking on street",
+      "The ambulance is stationary in the street, while pedestrians walk along the sidewalk and people gather outside the pub",
+      "The Dublin Fire Brigade ambulance is parked on the street while people walk by.",
+      "crowd walking on street"
+    ],
+    "total_observations": 22,
+    "last_updated": "2026-03-26T19:05:38.931552+00:00"
   }
 }
