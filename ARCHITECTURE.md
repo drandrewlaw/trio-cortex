@@ -153,3 +153,125 @@ machinefi/trio-console   Frontend dashboard
   src/app/chat/page.tsx                    ← Ask Trio (server-side history)
   src/app/alerts/page.tsx                  ← Events + frame preview + rules
 ```
+
+## Intelligence Synthesis Pipeline
+
+Two pipelines in series — Perception produces data, Synthesis produces intelligence.
+
+```
+Camera → [Perception Pipeline] → raw events/memory → [Synthesis Pipeline] → insights/alerts
+              real-time                                    async
+           "what's in the frame"                      "what does it mean"
+```
+
+### Perception Pipeline (existing, real-time)
+
+```
+Stream → Hash(<1ms) → MOG2(1ms) → YOLO(50ms) → count changed? → VLM(10-30s) → Memory → Store
+```
+
+Output: raw events in SQLite + memory_store JSON
+
+### Synthesis Pipeline (new, multi-timescale)
+
+```
+raw events + memory_store
+       ↓
+  ┌─ Real-time (per new event) ──────────────────────────────────┐
+  │  Anomaly Scorer: is this event abnormal? (vs baseline)       │
+  │  Dwell Tracker: entity entered/exited, duration calculation  │
+  └──────────────────────────────────────────────────────────────┘
+       ↓
+  ┌─ Hourly ─────────────────────────────────────────────────────┐
+  │  Baseline Engine: update μ/σ per camera/hour/day-of-week     │
+  └──────────────────────────────────────────────────────────────┘
+       ↓
+  ┌─ Daily (2x/day) ────────────────────────────────────────────┐
+  │  Pattern Miner: FP-Growth on discretized events             │
+  │  → "delivery person at 3:30pm every weekday"                │
+  └──────────────────────────────────────────────────────────────┘
+       ↓
+  ┌─ Daily/Weekly ──────────────────────────────────────────────┐
+  │  LLM Synthesizer: multi-signal → natural language insight   │
+  │  → daily digest, weekly report, proactive alerts            │
+  └──────────────────────────────────────────────────────────────┘
+       ↓
+  Output: insights table, alerts, digests
+```
+
+Like OpenClaw's memory system — self-summarizes at daily/weekly/monthly cadence,
+distilling raw observations into increasingly abstract intelligence.
+
+### Wow Moment Test Cases
+
+These scenarios validate that Synthesis is working. If the system can produce these
+insights automatically, we've reached Palantir-level intelligence.
+
+**Test 1: Suspicious Vehicle (Home/Security)**
+```
+"That Dark Gray SUV (seen 9x) appeared for the 4th time during quiet hours
+(22:00-06:00) in the past 48 hours. Average dwell: 2.3 hours. This vehicle
+was first seen 3 days ago and is NOT a regular. Recommend investigation."
+
+Requires: Entity Re-ID + Temporal frequency + Baseline + Dwell time + LLM narrative
+```
+
+**Test 2: Foot Traffic Anomaly (Retail/Fund)**
+```
+"Foot traffic at Temple Bar is down 20% vs last Tuesday (85 vs 106 avg).
+Weather data shows rain since 14:00. Historical pattern: rainy days show
+-25% traffic (correlation 0.82). No action needed — weather-driven."
+
+Requires: Baseline + Weather API fusion + Historical correlation + LLM reasoning
+```
+
+**Test 3: Recurring Pattern Discovery (Any)**
+```
+"Discovered: A delivery vehicle arrives every weekday at 15:30±15min
+(confidence: 95%, 19/20 days). Average dwell: 12 minutes.
+Suggestion: Pre-stage loading dock at 15:15."
+
+Requires: Pattern mining + Dwell time + Temporal consistency + Actionable recommendation
+```
+
+**Test 4: Airport Cross-Correlation**
+```
+"Southwest flight WN1234 (737-800, from Dallas) landed at 14:32,
+2 minutes ahead of schedule. Parking lot activity surge detected
+14:35-14:50 (+40% vs baseline). This matches the typical post-landing
+pattern for Midway arrivals."
+
+Requires: VLM aircraft detection + FlightAware API + Temporal correlation + Baseline
+```
+
+**Test 5: Multi-Signal Security Alert**
+```
+"Contractor Badge #4472 (James Wilson) entered Server Room B2 for the
+3rd time in 7 days during non-work hours. Each visit >45 minutes.
+No matching maintenance work orders found. HIGH priority — recommend
+immediate investigation."
+
+Requires: Entity Re-ID + Temporal frequency + Baseline (work hours) + 
+          External fusion (work order API) + Multi-signal anomaly scoring
+```
+
+### Synthesis Data Model
+
+```sql
+-- What's normal for each camera at each hour
+baselines (camera_id, hour, dow, metric, mean, std, n_samples, last_updated)
+
+-- Recurring patterns discovered by FP-Growth
+patterns (id, camera_id, pattern_desc, entity_type, time_window, 
+          support, confidence, last_seen, created_at)
+
+-- Entity enter/exit + duration
+dwell_events (entity_id, camera_id, entry_time, exit_time, dwell_seconds)
+
+-- Multi-signal insights (the "wow" outputs)
+insights (id, camera_id, type, confidence, signals_json, 
+          narrative, actionable, created_at, dismissed)
+
+-- LLM-generated daily/weekly summaries
+digests (id, camera_id, period, summary, insights_json, created_at)
+```
