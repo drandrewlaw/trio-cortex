@@ -1,0 +1,861 @@
+{
+  "total_score": 76.31,
+  "people_accuracy": 98.2,
+  "vehicle_accuracy": 70.13,
+  "detail_accuracy": 45.6,
+  "speed_score": 68.69,
+  "avg_seconds": 37.58,
+  "frames_evaluated": 50,
+  "per_frame": [
+    {
+      "frame": "frame_001.jpg",
+      "category": "daytime_people",
+      "people_score": 60,
+      "vehicle_score": 45.0,
+      "detail_score": 37.5,
+      "seconds": 43.8,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A young boy in a blue t-shirt and shorts walks across the street, while a blue sedan is parked in a "
+      },
+      "expected": {
+        "people": 2,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_002.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 34.5,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A young adult male with dark hair, wearing a light grey t-shirt and dark pants, walks across the str"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_003.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 44.8,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A young adult male with dark hair, wearing a light grey t-shirt and dark pants, walks across the str"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_004.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 45.0,
+      "detail_score": 30.0,
+      "seconds": 36.6,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A mail carrier wearing a dark blue vest over a white shirt and a black hat walks along the sidewalk "
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_005.jpg",
+      "category": "dusk_people",
+      "people_score": 100,
+      "vehicle_score": 50.0,
+      "detail_score": 51.7,
+      "seconds": 46.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A middle-aged man with white hair wearing a blue shirt and jeans walks a white dog on a leash along "
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_006.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 35.0,
+      "detail_score": 48.8,
+      "seconds": 51.0,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A person in a blue shirt and jeans walks a white dog on a leash along the street, passing a parked b"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_007.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 34.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A middle-aged man with short dark hair wearing a black shirt and dark pants walks past a silver BMW "
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_008.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 34.4,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A young girl with blonde hair wearing a white long-sleeve shirt and dark shorts walks along the side"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_009.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 43.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A blue Mercedes W123 sedan is parked in a driveway, with a silver BMW sedan parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_010.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 34.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW 5 series sedan is parked on the street, and a blue Mercedes sedan is parked in a drivew"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_011.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 50.0,
+      "detail_score": 52.5,
+      "seconds": 42.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model Y hatchback is parked on the street, and a gray Tesla Model 3 sedan is parked in "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_012.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 50.0,
+      "detail_score": 52.5,
+      "seconds": 43.1,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model 3 sedan is parked on the street, and a dark gray Tesla Model X SUV is parked in a"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_013.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 50.0,
+      "detail_score": 48.8,
+      "seconds": 41.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model X SUV is parked in a driveway, and a black BMW X5 SUV is parked in an adjacent dr"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_014.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 50.0,
+      "detail_score": 48.8,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model Y SUV is parked on the street, and a black BMW X5 SUV is parked in a driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_015.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 70.0,
+      "detail_score": 61.2,
+      "seconds": 42.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A grey Tesla Model Y crossover is parked on the street, and a blue Mercedes sedan is parked in a dri"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_016.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 50.0,
+      "detail_score": 38.8,
+      "seconds": 35.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A grey Tesla Model 3 sedan is parked on the street, and a blue pickup truck is parked in a driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_017.jpg",
+      "category": "daytime_special",
+      "people_score": 100.0,
+      "vehicle_score": 58.3,
+      "detail_score": 46.2,
+      "seconds": 42.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A large white garbage truck with the text \"From plate to planet, you can make a difference\" is drivi"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_018.jpg",
+      "category": "daytime_special",
+      "people_score": 100.0,
+      "vehicle_score": 58.3,
+      "detail_score": 40.0,
+      "seconds": 34.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A green and white garbage truck is driving on the street, and a blue Mercedes sedan is parked in a d"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_019.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 61.7,
+      "seconds": 35.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A grey Tesla Model Y hatchback is parked on the street, and a blue Mercedes sedan is parked in a dri"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_020.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 33.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan is driving on the street, and a blue Mercedes sedan is parked in a driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_021.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 33.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan is driving on the street, and a black Mercedes sedan is parked in a driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_022.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 34.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan is driving on the street, and a black Mercedes sedan is parked in a driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_023.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 33.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan is driving on the street, and a blue Toyota pickup truck is parked in a driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_024.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 33.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A blue Mercedes sedan is parked in a driveway, and a grey Toyota Camry sedan is driving on the stree"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_025.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 41.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW 5 series sedan is driving on the street, and a blue Mercedes W123 sedan is parked in a "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_026.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 50,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 36.1,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A person is walking on the sidewalk near a house with a black BMW X5 SUV parked in the driveway and "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_027.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 33.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan is driving on the street, and a black BMW X5 SUV is parked in the driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_028.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 35.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model 3 sedan is parked on the street, and a black BMW X5 SUV is parked in the driveway"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_029.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 35.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model 3 sedan is parked on the street, and a black BMW X5 SUV is parked in the driveway"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_030.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 25.0,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan is driving on the street, and a gray Tesla Model 3 hatchback is parked on the str"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_031.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 31.7,
+      "seconds": 40.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A grey Tesla Model 3 sedan is parked on the street, and a grey BMW 5 series sedan is driving on the "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_032.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 68.3,
+      "seconds": 40.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A dark grey Tesla Model X SUV is parked on the street, and a black BMW X5 SUV is parked in the drive"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_033.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 31.7,
+      "seconds": 40.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A grey Tesla Model 3 sedan is parked on the street, and a white Toyota Camry sedan is driving on the"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_034.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 35.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model Y SUV is parked on the street, and a white BMW X5 SUV is parked in the driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_035.jpg",
+      "category": "twilight_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model Y SUV is parked on the street, and a black BMW X5 SUV is parked in the driveway."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_036.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 35.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black Toyota RAV4 SUV is parked on the street, and a black Tesla Model Y SUV is parked in the driv"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_037.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 30.0,
+      "detail_score": 25.0,
+      "seconds": 44.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A black Toyota Camry sedan is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_038.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 30.0,
+      "detail_score": 25.0,
+      "seconds": 45.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A black Tesla Model 3 sedan is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_039.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 34.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black Toyota 4Runner SUV is parked on the street, and a black Toyota Camry sedan is parked on the "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_040.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 31.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_041.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 31.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_042.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 31.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_043.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 32.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_044.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 31.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_045.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 32.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street. (people=0, vehicles="
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_046.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 32.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black SUV is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_047.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 32.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black SUV is parked in the driveway, and a black car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_048.jpg",
+      "category": "dawn_ir",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 20.0,
+      "seconds": 46.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A black car is parked in the driveway, and a black car is parked on the street. (people=0, vehicles="
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_049.jpg",
+      "category": "dawn_color",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 36.4,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray Tesla Model 3 sedan is parked on the street, and a gray Tesla Model X SUV is parked in the dr"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_050.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 45.0,
+      "seconds": 43.1,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A blue Mercedes 200E car is parked on the street."
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    }
+  ]
+}

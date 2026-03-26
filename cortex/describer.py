@@ -41,7 +41,7 @@ class Observation:
 class VLMDescriber:
     """VLM-based scene description with working memory context."""
 
-    def __init__(self, model: str = "mlx-community/Qwen3-VL-4B-Instruct-4bit"):
+    def __init__(self, model: str = "dealignai/Qwen3.5-VL-4B-4bit-MLX-CRACK"):
         self.model = model
         self.engine = None
         # Working memory: recent observations

@@ -22,33 +22,33 @@
         "entity_type": "vehicle",
         "key": "black  sedan",
         "first_seen": "2026-03-24T23:55:11.607991+00:00",
-        "last_seen": "2026-03-26T01:14:54.096359+00:00",
-        "times_seen": 32,
+        "last_seen": "2026-03-26T03:35:17.072364+00:00",
+        "times_seen": 43,
         "is_regular": true
       },
       {
         "entity_type": "vehicle",
         "key": "gray  sedan",
         "first_seen": "2026-03-24T23:55:11.607991+00:00",
-        "last_seen": "2026-03-26T01:22:02.979239+00:00",
-        "times_seen": 9,
+        "last_seen": "2026-03-26T02:08:21.780157+00:00",
+        "times_seen": 11,
         "is_regular": true
       },
       {
         "entity_type": "vehicle",
         "key": "black  suv",
         "first_seen": "2026-03-25T00:01:19.019062+00:00",
-        "last_seen": "2026-03-25T07:13:47.012070+00:00",
-        "times_seen": 49,
+        "last_seen": "2026-03-26T02:30:19.465388+00:00",
+        "times_seen": 50,
         "is_regular": true
       },
       {
         "entity_type": "vehicle",
         "key": "silver  sedan",
         "first_seen": "2026-03-25T00:17:23.543202+00:00",
-        "last_seen": "2026-03-25T01:10:25.142094+00:00",
-        "times_seen": 2,
-        "is_regular": false
+        "last_seen": "2026-03-26T01:56:40.639035+00:00",
+        "times_seen": 3,
+        "is_regular": true
       },
       {
         "entity_type": "vehicle",
@@ -134,8 +134,8 @@
         "entity_type": "vehicle",
         "key": "white  suv",
         "first_seen": "2026-03-26T00:51:50.962458+00:00",
-        "last_seen": "2026-03-26T01:22:02.979239+00:00",
-        "times_seen": 3,
+        "last_seen": "2026-03-26T03:35:17.072364+00:00",
+        "times_seen": 14,
         "is_regular": true
       },
       {
@@ -179,6 +179,38 @@
         "last_seen": "2026-03-25T01:50:54.458613+00:00",
         "times_seen": 1,
         "is_regular": false
+      },
+      {
+        "entity_type": "person",
+        "key": "gray hoodie, blue jeans unknown",
+        "first_seen": "2026-03-26T01:56:04.972990+00:00",
+        "last_seen": "2026-03-26T01:56:04.972990+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "person",
+        "key": "black and maroon vest, black pants, black shoes unknown",
+        "first_seen": "2026-03-26T02:30:19.465388+00:00",
+        "last_seen": "2026-03-26T02:30:19.465388+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "person",
+        "key": "black coat, black pants, black shoes unknown",
+        "first_seen": "2026-03-26T02:30:19.465388+00:00",
+        "last_seen": "2026-03-26T02:30:19.465388+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "person",
+        "key": "light-colored outfit unknown",
+        "first_seen": "2026-03-26T03:10:29.702774+00:00",
+        "last_seen": "2026-03-26T03:10:29.702774+00:00",
+        "times_seen": 1,
+        "is_regular": false
       }
     ],
     "quiet_hours": [
@@ -189,9 +221,49 @@
     "typical_actions": [
       "walking",
       "parked",
-      "unknown"
+      "unknown",
+      "standing"
     ],
-    "total_observations": 48,
-    "last_updated": "2026-03-26T01:22:38.290018+00:00"
+    "total_observations": 68,
+    "last_updated": "2026-03-26T03:35:17.072364+00:00"
+  },
+  "cam_timessquare": {
+    "camera_name": "Times Square — Street Cam",
+    "known_vehicles": [],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [],
+    "total_observations": 6,
+    "last_updated": "2026-03-26T17:27:45.058325+00:00"
+  },
+  "cam_ts_retail": {
+    "camera_name": "Times Square — Retail District 4K",
+    "known_vehicles": [],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [],
+    "total_observations": 3,
+    "last_updated": "2026-03-26T17:35:11.040726+00:00"
+  },
+  "cam_dublin_templebar": {
+    "camera_name": "Dublin — Temple Bar Street",
+    "known_vehicles": [],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [],
+    "total_observations": 16,
+    "last_updated": "2026-03-26T18:11:44.332545+00:00"
   }
 }
