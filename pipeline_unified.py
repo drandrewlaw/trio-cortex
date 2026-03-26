@@ -192,12 +192,15 @@ class UnifiedPipeline:
     _unchanged_streak: int = 0
     _force_vlm_every: int = 10  # force VLM every N frames even if unchanged (baseline refresh)
 
-    async def process_frame(self, frame_bgr: np.ndarray, jpeg: bytes):
+    async def process_frame(self, frame_bgr: np.ndarray, jpeg: bytes,
+                            temporal_context: str = ""):
         """Run the full cognitive pipeline on a single frame.
 
         YOLO runs on every frame (cheap, ~50ms). VLM only runs when
         the scene actually changed (people/vehicle count differs from last frame).
         This saves ~90% of GPU time on static scenes.
+
+        temporal_context: e.g. "people changed from 3 to 5" — injected into VLM prompt.
         """
         self.stats["frames"] += 1
         t0 = time.time()
@@ -226,7 +229,9 @@ class UnifiedPipeline:
             self._unchanged_streak = 0
 
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
-        desc, entities = self.describe(frame_bgr, crops, now_str)
+        # Inject temporal context so VLM knows WHAT changed, not just what IS
+        desc, entities = self.describe(frame_bgr, crops,
+                                        f"{now_str} | {temporal_context}" if temporal_context else now_str)
         entities["people_count"] = people
         self.stats["vlm_calls"] += 1
         logger.info("[%s] %d people, %d vehicles (%.1fs) | %s",
@@ -279,7 +284,8 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
             frame_bgr = frame_rgb[:, :, ::-1].copy()
 
-            await pipeline.process_frame(frame_bgr, event.jpeg)
+            await pipeline.process_frame(frame_bgr, event.jpeg,
+                                          temporal_context=getattr(event, 'temporal_context', ''))
     finally:
         stream.stop()
         pipeline.finish()
@@ -332,7 +338,8 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
             frame_bgr = frame_rgb[:, :, ::-1].copy()
 
-            await pipeline.process_frame(frame_bgr, event.jpeg)
+            await pipeline.process_frame(frame_bgr, event.jpeg,
+                                          temporal_context=getattr(event, 'temporal_context', ''))
     finally:
         stream.stop()
         pipeline.finish()

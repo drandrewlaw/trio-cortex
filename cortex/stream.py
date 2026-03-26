@@ -37,6 +37,8 @@ class StreamEvent:
     yolo_people: int
     yolo_vehicles: int
     timestamp: float
+    prev_counts: tuple[int, int] = (-1, -1)  # previous (people, vehicles) for temporal context
+    temporal_context: str = ""  # e.g. "people went from 3 to 5"
 
 
 class ContinuousStreamProcessor:
@@ -75,6 +77,9 @@ class ContinuousStreamProcessor:
         self._frames_since_activity = 0
         self._last_event_time = 0.0  # cooldown: min 30s between events
         self._event_cooldown = 30.0
+        self._last_hash = None  # perceptual hash for frame dedup
+        self._recent_frames: list[np.ndarray] = []  # temporal buffer (last 5 frames)
+        self._max_recent_frames = 5
 
         # Stats
         self.stats = {
@@ -168,7 +173,21 @@ class ContinuousStreamProcessor:
                     frame = np.frombuffer(raw, dtype=np.uint8).reshape(H, W, 3)
                     self.stats["frames_processed"] += 1
 
-                    # ── Background subtraction (~1ms) ──
+                    # ── Gap 1: Dual motion filter (MOG2 + perceptual hash) ──
+
+                    # Filter A: Perceptual hash — fast reject identical frames (<1ms)
+                    frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                    frame_small = cv2.resize(frame_gray, (16, 16))
+                    frame_hash = (frame_small > frame_small.mean()).flatten()
+                    if hasattr(self, '_last_hash') and self._last_hash is not None:
+                        hamming = np.count_nonzero(frame_hash != self._last_hash)
+                        if hamming < 3:  # nearly identical frame, skip entirely
+                            self._frames_since_activity += 1
+                            self._last_hash = frame_hash
+                            continue
+                    self._last_hash = frame_hash
+
+                    # Filter B: MOG2 background subtraction (~1ms)
                     fg_mask = self.bg_subtractor.apply(frame, learningRate=self._learning_rate)
                     self.stats["bg_updates"] += 1
 
@@ -188,6 +207,11 @@ class ContinuousStreamProcessor:
                     else:
                         self._motion_count = max(0, self._motion_count - 1)
                         self._frames_since_activity += 1
+
+                    # ── Gap 3: Buffer recent frames for temporal context ──
+                    self._recent_frames.append(frame.copy())
+                    if len(self._recent_frames) > self._max_recent_frames:
+                        self._recent_frames = self._recent_frames[-self._max_recent_frames:]
 
                     # ── Motion confirmed? Run YOLO ──
                     if self._motion_count >= self.motion_frames_required:
@@ -288,6 +312,16 @@ class ContinuousStreamProcessor:
                 frame_rgb = cv2.cvtColor(hires_frame if hires_frame is not None else frame, cv2.COLOR_BGR2RGB)
                 frame_chw = frame_rgb.transpose(2, 0, 1).astype(np.float32) / 255.0
 
+                # Build temporal context string
+                old_p, old_v = old_counts if old_counts != (-1, -1) else (0, 0)
+                new_p, new_v = most_common
+                ctx_parts = []
+                if new_p != old_p:
+                    ctx_parts.append(f"people changed from {old_p} to {new_p}")
+                if new_v != old_v:
+                    ctx_parts.append(f"vehicles changed from {old_v} to {new_v}")
+                temporal_ctx = "; ".join(ctx_parts) if ctx_parts else "scene changed"
+
                 event = StreamEvent(
                     event_type="object_change",
                     frame=frame,
@@ -296,6 +330,8 @@ class ContinuousStreamProcessor:
                     yolo_people=most_common[0],
                     yolo_vehicles=most_common[1],
                     timestamp=timestamp,
+                    prev_counts=old_counts,
+                    temporal_context=temporal_ctx,
                 )
 
                 # Put event in async queue (thread-safe)
