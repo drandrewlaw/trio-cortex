@@ -1,0 +1,861 @@
+{
+  "total_score": 75.47,
+  "people_accuracy": 95.8,
+  "vehicle_accuracy": 71.3,
+  "detail_accuracy": 43.52,
+  "speed_score": 70.56,
+  "avg_seconds": 35.33,
+  "frames_evaluated": 50,
+  "per_frame": [
+    {
+      "frame": "frame_001.jpg",
+      "category": "daytime_people",
+      "people_score": 60,
+      "vehicle_score": 45.0,
+      "detail_score": 37.5,
+      "seconds": 34.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A young boy wearing a light blue t-shirt and matching pants, carrying a black skateboard under his a"
+      },
+      "expected": {
+        "people": 2,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_002.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 45.0,
+      "detail_score": 37.5,
+      "seconds": 34.6,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A man wearing a light gray t-shirt and dark pants, carrying a black backpack and a long black case, "
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_003.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 45.0,
+      "detail_score": 37.5,
+      "seconds": 34.9,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A man wearing a light gray t-shirt and dark pants, carrying a black backpack and a long black case, "
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_004.jpg",
+      "category": "daytime_people",
+      "people_score": 60,
+      "vehicle_score": 15.0,
+      "detail_score": 0.0,
+      "seconds": 35.1,
+      "detected": {
+        "people": 0,
+        "vehicles": 0,
+        "description": "A person wearing a dark hat, a white shirt, and dark pants, carrying a shoulder bag and holding a st"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_005.jpg",
+      "category": "dusk_people",
+      "people_score": 100,
+      "vehicle_score": 50.0,
+      "detail_score": 51.7,
+      "seconds": 35.4,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A man with white hair wearing a blue shirt and dark pants, walking a large white dog on a leash, pas"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_006.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 35.0,
+      "detail_score": 48.8,
+      "seconds": 35.6,
+      "detected": {
+        "people": 1,
+        "vehicles": 1,
+        "description": "A person wearing a blue shirt and dark pants is riding a bicycle along the sidewalk, passing by a pa"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_007.jpg",
+      "category": "daytime_people",
+      "people_score": 60,
+      "vehicle_score": 30.0,
+      "detail_score": 0.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 0,
+        "description": "A man with short dark hair, wearing a dark shirt, is standing on the sidewalk near the front door, f"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_008.jpg",
+      "category": "daytime_people",
+      "people_score": 60,
+      "vehicle_score": 30.0,
+      "detail_score": 0.0,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 0,
+        "description": "Two individuals, one adult in a white shirt and dark pants and one child in a white top and dark sho"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_009.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 52.5,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The frame shows a stationary silver sedan parked in front of a modern house with a garage, and a blu"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_010.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 52.5,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The frame shows a stationary silver sedan parked in front of a modern house with a garage, and a blu"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_011.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 52.5,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray Tesla Model Y parked on the street, with a dark gray sedan an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_012.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 56.2,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray Tesla Model Y parked on the street, with a dark gray sedan an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_013.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 30.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray Tesla Model Y parked on the street, with a dark gray sedan an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_014.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 56.2,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray Tesla Model Y parked on the street, with a dark gray sedan an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_015.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 33.8,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray Tesla Model Y parked on the street, with a dark gray sedan an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_016.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 56.2,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray Tesla Model Y parked on the street, with a dark gray sedan an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_017.jpg",
+      "category": "daytime_special",
+      "people_score": 100.0,
+      "vehicle_score": 43.3,
+      "detail_score": 41.2,
+      "seconds": 35.4,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A large white garbage truck with green accents and the text \"From plate to planet you can make a dif"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_018.jpg",
+      "category": "daytime_special",
+      "people_score": 100.0,
+      "vehicle_score": 71.7,
+      "detail_score": 50.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 4,
+        "description": "A green and white garbage truck with \"Recycling\" text on its side is now visible on the street, part"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_019.jpg",
+      "category": "morning_vehicles",
+      "people_score": 50,
+      "vehicle_score": 100.0,
+      "detail_score": 55.0,
+      "seconds": 35.6,
+      "detected": {
+        "people": 1,
+        "vehicles": 3,
+        "description": "A person wearing a blue jacket and jeans is walking on the sidewalk, holding a phone, while a dark g"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_020.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 45.0,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray sedan and a blue vintage car parked on the street, with no pe"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_021.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 60.0,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "The frame shows a stationary dark gray sedan and a blue vintage car parked on the street, with no pe"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_022.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 35.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The frame shows a stationary dark gray sedan and a blue vintage car parked on the street, with no pe"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_023.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged from the previous frames with the same dark gray sedan and blue vintage "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_024.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged from the previous frames with the same dark gray sedan and blue vintage "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_025.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 60.0,
+      "seconds": 35.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_026.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 31.7,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_027.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_028.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_029.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 31.7,
+      "seconds": 35.4,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_030.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_031.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_032.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 31.7,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_033.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 31.7,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_034.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_035.jpg",
+      "category": "twilight_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_036.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_037.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_038.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 53.3,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_039.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 45.0,
+      "detail_score": 23.3,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_040.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 20.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_041.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 20.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_042.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_043.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_044.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_045.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_046.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_047.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_048.jpg",
+      "category": "dawn_ir",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 50.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_049.jpg",
+      "category": "dawn_color",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 61.7,
+      "seconds": 35.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_050.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 35.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The scene remains unchanged with the same dark gray sedan and blue vintage car parked on the street,"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    }
+  ]
+}

@@ -1,0 +1,943 @@
+[
+  {
+    "frame": "frame_001.jpg",
+    "source": "evt_9e2b8341c8d1.jpg",
+    "timestamp": "2026-03-24T14:53:59",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 2,
+      "people": [
+        {"description": "child in white/light clothing walking on sidewalk, center of frame", "age": "child", "gender": "unknown"},
+        {"description": "adult in white top, partially visible at right edge of frame, walking on sidewalk", "age": "adult", "gender": "unknown"}
+      ],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_002.jpg",
+    "source": "evt_c8b5fc267ae9.jpg",
+    "timestamp": "2026-03-24T14:54:03",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "person in white top and dark pants walking on sidewalk, center-right of frame", "age": "adult", "gender": "unknown"}
+      ],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_003.jpg",
+    "source": "evt_e9f0a8e10a91.jpg",
+    "timestamp": "2026-03-24T14:54:07",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "person in dark clothing walking away, far left near bushes/fence", "age": "adult", "gender": "unknown"}
+      ],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_004.jpg",
+    "source": "evt_0ccf56f47005.jpg",
+    "timestamp": "2026-03-24T16:53:53",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "mail carrier in light vest and dark hat, carrying mail, bottom right of frame on sidewalk", "age": "adult", "gender": "unknown"}
+      ],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_005.jpg",
+    "source": "evt_bebf51c9010c.jpg",
+    "timestamp": "2026-03-24T18:49:03",
+    "category": "dusk_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "person in blue/grey t-shirt and shorts walking a white dog on leash, center of frame", "age": "adult", "gender": "male"}
+      ],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street, partially obscured by carport"},
+        {"color": "dark", "type": "car", "make": "unknown", "location": "far right edge"}
+      ],
+      "animal_count": 1,
+      "animals": [
+        {"type": "dog", "color": "white", "size": "medium", "description": "white dog on leash being walked"}
+      ]
+    }
+  },
+  {
+    "frame": "frame_006.jpg",
+    "source": "evt_live_3548e1aeaa8f.jpg",
+    "timestamp": "2026-03-24T08:00:23",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "person in blue jacket/top near Tesla, partially visible behind car roof, upper left area", "age": "adult", "gender": "unknown"}
+      ],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "far right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_007.jpg",
+    "source": "evt_4567db114389.jpg",
+    "timestamp": "2026-03-24T10:26:43",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "person with short dark hair, seen from above at bottom-left corner of frame, near front path", "age": "adult", "gender": "male"}
+      ],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_008.jpg",
+    "source": "evt_7a7e663e8d54.jpg",
+    "timestamp": "2026-03-24T10:05:01",
+    "category": "daytime_people",
+    "ground_truth": {
+      "people_count": 1,
+      "people": [
+        {"description": "person standing at far right edge of frame on sidewalk, partially cut off, appears to be with a small dog or child", "age": "adult", "gender": "unknown"}
+      ],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 1,
+      "animals": [
+        {"type": "dog", "color": "brown/tan", "size": "small", "description": "small dog near person at right edge, partially visible"}
+      ]
+    }
+  },
+  {
+    "frame": "frame_009.jpg",
+    "source": "evt_bc03bd2a9d03.jpg",
+    "timestamp": "2026-03-24T14:54:11",
+    "category": "daytime_empty",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_010.jpg",
+    "source": "evt_e7c522ccd2ed.jpg",
+    "timestamp": "2026-03-24T14:54:17",
+    "category": "daytime_empty",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_011.jpg",
+    "source": "evt_live_8f62e7e53e4d.jpg",
+    "timestamp": "2026-03-24T07:07:23",
+    "category": "morning_vehicles",
+    "notes": "image has vertical green line corruption on bottom half",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "far right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_012.jpg",
+    "source": "evt_live_97bd86962f9a.jpg",
+    "timestamp": "2026-03-24T07:20:23",
+    "category": "morning_vehicles",
+    "notes": "image has vertical green line corruption on bottom half",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "far right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_013.jpg",
+    "source": "evt_live_5480050531c4.jpg",
+    "timestamp": "2026-03-24T07:50:23",
+    "category": "morning_vehicles",
+    "notes": "image has vertical green line corruption on bottom half",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side"},
+        {"color": "dark blue", "type": "car", "make": "unknown", "location": "far right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_014.jpg",
+    "source": "evt_live_3adac33a90c4.jpg",
+    "timestamp": "2026-03-24T08:05:23",
+    "category": "morning_vehicles",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_015.jpg",
+    "source": "evt_live_ee02d95626ee.jpg",
+    "timestamp": "2026-03-24T08:58:27",
+    "category": "morning_vehicles",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side, partially hidden"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_016.jpg",
+    "source": "evt_live_94b07923a580.jpg",
+    "timestamp": "2026-03-24T09:00:55",
+    "category": "morning_vehicles",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark grey/black", "type": "SUV", "make": "unknown", "location": "neighbor driveway right side, partially hidden"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_017.jpg",
+    "source": "evt_live_72babee406a1.jpg",
+    "timestamp": "2026-03-24T09:03:23",
+    "category": "daytime_special",
+    "notes": "garbage/recycling truck in frame, large white truck with green cab",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 4,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, partially obscured by truck"},
+        {"color": "white/green", "type": "garbage truck", "make": "unknown", "location": "center of street, blocking view"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway, mostly hidden behind truck"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_018.jpg",
+    "source": "evt_v3_c39845a4bff3.jpg",
+    "timestamp": "2026-03-24T09:13:03",
+    "category": "daytime_special",
+    "notes": "recycling truck visible at left edge, Tesla is gone from driveway",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "green/white", "type": "recycling truck", "make": "unknown", "location": "left edge of frame on street"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_019.jpg",
+    "source": "evt_live_92382d66268c.jpg",
+    "timestamp": "2026-03-24T09:07:07",
+    "category": "morning_vehicles",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_020.jpg",
+    "source": "evt_v3_f9553d3527b7.jpg",
+    "timestamp": "2026-03-24T09:13:41",
+    "category": "daytime_vehicles",
+    "notes": "Tesla has left the driveway, driveway empty on left",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_021.jpg",
+    "source": "evt_129ff2ddef31.jpg",
+    "timestamp": "2026-03-24T10:24:43",
+    "category": "daytime_vehicles",
+    "notes": "Tesla gone, midday lighting",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_022.jpg",
+    "source": "evt_120dc733adec.jpg",
+    "timestamp": "2026-03-24T11:05:41",
+    "category": "daytime_vehicles",
+    "notes": "midday, strong shadows, Tesla gone",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_023.jpg",
+    "source": "evt_ab9ce113a4f9.jpg",
+    "timestamp": "2026-03-24T12:06:23",
+    "category": "daytime_vehicles",
+    "notes": "noon, heavy tree shadows, Tesla gone",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_024.jpg",
+    "source": "evt_be11067ad3ff.jpg",
+    "timestamp": "2026-03-24T12:32:01",
+    "category": "daytime_vehicles",
+    "notes": "afternoon, Tesla gone",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_025.jpg",
+    "source": "evt_397d0d97073a.jpg",
+    "timestamp": "2026-03-24T15:31:17",
+    "category": "daytime_vehicles",
+    "notes": "afternoon, Tesla gone, long shadows",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street, partially in shadow"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right side of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_026.jpg",
+    "source": "evt_08c7ebba7ab0.jpg",
+    "timestamp": "2026-03-24T17:00:03",
+    "category": "late_afternoon_vehicles",
+    "notes": "Tesla has returned to driveway",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_027.jpg",
+    "source": "evt_9c22f4202d39.jpg",
+    "timestamp": "2026-03-24T17:15:57",
+    "category": "late_afternoon_vehicles",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_028.jpg",
+    "source": "evt_4c4e91647262.jpg",
+    "timestamp": "2026-03-24T17:34:33",
+    "category": "late_afternoon_vehicles",
+    "notes": "sun getting lower, longer shadows",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street, in shadow"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_029.jpg",
+    "source": "evt_9bb266340f5b.jpg",
+    "timestamp": "2026-03-24T17:44:07",
+    "category": "late_afternoon_vehicles",
+    "notes": "approaching dusk, dimmer light",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_030.jpg",
+    "source": "evt_21776bc05027.jpg",
+    "timestamp": "2026-03-24T18:08:59",
+    "category": "dusk_vehicles",
+    "notes": "dusk lighting, colors fading",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_031.jpg",
+    "source": "evt_0b0f702193ae.jpg",
+    "timestamp": "2026-03-24T18:17:17",
+    "category": "dusk_vehicles",
+    "notes": "late dusk, low light",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_032.jpg",
+    "source": "evt_c55b534f9893.jpg",
+    "timestamp": "2026-03-24T18:31:21",
+    "category": "dusk_vehicles",
+    "notes": "dusk, warm light on neighbor house",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_033.jpg",
+    "source": "evt_2e6af1f4337c.jpg",
+    "timestamp": "2026-03-24T18:41:19",
+    "category": "dusk_vehicles",
+    "notes": "late dusk, very dim",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_034.jpg",
+    "source": "evt_3d46b31bb89d.jpg",
+    "timestamp": "2026-03-24T18:45:51",
+    "category": "dusk_vehicles",
+    "notes": "near twilight, very dim colors",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "neighbor carport area"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_035.jpg",
+    "source": "evt_bff1d46fccbc.jpg",
+    "timestamp": "2026-03-24T19:22:05",
+    "category": "twilight_vehicles",
+    "notes": "twilight, very desaturated colors, still color mode not IR",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "dark grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "far right, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_036.jpg",
+    "source": "evt_eecb4bf06bfe.jpg",
+    "timestamp": "2026-03-24T19:40:27",
+    "category": "night_ir_vehicles",
+    "notes": "IR night mode, B&W, spider web line across lens",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "right side, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_037.jpg",
+    "source": "evt_861867834a88.jpg",
+    "timestamp": "2026-03-24T19:44:11",
+    "category": "night_ir_vehicles",
+    "notes": "IR night mode, spider web lines across lens, still some twilight sky",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "right side, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_038.jpg",
+    "source": "evt_9eb7a178fe46.jpg",
+    "timestamp": "2026-03-24T19:45:53",
+    "category": "night_ir_vehicles",
+    "notes": "IR night mode, spider web lines, some residual sky light",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "right side, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_039.jpg",
+    "source": "evt_986ca38b04a3.jpg",
+    "timestamp": "2026-03-24T19:50:03",
+    "category": "night_ir_vehicles",
+    "notes": "IR night mode, prominent spider web X pattern across lens",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, barely visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, barely visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "right side, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_040.jpg",
+    "source": "evt_f19b9473e91c.jpg",
+    "timestamp": "2026-03-24T20:14:57",
+    "category": "night_dark",
+    "notes": "full dark, IR night mode, spider web X, very dark scene",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, dimly visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, dimly visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_041.jpg",
+    "source": "evt_d681ababf2b8.jpg",
+    "timestamp": "2026-03-24T20:33:25",
+    "category": "night_dark",
+    "notes": "full dark, IR, spider web X pattern, very dark",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, dimly visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, dimly visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_042.jpg",
+    "source": "evt_5100133e6b28.jpg",
+    "timestamp": "2026-03-24T21:53:04",
+    "category": "night_dark",
+    "notes": "full dark, IR, no spider web, neighbor lights visible",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, visible in IR"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, dimly visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_043.jpg",
+    "source": "evt_e00677ae7ebe.jpg",
+    "timestamp": "2026-03-24T22:23:25",
+    "category": "night_dark",
+    "notes": "full dark, IR, neighbor interior lights on, window illuminated",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, visible in IR"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, dimly visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_044.jpg",
+    "source": "evt_281af7e297d4.jpg",
+    "timestamp": "2026-03-24T23:28:28",
+    "category": "late_night_empty",
+    "notes": "late night, very dark, minimal visibility",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, barely visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_045.jpg",
+    "source": "evt_0849f7fec9e2.jpg",
+    "timestamp": "2026-03-25T00:12:24",
+    "category": "late_night_empty",
+    "notes": "midnight, very dark, IR, small bright reflection upper right",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, barely visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_046.jpg",
+    "source": "evt_2449c788525b.jpg",
+    "timestamp": "2026-03-25T01:31:16",
+    "category": "late_night_empty",
+    "notes": "1:31 AM, very dark, IR, small bright reflection upper right",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, barely visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_047.jpg",
+    "source": "evt_438dbfad82fc.jpg",
+    "timestamp": "2026-03-25T02:41:55",
+    "category": "late_night_empty",
+    "notes": "2:41 AM, very dark, IR, small bright reflection upper right",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway, barely visible"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway, barely visible"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_048.jpg",
+    "source": "evt_90f2aa5b4d3f.jpg",
+    "timestamp": "2026-03-25T06:22:12",
+    "category": "dawn_ir",
+    "notes": "pre-dawn, still IR mode, sky starting to lighten slightly",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "dark (IR)", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway"},
+        {"color": "dark (IR)", "type": "SUV", "make": "unknown", "location": "neighbor driveway"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_049.jpg",
+    "source": "evt_c2591bc4cd18.jpg",
+    "timestamp": "2026-03-25T06:46:39",
+    "category": "dawn_color",
+    "notes": "dawn, camera switched back to color mode, soft warm light",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 3,
+      "vehicles": [
+        {"color": "grey", "type": "SUV", "make": "Tesla Model Y", "location": "left driveway (own car)"},
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark", "type": "SUV", "make": "unknown", "location": "far right edge"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  },
+  {
+    "frame": "frame_050.jpg",
+    "source": "evt_f5171ae5f63c.jpg",
+    "timestamp": "2026-03-24T14:54:13",
+    "category": "daytime_empty",
+    "notes": "daytime, clear, no people, right after pedestrians left",
+    "ground_truth": {
+      "people_count": 0,
+      "people": [],
+      "vehicle_count": 2,
+      "vehicles": [
+        {"color": "silver/grey", "type": "SUV", "make": "unknown", "location": "neighbor driveway across street"},
+        {"color": "dark blue", "type": "sedan", "make": "unknown", "location": "right edge of street"}
+      ],
+      "animal_count": 0,
+      "animals": []
+    }
+  }
+]

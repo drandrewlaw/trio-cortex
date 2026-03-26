@@ -351,7 +351,14 @@ def _vehicle_key(v: dict) -> str:
     color = v.get("color", "").lower().strip()
     brand = v.get("brand", "").lower().strip()
     key = f"{color} {brand} {vtype}".strip()
-    return key if len(key) > 2 else ""
+    key = " ".join(key.split())  # collapse multiple spaces
+    if not key or len(key) <= 2:
+        return ""
+    # Filter garbage entities from VLM hallucinations
+    garbage = ("no vehicle", "unknown unknown", "not visible", "no visible")
+    if any(g in key for g in garbage) or not key.strip():
+        return ""
+    return key
 
 
 def _person_key(p: dict) -> str:

@@ -383,5 +383,126 @@
     "people_count": 0,
     "vehicle_count": 1,
     "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-25T03:34:51.811634+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A black SUV is parked in front of a house at night, with no visible people or animals, and the camera view is partially obstructed by a grid-like pattern.",
+    "change_type": "vehicle_arrived",
+    "change_detail": "[Rule: Regular vehicle absent]",
+    "severity": "info",
+    "people_count": 0,
+    "vehicle_count": 1,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-25T04:54:26.413256+00:00",
+    "camera_id": "cam_home_front",
+    "description": "The same black SUV remains parked in front of the house at night, with no visible changes in its position or surroundings, and no new people or animals appear.",
+    "change_type": "person_appeared",
+    "change_detail": "Person detected during quiet hours (04:00); [Rule: After-hours person]; [Rule: Regular vehicle absent]",
+    "severity": "high",
+    "people_count": 1,
+    "vehicle_count": 1,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-25T04:55:00.870420+00:00",
+    "camera_id": "cam_home_front",
+    "description": "The same black SUV remains parked in front of the house at night, with no visible changes in its position or surroundings, and no new people or animals appear.",
+    "change_type": "person_left",
+    "change_detail": "[Rule: Regular vehicle absent]",
+    "severity": "info",
+    "people_count": 0,
+    "vehicle_count": 1,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-25T05:24:35.698057+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A black SUV remains parked in front of the house at night, with no visible changes in its position or surroundings, and no new people or animals appear.",
+    "change_type": "none",
+    "change_detail": "[Rule: Regular vehicle absent]",
+    "severity": "info",
+    "people_count": 0,
+    "vehicle_count": 1,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-25T06:29:11.256526+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A black SUV remains parked in front of the house at night, with no visible changes in its position or surroundings, and no new people or animals appear.",
+    "change_type": "person_appeared",
+    "change_detail": "[Rule: Regular vehicle absent]",
+    "severity": "info",
+    "people_count": 1,
+    "vehicle_count": 1,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-25T07:13:47.016328+00:00",
+    "camera_id": "cam_home_front",
+    "description": "The same black SUV remains parked in front of the house at night, with no visible changes in its position or surroundings, and no new people or animals appear.",
+    "change_type": "person_left",
+    "change_detail": "[Rule: Regular vehicle absent]",
+    "severity": "info",
+    "people_count": 0,
+    "vehicle_count": 1,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-26T00:51:50.967936+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A white Tesla Model X SUV is parked on the street beside a sidewalk, while a gray BMW sedan is parked in a driveway behind a wooden fence, with no people or animals visible.",
+    "change_type": "vehicle_arrived",
+    "change_detail": "Unknown vehicle(s): white  suv; [Rule: Unknown vehicle at night]; [Rule: Regular vehicle absent]",
+    "severity": "high",
+    "people_count": 0,
+    "vehicle_count": 2,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-26T01:06:59.302635+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A white Tesla Model X SUV is parked on the street beside a sidewalk, while a black BMW sedan is parked in a driveway behind a wooden fence, with no people or animals visible.",
+    "change_type": "vehicle_arrived",
+    "change_detail": "Unknown vehicle(s): white  suv; [Rule: Unknown vehicle at night]; [Rule: Regular vehicle absent]",
+    "severity": "high",
+    "people_count": 0,
+    "vehicle_count": 2,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-26T01:14:54.100072+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A black BMW 3 Series sedan, a white Tesla Model 3 sedan, a black Toyota pickup truck, and a blue Ford F-150 pickup are all visible on the street and in the driveway, with no people or animals present.",
+    "change_type": "vehicle_arrived",
+    "change_detail": "Unknown vehicle(s): blue  pickup, white  sedan; [Rule: Unknown vehicle at night]; [Rule: Regular vehicle absent]",
+    "severity": "high",
+    "people_count": 0,
+    "vehicle_count": 4,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-26T01:22:02.984351+00:00",
+    "camera_id": "cam_home_front",
+    "description": "A white Tesla Model X SUV is parked on the street beside a sidewalk, while a gray BMW sedan remains parked in the driveway behind a wooden fence, with no people or animals visible.",
+    "change_type": "person_appeared",
+    "change_detail": "Person detected during quiet hours (01:00); [Rule: After-hours person]; [Rule: Regular vehicle absent]",
+    "severity": "high",
+    "people_count": 1,
+    "vehicle_count": 2,
+    "security_relevant": false
+  },
+  {
+    "timestamp": "2026-03-26T01:22:38.293312+00:00",
+    "camera_id": "cam_home_front",
+    "description": "The frame is severely distorted with vertical color bars obscuring the view, making it impossible to identify any specific vehicles, people, or animals.",
+    "change_type": "person_left",
+    "change_detail": "[Rule: Regular vehicle absent]",
+    "severity": "info",
+    "people_count": 0,
+    "vehicle_count": 0,
+    "security_relevant": false
   }
 ]

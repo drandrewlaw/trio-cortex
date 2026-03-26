@@ -136,21 +136,22 @@ class VLMDescriber:
             return f"{obj_class}: unidentified"
 
     def describe(self, frame_chw: np.ndarray, timestamp: str = "",
-                 crops: list[dict] | None = None) -> tuple[str, dict | None]:
+                 crops: list[dict] | None = None,
+                 max_crops: int = 5) -> tuple[str, dict | None]:
         """Describe a frame using VLM with working memory context.
 
         Args:
             frame_chw: Full frame in CHW float32 format
             timestamp: Current time string
             crops: Optional list of YOLO crops: [{"class": str, "crop": np.ndarray, ...}]
+            max_crops: Maximum number of crops to describe (fewer = faster)
 
         Returns: (description, entities_dict)
         """
         # Phase 1: Describe individual crops for fine-grained recognition
         crop_descriptions = []
         if crops:
-            # Only describe up to 5 most confident crops to limit VLM time
-            sorted_crops = sorted(crops, key=lambda c: c.get("confidence", 0), reverse=True)[:5]
+            sorted_crops = sorted(crops, key=lambda c: c.get("confidence", 0), reverse=True)[:max_crops]
             for crop_info in sorted_crops:
                 crop_bgr = crop_info["crop"]
                 obj_class = crop_info["class"]

@@ -1,0 +1,861 @@
+{
+  "total_score": 74.98,
+  "people_accuracy": 99.2,
+  "vehicle_accuracy": 80.0,
+  "detail_accuracy": 50.89,
+  "speed_score": 11.21,
+  "avg_seconds": 106.55,
+  "frames_evaluated": 50,
+  "per_frame": [
+    {
+      "frame": "frame_001.jpg",
+      "category": "daytime_people",
+      "people_score": 60,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 113.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A child in a light blue outfit is walking along the sidewalk carrying no items, while a blue Mercede"
+      },
+      "expected": {
+        "people": 2,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_002.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 76.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A man with short dark hair, wearing a light gray t-shirt and dark pants, carrying a black backpack a"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_003.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 80.0,
+      "detail_score": 52.5,
+      "seconds": 96.4,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A man with short dark hair, wearing a light gray t-shirt and dark pants, carrying a black backpack a"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_004.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 45.0,
+      "detail_score": 30.0,
+      "seconds": 76.9,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A person wearing a dark hat, a white shirt, and dark pants, carrying a shoulder bag and holding a st"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_005.jpg",
+      "category": "dusk_people",
+      "people_score": 100,
+      "vehicle_score": 80.0,
+      "detail_score": 51.7,
+      "seconds": 150.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 3,
+        "description": "A middle-aged man in a light blue polo shirt and dark jeans, carrying a white object in his hand, is"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_006.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 50.0,
+      "detail_score": 52.5,
+      "seconds": 154.9,
+      "detected": {
+        "people": 1,
+        "vehicles": 6,
+        "description": "A person wearing a blue jacket and dark pants is riding a bicycle along the sidewalk, passing a dark"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_007.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 47.5,
+      "seconds": 93.5,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A man with short dark hair, wearing a dark t-shirt and carrying a black backpack and a long black ca"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_008.jpg",
+      "category": "daytime_people",
+      "people_score": 100,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 107.3,
+      "detected": {
+        "people": 1,
+        "vehicles": 2,
+        "description": "A woman in her 30s wearing a white t-shirt and dark pants, carrying a bag, is walking on the sidewal"
+      },
+      "expected": {
+        "people": 1,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_009.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 96.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "The frame shows a stationary blue Mercedes sedan and a black BMW sedan parked side by side on the st"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_010.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 60.0,
+      "detail_score": 37.5,
+      "seconds": 76.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "Two sedans, a blue Mercedes and a silver BMW, are parked side by side on the street with no people o"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_011.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 48.8,
+      "seconds": 146.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A gray Tesla Model Y SUV, a black Tesla Model 3 sedan, a gray BMW sedan, a blue Mercedes sedan, and "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_012.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 52.5,
+      "seconds": 146.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A gray Tesla Model Y SUV, a black Tesla Model X SUV, a blue Mercedes sedan, a gray BMW sedan, and a "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_013.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 65.0,
+      "detail_score": 52.5,
+      "seconds": 167.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A dark gray Tesla Model Y SUV, a black BMW i7 SUV, a black Tesla Model 3 hatchback, a blue Mercedes "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_014.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 61.2,
+      "seconds": 149.4,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A dark gray Tesla Model Y SUV, a black BMW iX SUV, a black Tesla Model 3 sedan, a dark blue Mercedes"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_015.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 56.2,
+      "seconds": 112.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV, a blue Mercedes sedan, and a gray BMW sedan are parked side by side o"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_016.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 56.2,
+      "seconds": 113.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV, a blue Mercedes sedan, and a gray BMW sedan are parked side by side o"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_017.jpg",
+      "category": "daytime_special",
+      "people_score": 100.0,
+      "vehicle_score": 86.7,
+      "detail_score": 48.8,
+      "seconds": 160.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 4,
+        "description": "A large white garbage truck with \"From plate to planet you can make a difference\" branding is parked"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 4
+      }
+    },
+    {
+      "frame": "frame_018.jpg",
+      "category": "daytime_special",
+      "people_score": 100.0,
+      "vehicle_score": 58.3,
+      "detail_score": 40.0,
+      "seconds": 113.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 4,
+        "description": "A green GreenWaste truck is parked on the street, partially obstructing a blue Mercedes sedan and a "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_019.jpg",
+      "category": "morning_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 55.0,
+      "seconds": 134.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A gray Tesla Model Y SUV, a blue Mercedes sedan, and a gray BMW sedan are parked side by side on the"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_020.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 55.0,
+      "seconds": 96.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A dark blue Mercedes sedan and a gray BMW sedan are parked side by side on the street with no people"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_021.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 96.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray BMW sedan and a black Mercedes sedan are parked side by side on the street with no people or "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_022.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 95.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A gray BMW sedan and a blue Mercedes sedan are parked side by side on the street with no people or a"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_023.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 76.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A blue Mercedes sedan and a black BMW sedan are parked side by side on the street with no people or "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_024.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 95.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A blue Mercedes sedan and a gray sedan are parked side by side on the street with no people or anima"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_025.jpg",
+      "category": "daytime_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 96.6,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan and a blue Mercedes sedan are parked side by side on the street with no people or"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_026.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 55.0,
+      "seconds": 114.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A black Tesla Model Y SUV and a gray BMW sedan are parked side by side on the street, with a black S"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_027.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 97.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A silver BMW sedan and a black SUV are parked side by side on the street, with no people or animals "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_028.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 114.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV is parked on the street, alongside a black BMW SUV and a black BMW sed"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_029.jpg",
+      "category": "late_afternoon_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 114.4,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV, a black SUV, and a gray BMW sedan are parked side by side on the stre"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_030.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 113.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV, a silver BMW sedan, and a black BMW SUV are parked side by side on th"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_031.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 114.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV, a gray BMW sedan, and a black SUV are parked side by side on the stre"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_032.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 61.7,
+      "seconds": 131.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 4,
+        "description": "A dark gray Tesla Model Y SUV, a black SUV, a black Mercedes-Benz sedan, and a black Toyota sedan ar"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_033.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 110.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV is parked on the street, alongside a beige Ford Mustang hatchback and "
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_034.jpg",
+      "category": "dusk_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 96.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV, a beige BMW sedan, and a black BMW SUV are parked side by side on the"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_035.jpg",
+      "category": "twilight_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 70.0,
+      "detail_score": 55.0,
+      "seconds": 145.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A gray Tesla Model Y SUV, a black BMW sedan, a blue Mercedes sedan, a black Tesla Model S sedan, and"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_036.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 70.0,
+      "detail_score": 55.0,
+      "seconds": 146.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A dark gray Tesla Model Y SUV, a black BMW sedan, a black Toyota SUV, a black BMW SUV, and a black S"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_037.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 70.0,
+      "detail_score": 55.0,
+      "seconds": 160.8,
+      "detected": {
+        "people": 0,
+        "vehicles": 5,
+        "description": "A black Tesla Model Y SUV, a black SUV, a black sedan, a black Toyota pickup truck, and another blac"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_038.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 55.0,
+      "seconds": 211.1,
+      "detected": {
+        "people": 0,
+        "vehicles": 4,
+        "description": "A black Tesla Model Y SUV, a black Toyota Corolla sedan, a black Ford F-150 pickup, and a black seda"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_039.jpg",
+      "category": "night_ir_vehicles",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 53.3,
+      "seconds": 154.1,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A black SUV, a black SUV, and a black SUV are parked side by side on the street with no people or an"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_040.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 64.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "The frame shows a black SUV parked in front of a house with no visible people or animals, and the sc"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_041.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 44.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "The frame shows a black SUV parked in front of a house with no visible people or animals, and the sc"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_042.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 51.3,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A single black SUV is parked in front of a house with no visible people or animals, and the scene is"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_043.jpg",
+      "category": "night_dark",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 58.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A single black SUV is parked in front of a house with no visible people or animals, and the scene is"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_044.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 44.2,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A single black SUV is parked in front of a house with no visible people or animals, and the scene is"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_045.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 44.5,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "The frame shows a black SUV parked in front of a house with no visible people or animals, and the sc"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_046.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 43.9,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "The frame shows a black SUV parked in front of a house with no visible people or animals, and the sc"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_047.jpg",
+      "category": "late_night_empty",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 64.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "The frame shows a black SUV parked in front of a house with no visible people or animals, and the sc"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_048.jpg",
+      "category": "dawn_ir",
+      "people_score": 100.0,
+      "vehicle_score": 85.0,
+      "detail_score": 50.0,
+      "seconds": 98.4,
+      "detected": {
+        "people": 0,
+        "vehicles": 1,
+        "description": "A black SUV remains parked in front of a house with no visible people or animals, and the scene is u"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    },
+    {
+      "frame": "frame_049.jpg",
+      "category": "dawn_color",
+      "people_score": 100.0,
+      "vehicle_score": 100.0,
+      "detail_score": 61.7,
+      "seconds": 90.0,
+      "detected": {
+        "people": 0,
+        "vehicles": 3,
+        "description": "A dark gray Tesla Model Y SUV is parked on the street in front of a modern house with a wooden fence"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 3
+      }
+    },
+    {
+      "frame": "frame_050.jpg",
+      "category": "daytime_empty",
+      "people_score": 100.0,
+      "vehicle_score": 80.0,
+      "detail_score": 45.0,
+      "seconds": 55.7,
+      "detected": {
+        "people": 0,
+        "vehicles": 2,
+        "description": "A blue Mercedes sedan and a silver BMW sedan are parked on the street in front of a modern house wit"
+      },
+      "expected": {
+        "people": 0,
+        "vehicles": 2
+      }
+    }
+  ]
+}

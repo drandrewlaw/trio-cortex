@@ -123,7 +123,8 @@ class StreamPipeline:
         merged = dict(entities)
         merged["yolo_people"] = yolo_people
         merged["yolo_vehicles"] = yolo_vehicles
-        full_desc = f"[{severity.upper()}: {change}] {desc}"
+        merged["severity"] = severity
+        merged["change"] = change
 
         # Save frame first
         frame_rel = f"{CAMERA_ID}/{eid}.jpg"
@@ -135,11 +136,16 @@ class StreamPipeline:
         async with aiosqlite.connect(DB_PATH) as db:
             await db.execute(
                 "INSERT INTO events (id,timestamp,camera_id,camera_name,description,frame_path,alert_triggered,metadata_json) VALUES (?,?,?,?,?,?,?,?)",
-                (eid, now, CAMERA_ID, CAMERA_NAME, full_desc, frame_rel, 1 if alert else 0, json.dumps(merged)))
+                (eid, now, CAMERA_ID, CAMERA_NAME, desc, frame_rel, 1 if alert else 0, json.dumps(merged)))
             await db.execute(
                 "INSERT INTO metrics (id,timestamp,camera_id,metric_type,value,confidence,metadata_json) VALUES (?,?,?,?,?,?,?)",
                 (f"met_{uuid.uuid4().hex[:12]}", now, CAMERA_ID, "people_count", yolo_people, 0.9,
                  json.dumps({"source": "yolo+vlm"})))
+            # Update camera snapshot on disk (latest frame as thumbnail)
+            snap_dir = str(Path(DB_PATH).parent / "frames" / CAMERA_ID)
+            os.makedirs(snap_dir, exist_ok=True)
+            with open(os.path.join(snap_dir, "latest.jpg"), "wb") as sf:
+                sf.write(jpeg)
             await db.commit()
         return eid
 
@@ -171,9 +177,9 @@ class StreamPipeline:
         logger.info("  YOLO crops: %d total, %d for VLM close-up", len(crops), len(priority_crops))
         crops = priority_crops
 
-        # Run VLM with crop-then-describe (crops → individual descriptions → scene description)
+        # Run VLM with crop-then-describe (max_crops=2: autoresearch optimal, see exp_autoresearch_summary.md)
         def _vlm_with_crops():
-            return self.describer.describe(event.frame_chw, now_str, crops=crops)
+            return self.describer.describe(event.frame_chw, now_str, crops=crops, max_crops=2)
         desc, entities = await loop.run_in_executor(None, _vlm_with_crops)
         entities = entities or {}
         entities["people_count"] = event.yolo_people

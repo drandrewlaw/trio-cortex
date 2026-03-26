@@ -22,24 +22,24 @@
         "entity_type": "vehicle",
         "key": "black  sedan",
         "first_seen": "2026-03-24T23:55:11.607991+00:00",
-        "last_seen": "2026-03-25T03:02:14.721068+00:00",
-        "times_seen": 30,
+        "last_seen": "2026-03-26T01:14:54.096359+00:00",
+        "times_seen": 32,
         "is_regular": true
       },
       {
         "entity_type": "vehicle",
         "key": "gray  sedan",
         "first_seen": "2026-03-24T23:55:11.607991+00:00",
-        "last_seen": "2026-03-25T02:24:22.216131+00:00",
-        "times_seen": 7,
+        "last_seen": "2026-03-26T01:22:02.979239+00:00",
+        "times_seen": 9,
         "is_regular": true
       },
       {
         "entity_type": "vehicle",
         "key": "black  suv",
         "first_seen": "2026-03-25T00:01:19.019062+00:00",
-        "last_seen": "2026-03-25T03:03:00.798328+00:00",
-        "times_seen": 43,
+        "last_seen": "2026-03-25T07:13:47.012070+00:00",
+        "times_seen": 49,
         "is_regular": true
       },
       {
@@ -110,8 +110,8 @@
         "entity_type": "vehicle",
         "key": "black  truck",
         "first_seen": "2026-03-25T02:49:11.983461+00:00",
-        "last_seen": "2026-03-25T02:59:08.638943+00:00",
-        "times_seen": 5,
+        "last_seen": "2026-03-26T01:14:54.096359+00:00",
+        "times_seen": 6,
         "is_regular": true
       },
       {
@@ -119,6 +119,38 @@
         "key": "no vehicle visible  unknown",
         "first_seen": "2026-03-25T02:52:56.120512+00:00",
         "last_seen": "2026-03-25T02:52:56.120512+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "dark  suv",
+        "first_seen": "2026-03-25T08:32:03.895341+00:00",
+        "last_seen": "2026-03-25T08:32:03.895341+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "white  suv",
+        "first_seen": "2026-03-26T00:51:50.962458+00:00",
+        "last_seen": "2026-03-26T01:22:02.979239+00:00",
+        "times_seen": 3,
+        "is_regular": true
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "white  sedan",
+        "first_seen": "2026-03-26T01:14:54.096359+00:00",
+        "last_seen": "2026-03-26T01:14:54.096359+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "blue  pickup",
+        "first_seen": "2026-03-26T01:14:54.096359+00:00",
+        "last_seen": "2026-03-26T01:14:54.096359+00:00",
         "times_seen": 1,
         "is_regular": false
       }
@@ -156,9 +188,10 @@
     "avg_people_per_hour": 0.0,
     "typical_actions": [
       "walking",
-      "parked"
+      "parked",
+      "unknown"
     ],
-    "total_observations": 36,
-    "last_updated": "2026-03-25T03:03:00.798328+00:00"
+    "total_observations": 48,
+    "last_updated": "2026-03-26T01:22:38.290018+00:00"
   }
 }
