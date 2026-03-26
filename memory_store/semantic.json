@@ -250,9 +250,33 @@
         "entity_type": "vehicle",
         "key": "yellow",
         "first_seen": "2026-03-26T19:43:51.706443+00:00",
-        "last_seen": "2026-03-26T19:43:51.706443+00:00",
+        "last_seen": "2026-03-26T20:08:08.580251+00:00",
+        "times_seen": 2,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "blue",
+        "first_seen": "2026-03-26T20:08:08.580251+00:00",
+        "last_seen": "2026-03-26T20:08:08.580251+00:00",
         "times_seen": 1,
         "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "vehicle",
+        "first_seen": "2026-03-26T20:10:33.416019+00:00",
+        "last_seen": "2026-03-26T20:10:33.416019+00:00",
+        "times_seen": 1,
+        "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "white",
+        "first_seen": "2026-03-26T20:13:46.479841+00:00",
+        "last_seen": "2026-03-26T20:32:37.623917+00:00",
+        "times_seen": 3,
+        "is_regular": true
       }
     ],
     "known_persons": [],
@@ -264,10 +288,15 @@
     "typical_actions": [
       "people walking in the street",
       "people walking and vehicles parked",
-      "walking"
+      "walking",
+      "people walking and standing in busy city intersection",
+      "crowd gathering",
+      "none",
+      "crowd walking in busy intersection",
+      "..."
     ],
-    "total_observations": 46,
-    "last_updated": "2026-03-26T20:04:17.267553+00:00"
+    "total_observations": 76,
+    "last_updated": "2026-03-26T20:45:41.405078+00:00"
   },
   "cam_dublin_templebar": {
     "camera_name": "Dublin — Temple Bar Street",
@@ -304,19 +333,17 @@
     ],
     "avg_people_per_hour": 0.0,
     "typical_actions": [
+      "walking",
+      "people walking on street, ambulance driving",
       "ambulance parked on street, people walking around",
       "standing",
       "people walking on street",
       "The ambulance is stationary in the street, while pedestrians walk along the sidewalk and people gather outside the pub",
       "The Dublin Fire Brigade ambulance is parked on the street while people walk by.",
-      "crowd walking on street",
-      "people walking on a busy street at night",
-      "walking on street",
-      "people walking and standing in a busy street scene",
-      "walking"
+      "crowd walking on street"
     ],
-    "total_observations": 48,
-    "last_updated": "2026-03-26T20:39:37.420610+00:00"
+    "total_observations": 22,
+    "last_updated": "2026-03-26T19:05:38.931552+00:00"
   },
   "cam_midway_airport": {
     "camera_name": "Chicago Midway — Airport Runway",
