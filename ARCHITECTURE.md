@@ -301,3 +301,44 @@ Each layer adds a dimension of understanding:
   Extraction: what is it
   Memory:     have I seen it before
   Synthesis:  what does it mean
+
+## World Model (JEPA-inspired, Lightweight)
+
+Academic reference: LeCun's JEPA (predict in representation space), Fei-Fei Li's Spatial Intelligence.
+Our approach: use existing VLM+YOLO structured output as "representations" — no new ML models.
+
+```
+Core idea: anomaly = expected state ≠ actual state
+
+World State at time T:
+  entities: [{id, appearance, position, routine_schedule}]
+  expected: which entities SHOULD be here now (from learned routines)
+  actual:   which entities ARE here now (from current observation)
+  anomaly:  diff(expected, actual) with semantic explanation
+
+Example:
+  Expected (Tuesday 8:15am): MY_CAR at driveway, NEIGHBOR_CAR at curb
+  Actual:                     MY_CAR missing, unknown SUV at driveway
+  Anomaly:                    "MY_CAR didn't leave on schedule. Unknown SUV in its spot."
+```
+
+### Implementation Stack (no new models)
+
+```
+Entity Tracker (existing)
+  └── visit_timestamps per entity
+       ↓
+Routine Extractor (new)
+  └── analyze timestamps → "Mon-Fri 08:00±15min"
+       ↓
+Scene State Predictor (new)  
+  └── given (camera, current_time, day_of_week)
+      → predict expected entities + positions
+       ↓
+State Comparator (new)
+  └── diff(expected, actual) → anomalies with explanation
+       ↓
+LLM Narrator (existing Gemini/local)
+  └── "MY_CAR should have left by 8:30 but is still here.
+       This hasn't happened in the last 20 weekdays."
+```

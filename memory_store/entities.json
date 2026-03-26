@@ -1,11 +1,88 @@
 {
-  "ent_cbd0f283": {
-    "entity_id": "ent_cbd0f283",
-    "camera_id": "cam_midway_airport",
+  "ent_cdc7198d": {
+    "entity_id": "ent_cdc7198d",
+    "camera_id": "cam_bikeshop",
     "entity_type": "vehicle",
-    "appearance_key": "black_truck",
+    "appearance_key": "white_truck",
     "user_label": null,
-    "display_name": "Black Truck",
+    "display_name": "White Truck",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:20:27.598784+00:00",
+    "last_seen": "2026-03-26T21:40:45.285465+00:00",
+    "times_seen": 11,
+    "is_regular": true,
+    "visit_timestamps": [
+      "2026-03-26T21:20:27.598784+00:00",
+      "2026-03-26T21:20:27.598943+00:00",
+      "2026-03-26T21:23:39.039415+00:00",
+      "2026-03-26T21:23:39.039461+00:00",
+      "2026-03-26T21:23:39.039477+00:00",
+      "2026-03-26T21:23:55.597342+00:00",
+      "2026-03-26T21:23:55.597525+00:00",
+      "2026-03-26T21:34:31.723326+00:00",
+      "2026-03-26T21:34:31.723455+00:00",
+      "2026-03-26T21:40:45.285445+00:00",
+      "2026-03-26T21:40:45.285465+00:00"
+    ],
+    "confidence": 0.6,
+    "notes": ""
+  },
+  "ent_78439eea": {
+    "entity_id": "ent_78439eea",
+    "camera_id": "cam_bikeshop",
+    "entity_type": "vehicle",
+    "appearance_key": "yellow_bicycle",
+    "user_label": null,
+    "display_name": "Yellow Bicycle",
     "spatial_cluster": [
       0.0,
       0.0
@@ -20,24 +97,88 @@
         0.0
       ]
     ],
-    "first_seen": "2026-03-26T21:25:27.850313+00:00",
-    "last_seen": "2026-03-26T21:25:27.850400+00:00",
+    "first_seen": "2026-03-26T21:20:27.598983+00:00",
+    "last_seen": "2026-03-26T21:23:55.597622+00:00",
     "times_seen": 2,
     "is_regular": false,
     "visit_timestamps": [
-      "2026-03-26T21:25:27.850313+00:00",
-      "2026-03-26T21:25:27.850400+00:00"
+      "2026-03-26T21:20:27.598983+00:00",
+      "2026-03-26T21:23:55.597622+00:00"
+    ],
+    "confidence": 0.95,
+    "notes": ""
+  },
+  "ent_004815d1": {
+    "entity_id": "ent_004815d1",
+    "camera_id": "cam_bikeshop",
+    "entity_type": "vehicle",
+    "appearance_key": "grey_car",
+    "user_label": null,
+    "display_name": "Grey Car",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:23:55.597396+00:00",
+    "last_seen": "2026-03-26T21:23:55.597396+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:23:55.597396+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
+  },
+  "ent_a8cfa6ac": {
+    "entity_id": "ent_a8cfa6ac",
+    "camera_id": "cam_bikeshop",
+    "entity_type": "vehicle",
+    "appearance_key": "black_car",
+    "user_label": null,
+    "display_name": "Black Car",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T21:23:55.597550+00:00",
+    "last_seen": "2026-03-26T21:34:31.723440+00:00",
+    "times_seen": 3,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T21:23:55.597550+00:00",
+      "2026-03-26T21:34:31.723357+00:00",
+      "2026-03-26T21:34:31.723440+00:00"
     ],
     "confidence": 0.6,
     "notes": ""
   },
-  "ent_abcda0fc": {
-    "entity_id": "ent_abcda0fc",
-    "camera_id": "cam_midway_airport",
+  "ent_210055d9": {
+    "entity_id": "ent_210055d9",
+    "camera_id": "cam_bikeshop",
     "entity_type": "vehicle",
-    "appearance_key": "white_van",
+    "appearance_key": "blue_car",
     "user_label": null,
-    "display_name": "White Van",
+    "display_name": "Blue Car",
     "spatial_cluster": [
       0.0,
       0.0
@@ -48,23 +189,23 @@
         0.0
       ]
     ],
-    "first_seen": "2026-03-26T21:36:57.391239+00:00",
-    "last_seen": "2026-03-26T21:36:57.391239+00:00",
+    "first_seen": "2026-03-26T21:34:31.723371+00:00",
+    "last_seen": "2026-03-26T21:34:31.723371+00:00",
     "times_seen": 1,
     "is_regular": false,
     "visit_timestamps": [
-      "2026-03-26T21:36:57.391239+00:00"
+      "2026-03-26T21:34:31.723371+00:00"
     ],
     "confidence": 0.0,
     "notes": ""
   },
-  "ent_f21e0a51": {
-    "entity_id": "ent_f21e0a51",
-    "camera_id": "cam_midway_airport",
+  "ent_b67b059e": {
+    "entity_id": "ent_b67b059e",
+    "camera_id": "cam_bikeshop",
     "entity_type": "vehicle",
-    "appearance_key": "red_car",
+    "appearance_key": "tan_sedan",
     "user_label": null,
-    "display_name": "Red Car",
+    "display_name": "Tan Sedan",
     "spatial_cluster": [
       0.0,
       0.0
@@ -75,66 +216,12 @@
         0.0
       ]
     ],
-    "first_seen": "2026-03-26T21:36:57.391331+00:00",
-    "last_seen": "2026-03-26T21:36:57.391331+00:00",
+    "first_seen": "2026-03-26T21:40:45.285321+00:00",
+    "last_seen": "2026-03-26T21:40:45.285321+00:00",
     "times_seen": 1,
     "is_regular": false,
     "visit_timestamps": [
-      "2026-03-26T21:36:57.391331+00:00"
-    ],
-    "confidence": 0.0,
-    "notes": ""
-  },
-  "ent_bdbb4203": {
-    "entity_id": "ent_bdbb4203",
-    "camera_id": "cam_midway_airport",
-    "entity_type": "vehicle",
-    "appearance_key": "silver_car",
-    "user_label": null,
-    "display_name": "Silver Car",
-    "spatial_cluster": [
-      0.0,
-      0.0
-    ],
-    "spatial_history": [
-      [
-        0.0,
-        0.0
-      ]
-    ],
-    "first_seen": "2026-03-26T21:36:57.391372+00:00",
-    "last_seen": "2026-03-26T21:36:57.391372+00:00",
-    "times_seen": 1,
-    "is_regular": false,
-    "visit_timestamps": [
-      "2026-03-26T21:36:57.391372+00:00"
-    ],
-    "confidence": 0.0,
-    "notes": ""
-  },
-  "ent_ad2d40a4": {
-    "entity_id": "ent_ad2d40a4",
-    "camera_id": "cam_midway_airport",
-    "entity_type": "vehicle",
-    "appearance_key": "dark_car",
-    "user_label": null,
-    "display_name": "Dark Car",
-    "spatial_cluster": [
-      0.0,
-      0.0
-    ],
-    "spatial_history": [
-      [
-        0.0,
-        0.0
-      ]
-    ],
-    "first_seen": "2026-03-26T21:36:57.391402+00:00",
-    "last_seen": "2026-03-26T21:36:57.391402+00:00",
-    "times_seen": 1,
-    "is_regular": false,
-    "visit_timestamps": [
-      "2026-03-26T21:36:57.391402+00:00"
+      "2026-03-26T21:40:45.285321+00:00"
     ],
     "confidence": 0.0,
     "notes": ""
