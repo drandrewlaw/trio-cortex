@@ -361,5 +361,21 @@
     ],
     "total_observations": 22,
     "last_updated": "2026-03-26T19:40:58.109744+00:00"
+  },
+  "cam_bikeshop": {
+    "camera_name": "Marco Island — Bike Shop Security",
+    "known_vehicles": [],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [
+      "A woman in a grey coat walks past a white Mercedes-Benz sedan in a parking lot",
+      "A man in a blue shirt is bending over to pick up a white object from the ground near a bicycle in a parking lot."
+    ],
+    "total_observations": 2,
+    "last_updated": "2026-03-26T21:18:15.410139+00:00"
   }
 }

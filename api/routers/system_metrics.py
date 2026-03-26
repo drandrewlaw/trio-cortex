@@ -99,12 +99,12 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
         coverage_pct = round(sufficient_slots / EXPECTED_BASELINE_SLOTS * 100) if EXPECTED_BASELINE_SLOTS else 0
 
         # Synthesis status
-        if bl.get("slots", 0) == 0:
+        if bl.get("slots", 0) == 0 and events_24h == 0:
             synth_status = "offline"
-        elif coverage_pct < 10:
-            synth_status = "learning"
-        else:
+        elif coverage_pct >= 10:
             synth_status = "ready"
+        else:
+            synth_status = "learning"
 
         pipeline_metrics.append({
             "camera_id": cam_id,
