@@ -25,6 +25,9 @@ MEMORY_STORE = Path(__file__).resolve().parent.parent.parent / "memory_store"
 DB_PATH = os.environ.get("TRIO_DB_PATH",
     str(Path(__file__).resolve().parent.parent.parent.parent / "trio-core" / "data" / "trio_console.db"))
 
+# Expected baseline slots per camera: 24 hours * 7 days = 168
+EXPECTED_BASELINE_SLOTS = 168
+
 
 def _get_store(request: Request):
     return getattr(request.app.state, "event_store", None)
@@ -54,6 +57,7 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
     # Query DB
     recent_events = {}
     baselines_info = {}
+    patterns_info = {}
     if store and store._db:
         try:
             since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
@@ -63,42 +67,69 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
             recent_events = {r[0]: r[1] for r in await cursor.fetchall()}
 
             cursor = await store._db.execute(
-                "SELECT camera_id, COUNT(*), AVG(n_samples) FROM baselines GROUP BY camera_id")
-            baselines_info = {r[0]: {"slots": r[1], "avg_samples": round(r[2] or 0)}
+                "SELECT camera_id, COUNT(*), SUM(CASE WHEN n_samples >= 10 THEN 1 ELSE 0 END) FROM baselines GROUP BY camera_id")
+            baselines_info = {r[0]: {"slots": r[1], "sufficient": r[2] or 0}
                               for r in await cursor.fetchall()}
         except Exception:
             pass
 
+        # Check for patterns table
+        try:
+            cursor = await store._db.execute(
+                "SELECT camera_id, COUNT(*) FROM patterns GROUP BY camera_id")
+            patterns_info = {r[0]: r[1] for r in await cursor.fetchall()}
+        except Exception:
+            pass
+
     # Build per-camera metrics
-    cam_ids = {c["id"] for c in cameras}
     pipeline_metrics = []
     for cam in cameras:
         cam_id = cam["id"]
         sem = semantic.get(cam_id, {})
         bl = baselines_info.get(cam_id, {})
+        events_24h = recent_events.get(cam_id, 0)
+
+        vehicles = len(sem.get("known_vehicles", []))
+        regular = sum(1 for v in sem.get("known_vehicles", []) if v.get("is_regular"))
+        persons = len(sem.get("known_persons", []))
+        entities_learned = vehicles + persons
+
+        # Baseline coverage: slots with >=10 samples / expected slots
+        sufficient_slots = bl.get("sufficient", 0)
+        coverage_pct = round(sufficient_slots / EXPECTED_BASELINE_SLOTS * 100) if EXPECTED_BASELINE_SLOTS else 0
+
+        # Synthesis status
+        if bl.get("slots", 0) == 0:
+            synth_status = "offline"
+        elif coverage_pct < 10:
+            synth_status = "learning"
+        else:
+            synth_status = "ready"
 
         pipeline_metrics.append({
             "camera_id": cam_id,
             "camera_name": cam["name"],
             "perception": {
-                "status": "active" if recent_events.get(cam_id, 0) > 0 else "idle",
-                "events_24h": recent_events.get(cam_id, 0),
+                "status": "active" if events_24h > 0 else "idle",
+                "frames_24h": events_24h,  # events count as proxy for frames
+                "motion_rate": "\u2014",    # not available from DB
             },
             "extraction": {
-                "total_events": recent_events.get(cam_id, 0),
+                "vlm_calls_24h": events_24h,  # each event = 1 VLM call
+                "avg_latency": "\u2014",       # not available from DB
             },
             "memory": {
-                "observations": sem.get("total_observations", 0),
-                "vehicles": len(sem.get("known_vehicles", [])),
-                "regular_vehicles": sum(1 for v in sem.get("known_vehicles", []) if v.get("is_regular")),
-                "persons": len(sem.get("known_persons", [])),
-                "episodes": episodic_counts.get(cam_id, 0),
-                "status": "active" if sem.get("total_observations", 0) > 0 else "no data",
+                "entities_learned": entities_learned,
+                "vehicles": vehicles,
+                "regular": regular,
+                "persons": persons,
+                "status": "active" if entities_learned > 0 else "no data",
             },
             "synthesis": {
-                "baseline_slots": bl.get("slots", 0),
-                "avg_samples": bl.get("avg_samples", 0),
-                "status": "learning" if bl.get("avg_samples", 0) < 10 else "ready",
+                "status": synth_status,
+                "baseline_coverage": f"{coverage_pct}%",
+                "insights_today": 0,  # no insights table yet
+                "patterns": patterns_info.get(cam_id, 0),
             },
         })
 
