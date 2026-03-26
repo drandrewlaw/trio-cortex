@@ -245,6 +245,14 @@
         "last_seen": "2026-03-26T19:13:07.183178+00:00",
         "times_seen": 1,
         "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "yellow",
+        "first_seen": "2026-03-26T19:43:51.706443+00:00",
+        "last_seen": "2026-03-26T19:43:51.706443+00:00",
+        "times_seen": 1,
+        "is_regular": false
       }
     ],
     "known_persons": [],
@@ -258,8 +266,8 @@
       "people walking and vehicles parked",
       "walking"
     ],
-    "total_observations": 32,
-    "last_updated": "2026-03-26T19:17:31.655107+00:00"
+    "total_observations": 46,
+    "last_updated": "2026-03-26T20:04:17.267553+00:00"
   },
   "cam_dublin_templebar": {
     "camera_name": "Dublin — Temple Bar Street",
@@ -304,10 +312,10 @@
       "The ambulance is stationary in the street, while pedestrians walk along the sidewalk and people gather outside the pub",
       "The Dublin Fire Brigade ambulance is parked on the street while people walk by.",
       "crowd walking on street",
-      "crowd gathering in street"
+      "people walking on a busy street at night"
     ],
-    "total_observations": 27,
-    "last_updated": "2026-03-26T19:47:11.641515+00:00"
+    "total_observations": 30,
+    "last_updated": "2026-03-26T20:15:27.263068+00:00"
   },
   "cam_midway_airport": {
     "camera_name": "Chicago Midway — Airport Runway",

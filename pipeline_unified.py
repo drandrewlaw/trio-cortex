@@ -56,7 +56,8 @@ class UnifiedPipeline:
         self.memory = None
         self.mem_agent = None
         self.tracker = None
-        self.stats = {"frames": 0, "events_stored": 0, "vlm_calls": 0}
+        self.synthesis = None
+        self.stats = {"frames": 0, "events_stored": 0, "vlm_calls": 0, "insights_generated": 0}
 
     # ── Layer 0: Init ──
 
@@ -65,11 +66,16 @@ class UnifiedPipeline:
         from cortex.memory import AgentMemory
         from cortex.memory_agent import MemoryAgent
         from cortex.scene_tracker import SceneTracker
+        from cortex.synthesis import SynthesisEngine
 
         mem_dir = str(Path(__file__).parent / "memory_store")
         self.memory = AgentMemory(mem_dir)
         self.mem_agent = MemoryAgent(self.memory)
         self.tracker = SceneTracker()
+
+        # Synthesis engine (baseline + dwell + patterns + insights)
+        self.synthesis = SynthesisEngine(DB_PATH, mem_dir)
+        self.synthesis.load()
 
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
         logger.info("Components ready (inference via %s) | Memory: %d episodes, %d obs, %d vehicles (%d regular)",
@@ -243,15 +249,27 @@ class UnifiedPipeline:
         # Layer 4: Assess
         change, severity = self.assess(entities, desc)
 
-        # Layer 5: Store
+        # Layer 5: Synthesize (baseline + dwell + anomaly scoring)
+        insights = self.synthesis.process_event(
+            self.camera_id, people, vehicles, entities, desc,
+            datetime.now(timezone.utc).isoformat())
+        if insights:
+            self.stats["insights_generated"] += len(insights)
+            for ins in insights:
+                logger.info("  INSIGHT [%s] %s: %s",
+                             ins.severity, ins.insight_type, ins.narrative[:100])
+
+        # Layer 6: Store
         await self.store(desc, jpeg, entities, people, vehicles, change, severity)
 
     def finish(self):
         """Final save on shutdown."""
         self.memory.save()
-        logger.info("Final memory save: %d episodes, %d obs",
+        self.synthesis.save()
+        logger.info("Final save: %d episodes, %d obs, %d insights generated",
                      len(self.memory.episodic),
-                     self.memory.get_baseline(self.camera_id, self.camera_name).total_observations)
+                     self.memory.get_baseline(self.camera_id, self.camera_name).total_observations,
+                     self.stats["insights_generated"])
 
 
 # ═══════════════════════════════════════════════════════════════════════════
