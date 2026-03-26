@@ -304,17 +304,19 @@
     ],
     "avg_people_per_hour": 0.0,
     "typical_actions": [
-      "walking",
-      "people walking on street, ambulance driving",
-      "ambulance parked on street, people walking around",
-      "standing",
       "people walking on street",
       "The ambulance is stationary in the street, while pedestrians walk along the sidewalk and people gather outside the pub",
       "The Dublin Fire Brigade ambulance is parked on the street while people walk by.",
-      "crowd walking on street"
+      "crowd walking on street",
+      "people walking on a busy street at night",
+      "walking on street",
+      "people walking and standing in a busy street scene",
+      "walking",
+      "walking in busy street",
+      "walking in street"
     ],
-    "total_observations": 22,
-    "last_updated": "2026-03-26T19:05:38.931552+00:00"
+    "total_observations": 64,
+    "last_updated": "2026-03-26T21:13:58.989469+00:00"
   },
   "cam_midway_airport": {
     "camera_name": "Chicago Midway — Airport Runway",
@@ -359,89 +361,5 @@
     ],
     "total_observations": 22,
     "last_updated": "2026-03-26T19:40:58.109744+00:00"
-  },
-  "cam_bikeshop": {
-    "camera_name": "Marco Island — Bike Shop Security",
-    "known_vehicles": [
-      {
-        "entity_type": "vehicle",
-        "key": "white  suv",
-        "first_seen": "2026-03-26T20:07:57.948378+00:00",
-        "last_seen": "2026-03-26T20:07:57.948378+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "white  golf cart",
-        "first_seen": "2026-03-26T20:07:57.948378+00:00",
-        "last_seen": "2026-03-26T20:40:54.790021+00:00",
-        "times_seen": 2,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "white  car",
-        "first_seen": "2026-03-26T20:10:05.015352+00:00",
-        "last_seen": "2026-03-26T20:59:50.456789+00:00",
-        "times_seen": 16,
-        "is_regular": true
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "white  truck",
-        "first_seen": "2026-03-26T20:10:05.015352+00:00",
-        "last_seen": "2026-03-26T20:41:12.079485+00:00",
-        "times_seen": 4,
-        "is_regular": true
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "black  car",
-        "first_seen": "2026-03-26T20:32:31.760655+00:00",
-        "last_seen": "2026-03-26T20:59:50.456789+00:00",
-        "times_seen": 5,
-        "is_regular": true
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "white  vehicle",
-        "first_seen": "2026-03-26T20:32:31.760655+00:00",
-        "last_seen": "2026-03-26T20:32:31.760655+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "black  bicycle",
-        "first_seen": "2026-03-26T20:40:54.790021+00:00",
-        "last_seen": "2026-03-26T20:40:54.790021+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      },
-      {
-        "entity_type": "vehicle",
-        "key": "white  pickup truck",
-        "first_seen": "2026-03-26T20:40:54.790021+00:00",
-        "last_seen": "2026-03-26T20:40:54.790021+00:00",
-        "times_seen": 1,
-        "is_regular": false
-      }
-    ],
-    "known_persons": [],
-    "quiet_hours": [
-      22,
-      6
-    ],
-    "avg_people_per_hour": 0.0,
-    "typical_actions": [
-      "static scene",
-      "parked",
-      "none",
-      "person standing near parked vehicles",
-      "riding bicycle"
-    ],
-    "total_observations": 12,
-    "last_updated": "2026-03-26T21:00:14.876122+00:00"
   }
 }

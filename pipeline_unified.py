@@ -56,6 +56,7 @@ class UnifiedPipeline:
         self.memory = None
         self.mem_agent = None
         self.tracker = None
+        self.entity_tracker = None
         self.synthesis = None
         self.stats = {"frames": 0, "events_stored": 0, "vlm_calls": 0, "insights_generated": 0}
 
@@ -66,12 +67,13 @@ class UnifiedPipeline:
         from cortex.memory import AgentMemory
         from cortex.memory_agent import MemoryAgent
         from cortex.scene_tracker import SceneTracker
-        from cortex.synthesis import SynthesisEngine
+        from cortex.entity_tracker import EntityTracker
 
         mem_dir = str(Path(__file__).parent / "memory_store")
         self.memory = AgentMemory(mem_dir)
         self.mem_agent = MemoryAgent(self.memory)
         self.tracker = SceneTracker()
+        self.entity_tracker = EntityTracker(mem_dir)
 
         # Synthesis engine (baseline + dwell + patterns + insights)
         self.synthesis = SynthesisEngine(DB_PATH, mem_dir)
@@ -243,6 +245,20 @@ class UnifiedPipeline:
         logger.info("[%s] %d people, %d vehicles (%.1fs) | %s",
                      now_str, people, vehicles, time.time() - t0, desc[:80])
 
+        # Layer 2.5: Entity Identity — match detections to persistent entities
+        tracked_entities = self._track_entities(entities, yolo, desc)
+        if tracked_entities:
+            entity_names = self.entity_tracker.entity_names_for_description(tracked_entities)
+            # Enrich description with tracked entity names
+            desc = f"{desc} [Entities: {entity_names}]"
+            # Store tracked entity IDs in the entities dict for downstream use
+            entities["tracked_entities"] = [
+                {"entity_id": te.entity_id, "display_name": te.display_name,
+                 "confidence": te.confidence, "times_seen": te.times_seen,
+                 "is_regular": te.is_regular}
+                for te in tracked_entities
+            ]
+
         # Layer 3: Remember
         self.remember(entities, desc, people, vehicles)
 
@@ -262,10 +278,80 @@ class UnifiedPipeline:
         # Layer 6: Store
         await self.store(desc, jpeg, entities, people, vehicles, change, severity)
 
+    def _track_entities(self, entities: dict, yolo: dict, desc: str) -> list:
+        """Extract detections from VLM entities + YOLO crops and match to tracked entities.
+
+        Builds detection dicts from:
+          - entities["vehicles"] — VLM-extracted vehicle descriptions with optional bbox
+          - entities["persons"]  — VLM-extracted person descriptions with optional bbox
+          - yolo["crops_b64"]    — YOLO crop metadata (has bbox coordinates)
+        """
+        from cortex.entity_tracker import normalize_appearance_key
+
+        if not self.entity_tracker:
+            return []
+
+        detections = []
+
+        # Extract vehicles from VLM entities
+        for v in entities.get("vehicles", []):
+            raw = ""
+            color = v.get("color", "")
+            brand = v.get("brand", "")
+            vtype = v.get("type", "")
+            raw = f"{color} {brand} {vtype}".strip()
+            if not raw or len(raw) < 3:
+                continue
+
+            # Try to get centroid from crop bbox if available
+            centroid = v.get("centroid", (0.0, 0.0))
+            bbox = v.get("bbox")
+            if bbox and not any(centroid):
+                centroid = ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+
+            detections.append({
+                "description": raw,
+                "centroid": centroid,
+                "type": "vehicle",
+            })
+
+        # Extract persons from VLM entities
+        for p in entities.get("persons", []):
+            raw = ""
+            attire = p.get("attire", "")
+            role = p.get("role", "")
+            raw = f"{attire} {role}".strip()
+            if not raw or len(raw) < 3:
+                continue
+
+            centroid = p.get("centroid", (0.0, 0.0))
+            bbox = p.get("bbox")
+            if bbox and not any(centroid):
+                centroid = ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+
+            detections.append({
+                "description": raw,
+                "centroid": centroid,
+                "type": "person",
+            })
+
+        if not detections:
+            return []
+
+        tracked = self.entity_tracker.process_detections(detections, self.camera_id)
+
+        # Periodic save (every 5 events)
+        if self.stats["events_stored"] % 5 == 0:
+            self.entity_tracker.save()
+
+        return tracked
+
     def finish(self):
         """Final save on shutdown."""
         self.memory.save()
         self.synthesis.save()
+        if self.entity_tracker:
+            self.entity_tracker.save()
         logger.info("Final save: %d episodes, %d obs, %d insights generated",
                      len(self.memory.episodic),
                      self.memory.get_baseline(self.camera_id, self.camera_name).total_observations,
