@@ -549,5 +549,106 @@
     ],
     "confidence": 0.95,
     "notes": ""
+  },
+  "ent_f927428c": {
+    "entity_id": "ent_f927428c",
+    "camera_id": "cam_metrics_test",
+    "entity_type": "vehicle",
+    "appearance_key": "white",
+    "user_label": null,
+    "display_name": "White",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T23:14:28.517285+00:00",
+    "last_seen": "2026-03-26T23:15:53.653764+00:00",
+    "times_seen": 2,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T23:14:28.517285+00:00",
+      "2026-03-26T23:15:53.653764+00:00"
+    ],
+    "confidence": 0.6,
+    "notes": ""
+  },
+  "ent_cb0ebc83": {
+    "entity_id": "ent_cb0ebc83",
+    "camera_id": "cam_metrics_test",
+    "entity_type": "vehicle",
+    "appearance_key": "black",
+    "user_label": null,
+    "display_name": "Black",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T23:14:28.517361+00:00",
+    "last_seen": "2026-03-26T23:20:00.572248+00:00",
+    "times_seen": 4,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T23:14:28.517361+00:00",
+      "2026-03-26T23:15:53.653834+00:00",
+      "2026-03-26T23:20:00.572178+00:00",
+      "2026-03-26T23:20:00.572248+00:00"
+    ],
+    "confidence": 0.6,
+    "notes": ""
+  },
+  "ent_f6fbc914": {
+    "entity_id": "ent_f6fbc914",
+    "camera_id": "cam_metrics_test",
+    "entity_type": "vehicle",
+    "appearance_key": "silver_sedan",
+    "user_label": null,
+    "display_name": "Silver Sedan",
+    "spatial_cluster": [
+      0.0,
+      0.0
+    ],
+    "spatial_history": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "first_seen": "2026-03-26T23:15:44.112242+00:00",
+    "last_seen": "2026-03-26T23:15:44.112242+00:00",
+    "times_seen": 1,
+    "is_regular": false,
+    "visit_timestamps": [
+      "2026-03-26T23:15:44.112242+00:00"
+    ],
+    "confidence": 0.0,
+    "notes": ""
   }
 }

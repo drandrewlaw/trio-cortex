@@ -529,6 +529,14 @@
         "last_seen": "2026-03-26T23:15:53.653901+00:00",
         "times_seen": 1,
         "is_regular": false
+      },
+      {
+        "entity_type": "vehicle",
+        "key": "black  car",
+        "first_seen": "2026-03-26T23:20:00.572314+00:00",
+        "last_seen": "2026-03-26T23:20:00.572314+00:00",
+        "times_seen": 2,
+        "is_regular": false
       }
     ],
     "known_persons": [],
@@ -540,9 +548,32 @@
     "typical_actions": [
       "vehicles driving on road",
       "vehicle driving on road",
-      "vehicles moving on road"
+      "vehicles moving on road",
+      "driving"
     ],
-    "total_observations": 8,
-    "last_updated": "2026-03-26T23:16:38.500979+00:00"
+    "total_observations": 20,
+    "last_updated": "2026-03-26T23:20:00.572314+00:00"
+  },
+  "cam_ucsd_benchmark": {
+    "camera_name": "UCSD Benchmark — Pedestrian Walkway",
+    "known_vehicles": [],
+    "known_persons": [],
+    "quiet_hours": [
+      22,
+      6
+    ],
+    "avg_people_per_hour": 0.0,
+    "typical_actions": [
+      "walking",
+      "group of people running",
+      "walking across paved area",
+      "walking across a paved area",
+      "walking across a paved area in an open field",
+      "group walking",
+      "running away from camera",
+      "group of people walking across a paved area"
+    ],
+    "total_observations": 40,
+    "last_updated": "2026-03-26T23:33:29.549405+00:00"
   }
 }

@@ -1,16 +1,16 @@
 {
-  "cam_metrics_test": {
-    "camera_id": "cam_metrics_test",
-    "uptime_seconds": 105,
+  "cam_ucsd_benchmark": {
+    "camera_id": "cam_ucsd_benchmark",
+    "uptime_seconds": 178,
     "pipeline": {
-      "total_frames": 16,
-      "total_events": 5,
-      "total_insights": 0,
-      "end_to_end_avg_ms": 5594.9,
+      "total_frames": 23,
+      "total_events": 20,
+      "total_insights": 1,
+      "end_to_end_avg_ms": 6688.4,
       "error_rate_pct": 0.0,
       "stage_utilization_pct": {
-        "yolo": 3.3,
-        "vlm": 96.6,
+        "yolo": 1.8,
+        "vlm": 98.1,
         "entity_tracking": 0.0,
         "memory": 0.0,
         "assess": 0.0,
@@ -21,75 +21,76 @@
     "stages": {
       "yolo": {
         "name": "yolo",
-        "calls": 16,
+        "calls": 23,
         "errors": 0,
-        "avg_ms": 184.1,
-        "p50_ms": 112.1,
-        "p99_ms": 1341.0
+        "avg_ms": 121.4,
+        "p50_ms": 122.6,
+        "p99_ms": 172.3
       },
       "vlm": {
         "name": "vlm",
-        "calls": 5,
+        "calls": 20,
         "errors": 0,
-        "avg_ms": 5405.0,
-        "p50_ms": 4523.5,
-        "p99_ms": 8935.4
+        "avg_ms": 6563.1,
+        "p50_ms": 9234.6,
+        "p99_ms": 9307.2
       },
       "entity_tracking": {
         "name": "entity_tracking",
-        "calls": 5,
+        "calls": 20,
         "errors": 0,
-        "avg_ms": 0.1,
-        "p50_ms": 0.1,
-        "p99_ms": 0.3
+        "avg_ms": 0.0,
+        "p50_ms": 0.0,
+        "p99_ms": 0.0
       },
       "memory": {
         "name": "memory",
-        "calls": 5,
+        "calls": 20,
         "errors": 0,
         "avg_ms": 0.1,
         "p50_ms": 0.1,
-        "p99_ms": 0.1
+        "p99_ms": 0.7
       },
       "assess": {
         "name": "assess",
-        "calls": 5,
+        "calls": 20,
         "errors": 0,
         "avg_ms": 0.1,
-        "p50_ms": 0.0,
-        "p99_ms": 0.1
+        "p50_ms": 0.1,
+        "p99_ms": 0.2
       },
       "synthesis": {
         "name": "synthesis",
-        "calls": 5,
+        "calls": 20,
         "errors": 0,
         "avg_ms": 0.4,
-        "p50_ms": 0.4,
-        "p99_ms": 0.5
+        "p50_ms": 0.3,
+        "p99_ms": 0.9
       },
       "store": {
         "name": "store",
-        "calls": 5,
+        "calls": 20,
         "errors": 0,
-        "avg_ms": 5.2,
-        "p50_ms": 6.1,
-        "p99_ms": 7.1
+        "avg_ms": 3.5,
+        "p50_ms": 3.4,
+        "p99_ms": 8.1
       }
     },
     "gauges": {
-      "yolo.people": 0,
-      "yolo.vehicles": 6,
-      "yolo.detections": 6,
-      "vlm.description_length": 65,
-      "entities.matched": 2,
+      "yolo.people": 21,
+      "yolo.vehicles": 0,
+      "yolo.detections": 21,
+      "vlm.description_length": 175,
+      "entities.matched": 0,
       "assess.severity": 2,
-      "pipeline.e2e_ms": 4538.283109664917
+      "pipeline.e2e_ms": 4887.929916381836
     },
     "counters": {
-      "frames_processed": 16,
-      "vlm_calls": 5,
-      "events_stored": 5,
-      "vlm_skipped": 11
+      "frames_processed": 23,
+      "vlm_calls": 20,
+      "events_stored": 20,
+      "vlm_skipped": 3,
+      "insights_generated": 1
     }
   }
 }
