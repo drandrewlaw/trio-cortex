@@ -190,7 +190,7 @@ class UnifiedPipeline:
             if patterns:
                 logger.info("  PATTERNS (%d):", len(patterns))
                 for p in patterns:
-                    logger.info("    [%s] %s", p.get("type", "?"), p.get("description", ""))
+                    logger.info("    [%s] %s", getattr(p, "type", p.get("type", "?") if isinstance(p, dict) else "?"), getattr(p, "description", p.get("description", "") if isinstance(p, dict) else str(p)))
 
     # ── Full pipeline: frame → detect → (changed?) → describe → remember → assess → store ──
 
