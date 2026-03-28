@@ -828,6 +828,11 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                     latest = getattr(stream, '_last_frame', None)
                     if latest is not None:
                         _last_vjepa_check = time.time()
+                        # Fill frame buffer if needed (idle scenes don't generate enough frames)
+                        while len(pipeline.vjepa_frame_buffer) < 16:
+                            import torch
+                            t = pipeline.vjepa_transform(cv2.cvtColor(latest, cv2.COLOR_BGR2RGB))
+                            pipeline.vjepa_frame_buffer.append(t)
                         vec = pipeline._vjepa_encode(latest)
                         if vec is not None:
                             import numpy as np
@@ -940,6 +945,11 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                     latest = getattr(stream, '_last_frame', None)
                     if latest is not None:
                         _last_vjepa_check = time.time()
+                        # Fill frame buffer if needed (idle scenes don't generate enough frames)
+                        while len(pipeline.vjepa_frame_buffer) < 16:
+                            import torch
+                            t = pipeline.vjepa_transform(cv2.cvtColor(latest, cv2.COLOR_BGR2RGB))
+                            pipeline.vjepa_frame_buffer.append(t)
                         vec = pipeline._vjepa_encode(latest)
                         if vec is not None:
                             import numpy as np
