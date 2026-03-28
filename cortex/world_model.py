@@ -270,6 +270,80 @@ class WorldModel:
 
     def __init__(self):
         self._scene_profiles: dict[str, SceneProfile] = {}
+        self._vjepa_history: dict[str, list] = {}  # cam_id → [(ts, vec), ...]
+
+    def load_vjepa_history(self, path: str):
+        """Load V-JEPA vector history for semantic retrieval."""
+        import json
+        from pathlib import Path
+        p = Path(path)
+        if p.exists():
+            try:
+                data = json.loads(p.read_text())
+                for cam_id, entries in data.items():
+                    self._vjepa_history[cam_id] = [(e["ts"], e["vec"]) for e in entries]
+                logger.info("Loaded V-JEPA history: %s", {k: len(v) for k, v in self._vjepa_history.items()})
+            except Exception:
+                pass
+
+    def update_vjepa_history(self, camera_id: str, timestamp: str, vector: list):
+        """Add a V-JEPA vector to history."""
+        if camera_id not in self._vjepa_history:
+            self._vjepa_history[camera_id] = []
+        self._vjepa_history[camera_id].append((timestamp, vector))
+        if len(self._vjepa_history[camera_id]) > 500:
+            self._vjepa_history[camera_id] = self._vjepa_history[camera_id][-500:]
+
+    def find_similar_moments(self, camera_id: str, current_vector: list,
+                              top_k: int = 3, exclude_recent: int = 10) -> list[dict]:
+        """Find past moments with similar scene vectors (semantic retrieval).
+
+        Returns the top_k most similar historical moments, excluding the most
+        recent `exclude_recent` entries (to avoid matching the current session).
+        """
+        import numpy as np
+        history = self._vjepa_history.get(camera_id, [])
+        if len(history) < exclude_recent + 5:
+            return []
+
+        curr = np.array(current_vector)
+        curr_norm = np.linalg.norm(curr)
+        if curr_norm < 1e-8:
+            return []
+
+        # Search in history, excluding recent entries
+        candidates = history[:-exclude_recent] if exclude_recent > 0 else history
+        results = []
+        for ts, vec in candidates:
+            v = np.array(vec)
+            cos_sim = np.dot(curr, v) / (curr_norm * np.linalg.norm(v) + 1e-8)
+            results.append({"timestamp": ts, "similarity": round(float(cos_sim), 4)})
+
+        # Sort by similarity (highest first)
+        results.sort(key=lambda x: x["similarity"], reverse=True)
+        return results[:top_k]
+
+    def find_most_different_moment(self, camera_id: str, current_vector: list,
+                                     exclude_recent: int = 10) -> dict | None:
+        """Find the historical moment LEAST similar to current (most anomalous contrast)."""
+        import numpy as np
+        history = self._vjepa_history.get(camera_id, [])
+        if len(history) < exclude_recent + 5:
+            return None
+
+        curr = np.array(current_vector)
+        candidates = history[:-exclude_recent] if exclude_recent > 0 else history
+
+        min_sim = 1.0
+        min_entry = None
+        for ts, vec in candidates:
+            v = np.array(vec)
+            cos_sim = np.dot(curr, v) / (np.linalg.norm(curr) * np.linalg.norm(v) + 1e-8)
+            if cos_sim < min_sim:
+                min_sim = cos_sim
+                min_entry = {"timestamp": ts, "similarity": round(float(cos_sim), 4)}
+
+        return min_entry
 
     def get_scene_profile(self, camera_id: str) -> SceneProfile:
         """Get or create a scene profile for a camera."""

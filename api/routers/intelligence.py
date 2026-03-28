@@ -54,6 +54,13 @@ def _utc_hours_to_local(utc_hours: list[int]) -> list[int]:
     return sorted(set((h + local_offset_hours) % 24 for h in utc_hours))
 
 
+def _get_db_path() -> str:
+    """Get the database path."""
+    import os
+    return os.environ.get("TRIO_DB_PATH",
+        str(Path(__file__).resolve().parent.parent.parent.parent / "trio-core" / "data" / "trio_console.db"))
+
+
 def _load_json(filename: str) -> dict | list:
     """Load a JSON file from the memory store."""
     store_dir = _get_memory_store()
@@ -152,8 +159,8 @@ async def intelligence_feed(
 async def scene_summary(request: Request):
     """What Trio Knows — per-camera scene intelligence summary.
 
-    Returns what the World Model has learned about each camera's scene:
-    scene type, activity patterns, known regulars, and current status.
+    Reads from database tables (scene_history, activity_patterns, tracked_entities).
+    Falls back to JSON files if DB tables are empty.
     """
     from api.routers.auth import get_tenant_camera_ids
     store = getattr(request.app.state, "event_store", None)
@@ -161,50 +168,91 @@ async def scene_summary(request: Request):
     if store:
         allowed_ids = await get_tenant_camera_ids(request, store)
 
-    semantic = _load_json("semantic.json")
-    entities_data = _load_json("entities.json")
-    scene_profiles = _load_json("scene_profiles.json")
+    # Read from DB
+    import sqlite3
+    conn = sqlite3.connect(_get_db_path())
+
+    # Get all cameras
+    cam_rows = conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
 
     cameras = []
-    for cam_id, cam_data in semantic.items():
+    for cam_id, cam_name in cam_rows:
         if allowed_ids is not None and cam_id not in allowed_ids:
             continue
 
-        # Scene profile
-        profile = scene_profiles.get(cam_id, {})
+        # Scene history — latest + typical levels
+        latest_scene = conn.execute(
+            "SELECT scene_type, activity_level FROM scene_history WHERE camera_id=? ORDER BY id DESC LIMIT 1",
+            (cam_id,)).fetchone()
+        current_level = latest_scene[1] if latest_scene else ""
+        scene_type = latest_scene[0] if latest_scene else ""
 
-        # Entity tracker data
-        cam_entities = [e for e in (entities_data.values() if isinstance(entities_data, dict) else [])
-                        if e.get("camera_id") == cam_id]
-        regulars = [e for e in cam_entities if e.get("is_regular")]
-        regular_vehicles = [e for e in regulars if e.get("entity_type") == "vehicle"]
-        regular_persons = [e for e in regulars if e.get("entity_type") == "person"]
+        # Most common scene type
+        top_type = conn.execute(
+            """SELECT scene_type, COUNT(*) as cnt FROM scene_history
+               WHERE camera_id=? AND scene_type != '' GROUP BY scene_type ORDER BY cnt DESC LIMIT 1""",
+            (cam_id,)).fetchone()
+        if top_type:
+            scene_type = top_type[0]
 
-        # Activity patterns — top 5
-        patterns = cam_data.get("activity_patterns", [])
-        top_patterns = sorted(patterns, key=lambda p: p.get("times_observed", 0), reverse=True)[:5]
+        # Typical activity levels per hour
+        typical_levels = {}
+        hour_rows = conn.execute(
+            """SELECT hour, activity_level, COUNT(*) as cnt FROM scene_history
+               WHERE camera_id=? AND activity_level != '' GROUP BY hour, activity_level ORDER BY hour, cnt DESC""",
+            (cam_id,)).fetchall()
+        for hour, level, cnt in hour_rows:
+            if hour not in typical_levels:
+                typical_levels[hour] = level  # most common level for this hour
 
-        # Scene history — current vs typical
-        history = cam_data.get("scene_history", [])
-        current_level = history[-1].get("activity_level", "") if history else ""
-        typical_levels = cam_data.get("typical_activity_levels", {})
+        obs = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (cam_id,)).fetchone()[0]
+
+        # Activity patterns — top 5 from DB
+        pattern_rows = conn.execute(
+            """SELECT activity, times_observed, typical_hours_json FROM activity_patterns
+               WHERE camera_id=? ORDER BY times_observed DESC LIMIT 5""",
+            (cam_id,)).fetchall()
+        top_patterns = [{"activity": r[0], "count": r[1], "hours": json.loads(r[2] or "[]")} for r in pattern_rows]
+
+        # Tracked entities — regulars from DB
+        entity_rows = conn.execute(
+            """SELECT display_name, entity_type, times_seen FROM tracked_entities
+               WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 10""",
+            (cam_id,)).fetchall()
+        regulars = [{"name": r[0], "type": r[1], "times_seen": r[2]} for r in entity_rows]
+
+        # Entity counts
+        total_entities = conn.execute("SELECT COUNT(*) FROM tracked_entities WHERE camera_id=?", (cam_id,)).fetchone()[0]
+        regular_count = conn.execute("SELECT COUNT(*) FROM tracked_entities WHERE camera_id=? AND is_regular=1", (cam_id,)).fetchone()[0]
+        vehicle_count = conn.execute("SELECT COUNT(*) FROM tracked_entities WHERE camera_id=? AND is_regular=1 AND entity_type='vehicle'", (cam_id,)).fetchone()[0]
+        person_count = conn.execute("SELECT COUNT(*) FROM tracked_entities WHERE camera_id=? AND is_regular=1 AND entity_type='person'", (cam_id,)).fetchone()[0]
+
+        # If DB is empty, fall back to JSON
+        if obs == 0 and total_entities == 0:
+            semantic = _load_json("semantic.json")
+            cam_data = semantic.get(cam_id, {})
+            if cam_data.get("total_observations", 0) > 0:
+                obs = cam_data["total_observations"]
+                scene_type = cam_data.get("learned_scene_type", "")
+                # Load patterns from JSON
+                json_patterns = cam_data.get("activity_patterns", [])
+                top_patterns = [{"activity": p["activity"], "count": p.get("times_observed", 0),
+                                 "hours": p.get("typical_hours", [])}
+                                for p in sorted(json_patterns, key=lambda x: x.get("times_observed", 0), reverse=True)[:5]]
 
         # Build natural language summary
-        scene_type = cam_data.get("learned_scene_type", profile.get("scene_type", ""))
-        obs = cam_data.get("total_observations", 0)
-
         summary_parts = []
         if scene_type:
             summary_parts.append(f"This is a {scene_type}.")
         if typical_levels:
-            busy_hours = [h for h, l in typical_levels.items() if l == "busy"]
-            quiet_hours = [h for h, l in typical_levels.items() if l == "quiet"]
+            busy_hours = [str(h) for h, l in sorted(typical_levels.items()) if l == "busy"]
+            quiet_hours = [str(h) for h, l in sorted(typical_levels.items()) if l == "quiet"]
             if busy_hours:
-                summary_parts.append(f"Usually busy at {', '.join(f'{h}:00' for h in sorted(busy_hours)[:3])}.")
+                summary_parts.append(f"Usually busy at {', '.join(f'{h}:00' for h in busy_hours[:3])}.")
             if quiet_hours:
-                summary_parts.append(f"Quiet at {', '.join(f'{h}:00' for h in sorted(quiet_hours)[:3])}.")
-        if regular_vehicles:
-            names = [e.get("display_name", "?") for e in regular_vehicles[:3]]
+                summary_parts.append(f"Quiet at {', '.join(f'{h}:00' for h in quiet_hours[:3])}.")
+        if regulars:
+            names = [r["name"] for r in regulars[:3]]
             summary_parts.append(f"Regulars: {', '.join(names)}.")
         if top_patterns:
             acts = [p["activity"] for p in top_patterns[:3]]
@@ -212,30 +260,27 @@ async def scene_summary(request: Request):
 
         cameras.append({
             "camera_id": cam_id,
-            "camera_name": cam_data.get("camera_name", cam_id),
+            "camera_name": cam_name or cam_id,
             "scene_type": scene_type,
             "observations": obs,
             "summary": " ".join(summary_parts),
             "current_activity_level": current_level,
-            "typical_activity_levels": typical_levels,
-            "regulars": [
-                {"name": e.get("display_name", "?"), "type": e.get("entity_type", "?"),
-                 "times_seen": e.get("times_seen", 0)}
-                for e in regulars[:10]
-            ],
+            "typical_activity_levels": {str(k): v for k, v in typical_levels.items()},
+            "regulars": regulars[:10],
             "top_patterns": [
-                {"activity": p["activity"], "count": p.get("times_observed", 0),
-                 "hours": p.get("typical_hours", [])}
+                {"activity": p["activity"], "count": p.get("count", p.get("times_observed", 0)),
+                 "hours": p.get("hours", p.get("typical_hours", []))}
                 for p in top_patterns
             ],
             "entity_counts": {
-                "total": len(cam_entities),
-                "regular": len(regulars),
-                "vehicles": len(regular_vehicles),
-                "persons": len(regular_persons),
+                "total": total_entities,
+                "regular": regular_count,
+                "vehicles": vehicle_count,
+                "persons": person_count,
             },
         })
 
+    conn.close()
     return {"cameras": cameras}
 
 
@@ -244,11 +289,7 @@ async def known_entities(
     request: Request,
     camera_id: str = Query(..., description="Camera ID"),
 ):
-    """Known entities (vehicles, persons) learned by semantic memory.
-
-    Returns entities with sighting count, first/last seen, and regular status.
-    """
-    # Tenant check
+    """Known entities (vehicles, persons) from tracked_entities table."""
     from api.routers.auth import get_tenant_camera_ids
     store = getattr(request.app.state, "event_store", None)
     if store:
@@ -256,22 +297,32 @@ async def known_entities(
         if allowed is not None and camera_id not in allowed:
             raise HTTPException(403, "Access denied")
 
-    semantic = _load_json("semantic.json")
-    cam_data = semantic.get(camera_id, {})
+    import sqlite3
+    conn = sqlite3.connect(_get_db_path())
 
-    vehicles = cam_data.get("known_vehicles", [])
-    persons = cam_data.get("known_persons", [])
+    vehicles = []
+    persons = []
+    rows = conn.execute(
+        """SELECT display_name, entity_type, times_seen, is_regular, first_seen, last_seen
+           FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
+        (camera_id,)).fetchall()
+    for r in rows:
+        # r = (display_name, entity_type, times_seen, is_regular, first_seen, last_seen)
+        entry = {"description": r[0], "times_seen": r[2], "is_regular": bool(r[3]),
+                 "first_seen": r[4], "last_seen": r[5]}
+        if r[1] == "vehicle":  # r[1] = entity_type
+            vehicles.append(entry)
+        else:
+            persons.append(entry)
+
+    obs = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    conn.close()
 
     return {
         "camera_id": camera_id,
-        "camera_name": cam_data.get("camera_name", ""),
         "vehicles": vehicles,
         "persons": persons,
-        "total_observations": cam_data.get("total_observations", 0),
-        "quiet_hours": cam_data.get("quiet_hours", []),
-        "avg_people_per_hour": cam_data.get("avg_people_per_hour", 0),
-        "typical_actions": cam_data.get("typical_actions", []),
-        "last_updated": cam_data.get("last_updated", ""),
+        "total_observations": obs,
     }
 
 
@@ -281,10 +332,7 @@ async def activity_timeline(
     camera_id: str = Query(..., description="Camera ID"),
     limit: int = Query(50, ge=1, le=200),
 ):
-    """Recent activity events from episodic memory.
-
-    Returns timestamped events with change details and severity.
-    """
+    """Recent scene snapshots from scene_history table."""
     from api.routers.auth import get_tenant_camera_ids
     store = getattr(request.app.state, "event_store", None)
     if store:
@@ -292,14 +340,28 @@ async def activity_timeline(
         if allowed is not None and camera_id not in allowed:
             raise HTTPException(403, "Access denied")
 
-    episodic = _load_json("episodic.json")
-    events = [e for e in episodic if e.get("camera_id") == camera_id]
-    events.sort(key=lambda e: e.get("timestamp", ""), reverse=True)
+    import sqlite3
+    conn = sqlite3.connect(_get_db_path())
+
+    rows = conn.execute(
+        """SELECT timestamp, scene_type, activity_level, mood, people_count, vehicle_count,
+                  activities_json, weather, local_time
+           FROM scene_history WHERE camera_id=? ORDER BY id DESC LIMIT ?""",
+        (camera_id, limit)).fetchall()
+
+    events = [
+        {"timestamp": r[0], "scene_type": r[1], "activity_level": r[2], "mood": r[3],
+         "people_count": r[4], "vehicle_count": r[5],
+         "activities": json.loads(r[6] or "[]"), "weather": r[7], "local_time": r[8]}
+        for r in rows
+    ]
+    total = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    conn.close()
 
     return {
         "camera_id": camera_id,
-        "events": events[:limit],
-        "total": len(events),
+        "events": events,
+        "total": total,
     }
 
 

@@ -134,22 +134,47 @@ class EntityTracker:
     MAX_VISIT_TIMESTAMPS = 200      # recent visits to keep
     REGULAR_THRESHOLD = 5           # times_seen to be considered regular
 
-    def __init__(self, memory_dir: str | Path):
+    def __init__(self, memory_dir: str | Path, db=None):
         self.memory_dir = Path(memory_dir)
         self.memory_dir.mkdir(parents=True, exist_ok=True)
-        self.entities_path = self.memory_dir / "entities.json"
+        self.db = db  # TrioDB instance (optional, for DB persistence)
         self.entities: dict[str, TrackedEntity] = {}
         self._load()
 
     # ── Persistence ──────────────────────────────────────────────────────────
 
     def _load(self):
-        """Load tracked entities from disk."""
-        if self.entities_path.exists():
+        """Load tracked entities from DB, fallback to JSON."""
+        # Try DB first
+        if self.db:
             try:
-                data = json.loads(self.entities_path.read_text())
+                import sqlite3
+                conn = sqlite3.connect(self.db.db_path)
+                rows = conn.execute("SELECT entity_id, camera_id, entity_type, appearance_key, display_name, user_label, times_seen, is_regular, confidence, first_seen, last_seen, spatial_cluster_json, visit_timestamps_json, notes FROM tracked_entities").fetchall()
+                for r in rows:
+                    spatial = tuple(json.loads(r[11] or "[0,0]"))
+                    visits = json.loads(r[12] or "[]")
+                    self.entities[r[0]] = TrackedEntity(
+                        entity_id=r[0], camera_id=r[1], entity_type=r[2] or "",
+                        appearance_key=r[3] or "", display_name=r[4] or "",
+                        user_label=r[5] or "", times_seen=r[6] or 0,
+                        is_regular=bool(r[7]), confidence=r[8] or 0,
+                        first_seen=r[9] or "", last_seen=r[10] or "",
+                        spatial_cluster=spatial, visit_timestamps=visits,
+                        notes=r[13] or "")
+                conn.close()
+                if self.entities:
+                    logger.info("Loaded %d tracked entities from DB", len(self.entities))
+                    return
+            except Exception as e:
+                logger.debug("DB entity load failed, trying JSON: %s", e)
+
+        # Fallback to JSON
+        entities_path = self.memory_dir / "entities.json"
+        if entities_path.exists():
+            try:
+                data = json.loads(entities_path.read_text())
                 for eid, edata in data.items():
-                    # Convert spatial fields from lists back to tuples
                     if "spatial_cluster" in edata and isinstance(edata["spatial_cluster"], list):
                         edata["spatial_cluster"] = tuple(edata["spatial_cluster"])
                     if "spatial_history" in edata:
@@ -158,22 +183,15 @@ class EntityTracker:
                             for p in edata["spatial_history"]
                         ]
                     self.entities[eid] = TrackedEntity(**edata)
-                logger.info("Loaded %d tracked entities from %s", len(self.entities), self.entities_path)
+                logger.info("Loaded %d tracked entities from JSON", len(self.entities))
             except Exception as e:
                 logger.warning("Failed to load entities: %s", e)
                 self.entities = {}
 
     def save(self):
-        """Persist tracked entities to disk."""
-        data = {}
-        for eid, entity in self.entities.items():
-            d = asdict(entity)
-            # Convert tuples to lists for JSON serialization
-            d["spatial_cluster"] = list(d["spatial_cluster"])
-            d["spatial_history"] = [list(p) for p in d["spatial_history"]]
-            data[eid] = d
-        self.entities_path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
-        logger.debug("Saved %d tracked entities", len(data))
+        """Entities are now persisted to DB in real-time by pipeline.
+        This is a no-op."""
+        pass
 
     # ── Core matching ────────────────────────────────────────────────────────
 

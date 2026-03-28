@@ -59,6 +59,7 @@ class UnifiedPipeline:
         self.entity_tracker = None
         self.synthesis = None
         self.world_model = None
+        self.db = None  # TrioDB instance
         self.vjepa_encoder = None
         self.vjepa_transform = None
         self.vjepa_history = []  # list of (timestamp, vector) tuples
@@ -77,20 +78,24 @@ class UnifiedPipeline:
         from cortex.entity_tracker import EntityTracker
         from cortex.synthesis import SynthesisEngine
         from cortex.world_model import WorldModel
+        from cortex.db import TrioDB
+
+        self.db = TrioDB(DB_PATH)
 
         mem_dir = str(Path(__file__).parent / "memory_store")
         self.memory = AgentMemory(mem_dir)
         self.mem_agent = MemoryAgent(self.memory)
         self.tracker = SceneTracker()
-        self.entity_tracker = EntityTracker(mem_dir)
+        self.entity_tracker = EntityTracker(mem_dir, db=self.db)
 
         # Synthesis engine (baseline + dwell + patterns + insights)
         self.synthesis = SynthesisEngine(DB_PATH, mem_dir)
         self.synthesis.load()
 
-        # World model (scene profile + entity type anomaly detection)
+        # World model (scene profile + entity type anomaly detection + semantic retrieval)
         self.world_model = WorldModel()
         self.world_model.load_profiles(str(Path(mem_dir) / "scene_profiles.json"))
+        # V-JEPA history for world model loaded from DB via self.db (not JSON)
 
         # V-JEPA 2 encoder (latent scene representation for anomaly detection)
         try:
@@ -109,13 +114,11 @@ class UnifiedPipeline:
                 transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
             ])
             logger.info("V-JEPA resolution: %dx%d for %s", vjepa_res, vjepa_res, self.camera_id)
-            # Load saved vector history
-            hist_path = Path(mem_dir) / "vjepa_history.json"
-            if hist_path.exists():
-                import json
-                saved = json.loads(hist_path.read_text())
-                self.vjepa_history = [(h["ts"], h["vec"]) for h in saved.get(self.camera_id, [])]
-            logger.info("V-JEPA 2 encoder loaded (87M params, MPS) — %d historical vectors", len(self.vjepa_history))
+            # Load saved vector history from DB
+            if self.db:
+                db_vecs = self.db.get_vjepa_vectors(self.camera_id, limit=100)
+                self.vjepa_history = [(ts, vec.tolist()) for ts, vec in db_vecs]
+            logger.info("V-JEPA 2 encoder loaded (87M params, MPS) — %d historical vectors from DB", len(self.vjepa_history))
         except Exception as e:
             logger.warning("V-JEPA 2 not available: %s", e)
             self.vjepa_encoder = None
@@ -368,6 +371,17 @@ class UnifiedPipeline:
                         self.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
                         if len(self.vjepa_history) > 500:
                             self.vjepa_history = self.vjepa_history[-500:]
+
+                        # Persist to DB immediately (no more waiting for flush)
+                        if self.db:
+                            try:
+                                self.db.save_vjepa_vector(
+                                    self.camera_id, datetime.now(timezone.utc).isoformat(),
+                                    curr, anomaly_score=vjepa_score,
+                                    change_score=m._gauges.get("vjepa.change_score", 0),
+                                    prediction_error=m._gauges.get("vjepa.prediction_error", 0))
+                            except Exception:
+                                pass
                 except Exception as e:
                     logger.warning("V-JEPA error: %s", e)
 
@@ -399,9 +413,17 @@ class UnifiedPipeline:
             self._unchanged_streak = 0
 
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
+        # Inject external context (weather, local time, scene hints) into VLM prompt
+        from cortex.context import format_context_for_vlm
+        ext_context = format_context_for_vlm(self.camera_id)
+        vlm_context = now_str
+        if temporal_context:
+            vlm_context += f" | {temporal_context}"
+        if ext_context:
+            vlm_context += f" | {ext_context}"
+
         with m.measure("vlm"):
-            desc, entities = self.describe(frame_bgr, crops,
-                                            f"{now_str} | {temporal_context}" if temporal_context else now_str)
+            desc, entities = self.describe(frame_bgr, crops, vlm_context)
         entities["people_count"] = people
         self.stats["vlm_calls"] += 1
         m.increment("vlm_calls")
@@ -444,6 +466,47 @@ class UnifiedPipeline:
         # Layer 3: Remember
         with m.measure("memory"):
             self.remember(entities, desc, people, vehicles)
+
+        # Layer 3b: Persist scene context + entities to DB
+        if self.db:
+            try:
+                now_iso = datetime.now(timezone.utc).isoformat()
+                now_dt = datetime.now(timezone.utc)
+                # Extract activities from VLM entities
+                activities = []
+                for p in entities.get("persons", []):
+                    a = p.get("action", "")
+                    if a and len(a) > 3:
+                        activities.append(a)
+                for v in entities.get("vehicles", []):
+                    a = v.get("action", "")
+                    if a and len(a) > 3:
+                        activities.append(f"vehicle:{a}")
+                # Scene snapshot
+                scene_type = entities.get("scene_type", "")
+                activity_level = entities.get("activity_level", "")
+                if scene_type or activity_level:
+                    from cortex.context import get_context
+                    ctx = get_context(self.camera_id)
+                    self.db.save_scene_snapshot(
+                        self.camera_id, now_iso, now_dt.hour, now_dt.weekday(),
+                        scene_type, activity_level, entities.get("mood", ""),
+                        people, vehicles, activities[:5],
+                        ctx.weather if ctx else "", ctx.local_time if ctx else "")
+                # Activity patterns
+                for act in activities[:5]:
+                    self.db.upsert_activity_pattern(
+                        self.camera_id, act, now_dt.hour, now_dt.weekday(), now_iso)
+                # Tracked entities
+                if tracked_entities:
+                    for te in tracked_entities:
+                        self.db.save_entity(
+                            te.entity_id, self.camera_id, te.entity_type,
+                            te.appearance_key, te.display_name, te.times_seen,
+                            te.is_regular, te.confidence, te.first_seen, te.last_seen,
+                            te.spatial_cluster, te.visit_timestamps[-50:])
+            except Exception as e:
+                logger.warning("DB persist error: %s", e)
 
         # Layer 4: Assess
         with m.measure("assess"):
@@ -512,13 +575,28 @@ class UnifiedPipeline:
                 self.world_model.save_profiles(
                     str(Path(__file__).parent / "memory_store" / "scene_profiles.json"))
 
-        # V-JEPA 2 anomaly → insight (encoding already done in Layer 1b)
+        # V-JEPA 2 anomaly → insight with semantic retrieval + weather context
         if vjepa_anomaly:
             from cortex.synthesis import Insight
             pred_err = m._gauges.get("vjepa.prediction_error", 0) if hasattr(m, '_gauges') else 0
             narrative = f"Scene shifted from learned baseline (anomaly={vjepa_score:.3f})."
             if pred_err > 0.03:
-                narrative += f" Visual dynamics also deviate from predicted trajectory (prediction_error={pred_err:.3f})."
+                narrative += f" Visual dynamics deviate from predicted trajectory."
+
+            # Semantic retrieval: find similar past moments via DB
+            if self.vjepa_last_vector is not None and self.db:
+                similar = self.db.find_similar_vectors(
+                    self.camera_id, self.vjepa_last_vector, top_k=1)
+                if similar:
+                    ts = similar[0]["timestamp"][:16].replace("T", " ")
+                    narrative += f" Most similar past moment: {ts} (similarity={similar[0]['similarity']})."
+
+            # Weather context for attribution
+            from cortex.context import format_context_for_insight
+            weather_ctx = format_context_for_insight(self.camera_id)
+            if weather_ctx:
+                narrative += f" Context: {weather_ctx}."
+
             insights.append(Insight(
                 camera_id=self.camera_id,
                 insight_type="vjepa_scene_shift",
@@ -528,13 +606,29 @@ class UnifiedPipeline:
                 timestamp=datetime.now(timezone.utc).isoformat(),
             ))
 
-        # Add trigger reason to metadata
+        # Update world model's V-JEPA history for semantic retrieval
+        if self.vjepa_last_vector is not None:
+            self.world_model.update_vjepa_history(
+                self.camera_id, datetime.now(timezone.utc).isoformat(),
+                self.vjepa_last_vector.tolist())
+
+        # Add trigger reason + context to metadata
         entities["_trigger"] = "+".join(trigger_reason) if trigger_reason else "unknown"
         entities["_vjepa_score"] = round(vjepa_score, 4) if vjepa_score else 0
+        from cortex.context import get_context
+        ctx = get_context(self.camera_id)
+        if ctx.weather:
+            entities["_weather"] = ctx.weather
+        if ctx.local_time:
+            entities["_local_time"] = ctx.local_time
 
         # Persist V-JEPA history periodically
         if self.stats["events_stored"] % 10 == 0:
             self._save_vjepa_history()
+
+        # Enrich ALL insights with weather context if relevant
+        from cortex.context import format_context_for_insight
+        weather_note = format_context_for_insight(self.camera_id)
 
         # Elevate severity if World Model or Synthesis found something significant
         if insights:
@@ -545,8 +639,14 @@ class UnifiedPipeline:
             if max_insight_severity > current_severity:
                 severity = {0: "info", 1: "medium", 2: "high", 3: "critical"}[max_insight_severity]
 
-            # Append insight narratives to description so they show in frontend
-            insight_lines = [f"[{i.severity.upper()}] {i.narrative}" for i in insights]
+            # Append insight narratives + weather context to description
+            insight_lines = []
+            for i in insights:
+                line = f"[{i.severity.upper()}] {i.narrative}"
+                # Add weather to count-based insights (helps attribution)
+                if weather_note and "count" in i.insight_type.lower() and weather_note not in i.narrative:
+                    line += f" (Note: {weather_note})"
+                insight_lines.append(line)
             desc = desc + "\n\n--- Intelligence ---\n" + "\n".join(insight_lines)
 
             # Add insights to entities metadata for structured access
@@ -570,16 +670,8 @@ class UnifiedPipeline:
             save_metrics(str(Path(__file__).parent / "memory_store" / "pipeline_metrics.json"))
 
     def _save_vjepa_history(self):
-        """Persist V-JEPA scene vectors to disk."""
-        if not self.vjepa_history:
-            return
-        try:
-            hist_path = Path(__file__).parent / "memory_store" / "vjepa_history.json"
-            saved = json.loads(hist_path.read_text()) if hist_path.exists() else {}
-            saved[self.camera_id] = [{"ts": h[0], "vec": h[1]} for h in self.vjepa_history[-100:]]
-            hist_path.write_text(json.dumps(saved))
-        except Exception:
-            pass
+        """V-JEPA vectors are now saved to DB immediately. This is a no-op."""
+        pass
 
     def _track_entities(self, entities: dict, yolo: dict, desc: str) -> list:
         """Extract detections from VLM entities + YOLO crops and match to tracked entities.

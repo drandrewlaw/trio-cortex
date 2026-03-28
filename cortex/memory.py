@@ -1,10 +1,11 @@
 """Agent Memory System for Trio — episodic, semantic, and procedural memory.
 
-Episodic:  "What happened?" — timestamped events with entities
-Semantic:  "What's normal?" — baseline scene knowledge, known entities
-Procedural: "How to react?" — learned rules from past events
+Episodic:  "What happened?" — timestamped events (stored in SQLite events table)
+Semantic:  "What's normal?" — baseline scene knowledge, known entities (SQLite)
+Procedural: "How to react?" — learned rules (JSON, rarely changes)
 
-All persisted to JSON files. No external DB needed.
+In-memory state is used during pipeline execution. Persistence is handled by
+cortex/db.py (SQLite) — no more JSON file writes except procedural rules.
 """
 
 from __future__ import annotations
@@ -137,36 +138,11 @@ class AgentMemory:
             )
 
     def save(self):
-        """Persist all memory to disk."""
-        # Episodic
-        self.episodic_path.write_text(json.dumps(self.episodic[-500:], indent=2, ensure_ascii=False))
-
-        # Semantic
-        sem = {}
-        for cam_id, b in self._baselines.items():
-            sem[cam_id] = {
-                "camera_name": b.camera_name,
-                "known_vehicles": [asdict(e) for e in b.known_vehicles],
-                "known_persons": [asdict(e) for e in b.known_persons],
-                "quiet_hours": list(b.quiet_hours),
-                "avg_people_per_hour": b.avg_people_per_hour,
-                "typical_actions": b.typical_actions,
-                "total_observations": b.total_observations,
-                "last_updated": b.last_updated,
-                # Feature 1: Scene context history
-                "scene_history": b.scene_history[-50:],  # save last 50 snapshots
-                "learned_scene_type": b.learned_scene_type,
-                "typical_activity_levels": {str(k): v for k, v in b.typical_activity_levels.items()},
-                # Feature 2: Activity patterns
-                "activity_patterns": b.activity_patterns if isinstance(b.activity_patterns, list) else [],
-            }
-        self.semantic_path.write_text(json.dumps(sem, indent=2, ensure_ascii=False))
-
-        # Procedural
+        """Persist memory. Scene history, activity patterns, entities, and V-JEPA vectors
+        are now written to SQLite in real-time by the pipeline (cortex/db.py).
+        This method only saves procedural rules (static, rarely change)."""
+        # Procedural rules only — everything else is in DB
         self.procedural_path.write_text(json.dumps(self.rules, indent=2, ensure_ascii=False))
-
-        # Hourly patterns
-        self.hourly_path.write_text(json.dumps(self.hourly_activity, indent=2))
 
     # ── Semantic Memory: Learn what's normal ──
 
