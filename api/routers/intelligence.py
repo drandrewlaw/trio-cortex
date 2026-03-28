@@ -504,3 +504,14 @@ async def intelligence_brief(
         "recent_anomalies": recent_anomalies,
         "quiet_hours": cam_data.get("quiet_hours", []),  # already in local time
     }
+
+
+@router.get("/hourly-events")
+async def hourly_events(request: Request):
+    """Hourly event distribution for today."""
+    import sqlite3
+    conn = sqlite3.connect(_get_db_path())
+    rows = conn.execute("""SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) as hour, COUNT(*)
+        FROM events WHERE timestamp >= date('now') GROUP BY hour ORDER BY hour""").fetchall()
+    conn.close()
+    return {"hours": {h: c for h, c in rows}}
