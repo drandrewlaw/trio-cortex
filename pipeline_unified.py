@@ -865,8 +865,22 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                             if pipeline.db:
                                 try: pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
                                 except Exception: pass
-                            logger.info("V-JEPA periodic: score=%.4f familiarity=%.4f interval=%ds changed=%s",
-                                        score, pipeline._vjepa_familiarity, _check_interval, changed)
+                            # Log with training metrics
+                            _total_checks = getattr(pipeline, '_vjepa_total_checks', 0) + 1
+                            _total_triggers = getattr(pipeline, '_vjepa_total_triggers', 0) + (1 if changed else 0)
+                            pipeline._vjepa_total_checks = _total_checks
+                            pipeline._vjepa_total_triggers = _total_triggers
+                            _fp_rate = _total_triggers / max(_total_checks, 1)
+                            logger.info("V-JEPA [%s] score=%.4f fam=%.4f interval=%ds changed=%s | checks=%d triggers=%d trigger_rate=%.1f%%",
+                                        pipeline.camera_id, score, pipeline._vjepa_familiarity,
+                                        _check_interval, changed, _total_checks, _total_triggers, _fp_rate * 100)
+
+                            # Periodic training summary every 30 checks (~15-30 min depending on interval)
+                            if _total_checks % 30 == 0:
+                                logger.info("=== V-JEPA TRAINING SUMMARY [%s] === fam=%.4f | %d checks, %d triggers (%.1f%%) | interval=%ds | vectors=%d",
+                                            pipeline.camera_id, pipeline._vjepa_familiarity,
+                                            _total_checks, _total_triggers, _fp_rate * 100,
+                                            _check_interval, len(pipeline.vjepa_history))
                             if changed:
                                 _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
                                 await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
@@ -984,8 +998,22 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                             if pipeline.db:
                                 try: pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
                                 except Exception: pass
-                            logger.info("V-JEPA periodic: score=%.4f familiarity=%.4f interval=%ds changed=%s",
-                                        score, pipeline._vjepa_familiarity, _check_interval, changed)
+                            # Log with training metrics
+                            _total_checks = getattr(pipeline, '_vjepa_total_checks', 0) + 1
+                            _total_triggers = getattr(pipeline, '_vjepa_total_triggers', 0) + (1 if changed else 0)
+                            pipeline._vjepa_total_checks = _total_checks
+                            pipeline._vjepa_total_triggers = _total_triggers
+                            _fp_rate = _total_triggers / max(_total_checks, 1)
+                            logger.info("V-JEPA [%s] score=%.4f fam=%.4f interval=%ds changed=%s | checks=%d triggers=%d trigger_rate=%.1f%%",
+                                        pipeline.camera_id, score, pipeline._vjepa_familiarity,
+                                        _check_interval, changed, _total_checks, _total_triggers, _fp_rate * 100)
+
+                            # Periodic training summary every 30 checks (~15-30 min depending on interval)
+                            if _total_checks % 30 == 0:
+                                logger.info("=== V-JEPA TRAINING SUMMARY [%s] === fam=%.4f | %d checks, %d triggers (%.1f%%) | interval=%ds | vectors=%d",
+                                            pipeline.camera_id, pipeline._vjepa_familiarity,
+                                            _total_checks, _total_triggers, _fp_rate * 100,
+                                            _check_interval, len(pipeline.vjepa_history))
                             if changed:
                                 _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
                                 await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
