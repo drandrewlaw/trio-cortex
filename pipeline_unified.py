@@ -772,6 +772,7 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
 
     end_time = time.time() + hours * 3600
     logger.info("RTSP source started (%.1f hours)", hours)
+    _last_vjepa_check = time.time()
 
     try:
         while time.time() < end_time:
@@ -782,11 +783,18 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
+                # V-JEPA periodic check during idle — catches subtle changes YOLO misses
+                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > 30:
+                    latest = getattr(stream, '_last_frame', None)
+                    if latest is not None:
+                        _last_vjepa_check = time.time()
+                        _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                        await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
                 continue
 
-            # Convert stream event to frame for unified pipeline
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
             frame_bgr = frame_rgb[:, :, ::-1].copy()
+            _last_vjepa_check = time.time()
 
             await pipeline.process_frame(frame_bgr, event.jpeg,
                                           temporal_context=getattr(event, 'temporal_context', ''))
@@ -826,6 +834,7 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
 
     end_time = time.time() + hours * 3600
     logger.info("EarthCam continuous stream started: %s (%.1f hours)", cam_key, hours)
+    _last_vjepa_check = time.time()
 
     try:
         while time.time() < end_time:
@@ -836,11 +845,18 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
+                # V-JEPA periodic check during idle — catches subtle changes YOLO misses
+                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > 30:
+                    latest = getattr(stream, '_last_frame', None)
+                    if latest is not None:
+                        _last_vjepa_check = time.time()
+                        _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                        await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
                 continue
 
-            # Convert stream event to frame for unified pipeline
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
             frame_bgr = frame_rgb[:, :, ::-1].copy()
+            _last_vjepa_check = time.time()
 
             await pipeline.process_frame(frame_bgr, event.jpeg,
                                           temporal_context=getattr(event, 'temporal_context', ''))

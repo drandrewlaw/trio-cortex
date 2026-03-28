@@ -71,6 +71,7 @@ class ContinuousStreamProcessor:
         self._stop_event = Event()
         self._event_queue: asyncio.Queue | None = None
         self._thread: Thread | None = None
+        self._last_frame: np.ndarray | None = None  # Latest frame for V-JEPA periodic checks
         self._motion_count = 0
         self._last_yolo_counts = (-1, -1)
         self._yolo_history: list[tuple[int, int]] = []
@@ -171,6 +172,7 @@ class ContinuousStreamProcessor:
                         break
 
                     frame = np.frombuffer(raw, dtype=np.uint8).reshape(H, W, 3)
+                    self._last_frame = frame.copy()  # Store for V-JEPA periodic checks
                     self.stats["frames_processed"] += 1
 
                     # ── Gap 1: Dual motion filter (MOG2 + perceptual hash) ──
