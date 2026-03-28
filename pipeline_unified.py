@@ -147,15 +147,31 @@ class UnifiedPipeline:
 
     # ── Layer 2: Describe (VLM via trio-core API) ──
 
-    def describe(self, frame_bgr: np.ndarray, crops: list, timestamp: str) -> tuple[str, dict]:
+    def describe(self, frame_bgr: np.ndarray, crops: list, context: str) -> tuple[str, dict]:
         import httpx
         _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
         b64 = base64.b64encode(jpeg_buf.tobytes()).decode()
 
+        # Build scene prompt with context (known scene state, weather, time)
+        scene_prompt = ""
+        if "KNOWN SCENE:" in context:
+            scene_prompt = (
+                "You are an experienced security guard who knows this location well. "
+                f"Context: {context}\n\n"
+                "Report ONLY what is NEW or DIFFERENT from the known state. "
+                "Be specific: identify people (age, clothing, what they're carrying), "
+                "vehicles (make, color, company logos like Amazon/FedEx/UPS), "
+                "and actions (delivering package, walking dog, getting in car). "
+                "If nothing has changed, say 'No change from normal state.'\n\n"
+                "Format: EVENT: [what happened] | WHO: [description] | DETAIL: [specifics]"
+            )
+
         try:
+            payload = {"image_b64": b64, "crops": crops, "max_crops": 3}
+            if scene_prompt:
+                payload["scene_prompt"] = scene_prompt
             resp = httpx.post(f"{INFERENCE_URL}/api/inference/crop-describe",
-                              json={"image_b64": b64, "crops": crops, "max_crops": 3},
-                              timeout=120)
+                              json=payload, timeout=120)
             resp.raise_for_status()
             data = resp.json()
             return data.get("description", ""), data.get("entities") or {}
@@ -413,7 +429,7 @@ class UnifiedPipeline:
             self._unchanged_streak = 0
 
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
-        # Inject external context (weather, local time, scene hints) into VLM prompt
+        # Context-aware prompt: familiar scenes get "what changed?" not "describe everything"
         from cortex.context import format_context_for_vlm
         ext_context = format_context_for_vlm(self.camera_id)
         vlm_context = now_str
@@ -421,6 +437,15 @@ class UnifiedPipeline:
             vlm_context += f" | {temporal_context}"
         if ext_context:
             vlm_context += f" | {ext_context}"
+
+        # If scene is familiar, inject "known state" so VLM focuses on what's NEW
+        baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
+        if baseline.total_observations > 50 and baseline.learned_scene_type:
+            known_state = f" | KNOWN SCENE: {baseline.learned_scene_type}."
+            if baseline.typical_actions:
+                known_state += f" Typical: {', '.join(baseline.typical_actions[:3])}."
+            known_state += " Focus on what is NEW, DIFFERENT, or UNUSUAL — not the background."
+            vlm_context += known_state
 
         with m.measure("vlm"):
             desc, entities = self.describe(frame_bgr, crops, vlm_context)
@@ -783,8 +808,19 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check during idle — only triggers VLM if scene actually changed
-                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > 30:
+                # V-JEPA periodic check — adaptive interval based on familiarity
+                # New scene: check every 10s (learning). Familiar: check every 5min (watching)
+                _vjepa_obs = len(pipeline.vjepa_history)
+                if _vjepa_obs < 10:
+                    _check_interval = 10   # learning phase: frequent
+                elif _vjepa_obs < 50:
+                    _check_interval = 30   # getting familiar
+                elif _vjepa_obs < 200:
+                    _check_interval = 120  # familiar: 2 min
+                else:
+                    _check_interval = 300  # veteran: 5 min
+
+                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > _check_interval:
                     latest = getattr(stream, '_last_frame', None)
                     if latest is not None:
                         _last_vjepa_check = time.time()
@@ -871,8 +907,19 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check during idle — only triggers VLM if scene actually changed
-                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > 30:
+                # V-JEPA periodic check — adaptive interval based on familiarity
+                # New scene: check every 10s (learning). Familiar: check every 5min (watching)
+                _vjepa_obs = len(pipeline.vjepa_history)
+                if _vjepa_obs < 10:
+                    _check_interval = 10   # learning phase: frequent
+                elif _vjepa_obs < 50:
+                    _check_interval = 30   # getting familiar
+                elif _vjepa_obs < 200:
+                    _check_interval = 120  # familiar: 2 min
+                else:
+                    _check_interval = 300  # veteran: 5 min
+
+                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > _check_interval:
                     latest = getattr(stream, '_last_frame', None)
                     if latest is not None:
                         _last_vjepa_check = time.time()
