@@ -438,9 +438,10 @@ class UnifiedPipeline:
         if ext_context:
             vlm_context += f" | {ext_context}"
 
-        # If scene is familiar, inject "known state" so VLM focuses on what's NEW
+        # If V-JEPA says scene is familiar, tell VLM to focus on what's NEW
+        familiarity = getattr(self, '_vjepa_familiarity', 0.0)
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
-        if baseline.total_observations > 50 and baseline.learned_scene_type:
+        if familiarity > 0.99 and baseline.learned_scene_type:
             known_state = f" | KNOWN SCENE: {baseline.learned_scene_type}."
             if baseline.typical_actions:
                 known_state += f" Typical: {', '.join(baseline.typical_actions[:3])}."
@@ -808,15 +809,18 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check — adaptive interval based on familiarity
-                # New scene: check every 10s (learning). Familiar: check every 5min (watching)
-                _vjepa_obs = len(pipeline.vjepa_history)
-                if _vjepa_obs < 10:
-                    _check_interval = 10   # learning phase: frequent
-                elif _vjepa_obs < 50:
-                    _check_interval = 30   # getting familiar
-                elif _vjepa_obs < 200:
-                    _check_interval = 120  # familiar: 2 min
+                # V-JEPA periodic check — interval adapts to scene familiarity
+                # Uses V-JEPA's own cosine similarity as familiarity signal:
+                #   cos_sim < 0.95 → still learning (check every 10s)
+                #   cos_sim 0.95-0.99 → getting familiar (every 30s)
+                #   cos_sim > 0.99 → veteran (every 2-5min)
+                _familiarity = getattr(pipeline, '_vjepa_familiarity', 0.0)
+                if _familiarity < 0.95:
+                    _check_interval = 10   # learning: frequent checks
+                elif _familiarity < 0.99:
+                    _check_interval = 30   # familiar: moderate
+                elif _familiarity < 0.998:
+                    _check_interval = 120  # well-known: 2 min
                 else:
                     _check_interval = 300  # veteran: 5 min
 
@@ -838,9 +842,19 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                                     logger.info("V-JEPA periodic: scene changed (score=%.4f), triggering VLM", score)
                             else:
                                 changed = True  # first check, need baseline
+                            # Update familiarity score (EMA of cosine similarities)
+                            if pipeline.vjepa_last_vector is not None:
+                                alpha = 0.2
+                                old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
+                                pipeline._vjepa_familiarity = alpha * (1.0 - score) + (1 - alpha) * old_fam
+                            else:
+                                pipeline._vjepa_familiarity = 0.0  # first observation
+
                             pipeline.vjepa_last_vector = curr
                             if changed:
                                 _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                                logger.info("V-JEPA periodic: scene changed (score=%.4f, familiarity=%.4f, interval=%ds)",
+                                            score, pipeline._vjepa_familiarity, _check_interval)
                                 await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
                             else:
                                 # Store vector to DB even when no change (builds baseline)
@@ -907,15 +921,18 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check — adaptive interval based on familiarity
-                # New scene: check every 10s (learning). Familiar: check every 5min (watching)
-                _vjepa_obs = len(pipeline.vjepa_history)
-                if _vjepa_obs < 10:
-                    _check_interval = 10   # learning phase: frequent
-                elif _vjepa_obs < 50:
-                    _check_interval = 30   # getting familiar
-                elif _vjepa_obs < 200:
-                    _check_interval = 120  # familiar: 2 min
+                # V-JEPA periodic check — interval adapts to scene familiarity
+                # Uses V-JEPA's own cosine similarity as familiarity signal:
+                #   cos_sim < 0.95 → still learning (check every 10s)
+                #   cos_sim 0.95-0.99 → getting familiar (every 30s)
+                #   cos_sim > 0.99 → veteran (every 2-5min)
+                _familiarity = getattr(pipeline, '_vjepa_familiarity', 0.0)
+                if _familiarity < 0.95:
+                    _check_interval = 10   # learning: frequent checks
+                elif _familiarity < 0.99:
+                    _check_interval = 30   # familiar: moderate
+                elif _familiarity < 0.998:
+                    _check_interval = 120  # well-known: 2 min
                 else:
                     _check_interval = 300  # veteran: 5 min
 
@@ -937,9 +954,19 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                                     logger.info("V-JEPA periodic: scene changed (score=%.4f), triggering VLM", score)
                             else:
                                 changed = True  # first check, need baseline
+                            # Update familiarity score (EMA of cosine similarities)
+                            if pipeline.vjepa_last_vector is not None:
+                                alpha = 0.2
+                                old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
+                                pipeline._vjepa_familiarity = alpha * (1.0 - score) + (1 - alpha) * old_fam
+                            else:
+                                pipeline._vjepa_familiarity = 0.0  # first observation
+
                             pipeline.vjepa_last_vector = curr
                             if changed:
                                 _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                                logger.info("V-JEPA periodic: scene changed (score=%.4f, familiarity=%.4f, interval=%ds)",
+                                            score, pipeline._vjepa_familiarity, _check_interval)
                                 await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
                             else:
                                 # Store vector to DB even when no change (builds baseline)
