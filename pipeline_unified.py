@@ -783,13 +783,39 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check during idle — catches subtle changes YOLO misses
+                # V-JEPA periodic check during idle — only triggers VLM if scene actually changed
                 if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > 30:
                     latest = getattr(stream, '_last_frame', None)
                     if latest is not None:
                         _last_vjepa_check = time.time()
-                        _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                        await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
+                        vec = pipeline._vjepa_encode(latest)
+                        if vec is not None:
+                            import numpy as np
+                            curr = vec.numpy()
+                            changed = False
+                            if pipeline.vjepa_last_vector is not None:
+                                cos = np.dot(curr, pipeline.vjepa_last_vector) / (
+                                    np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
+                                score = 1.0 - cos
+                                if score > pipeline._vjepa_change_threshold:
+                                    changed = True
+                                    logger.info("V-JEPA periodic: scene changed (score=%.4f), triggering VLM", score)
+                            else:
+                                changed = True  # first check, need baseline
+                            pipeline.vjepa_last_vector = curr
+                            if changed:
+                                _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                                await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
+                            else:
+                                # Store vector to DB even when no change (builds baseline)
+                                if pipeline.db:
+                                    try:
+                                        pipeline.db.save_vjepa_vector(
+                                            pipeline.camera_id, datetime.now(timezone.utc).isoformat(), curr)
+                                    except Exception: pass
+                                pipeline.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
+                                if len(pipeline.vjepa_history) > 500:
+                                    pipeline.vjepa_history = pipeline.vjepa_history[-500:]
                 continue
 
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
@@ -845,13 +871,39 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check during idle — catches subtle changes YOLO misses
+                # V-JEPA periodic check during idle — only triggers VLM if scene actually changed
                 if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > 30:
                     latest = getattr(stream, '_last_frame', None)
                     if latest is not None:
                         _last_vjepa_check = time.time()
-                        _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                        await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
+                        vec = pipeline._vjepa_encode(latest)
+                        if vec is not None:
+                            import numpy as np
+                            curr = vec.numpy()
+                            changed = False
+                            if pipeline.vjepa_last_vector is not None:
+                                cos = np.dot(curr, pipeline.vjepa_last_vector) / (
+                                    np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
+                                score = 1.0 - cos
+                                if score > pipeline._vjepa_change_threshold:
+                                    changed = True
+                                    logger.info("V-JEPA periodic: scene changed (score=%.4f), triggering VLM", score)
+                            else:
+                                changed = True  # first check, need baseline
+                            pipeline.vjepa_last_vector = curr
+                            if changed:
+                                _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                                await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
+                            else:
+                                # Store vector to DB even when no change (builds baseline)
+                                if pipeline.db:
+                                    try:
+                                        pipeline.db.save_vjepa_vector(
+                                            pipeline.camera_id, datetime.now(timezone.utc).isoformat(), curr)
+                                    except Exception: pass
+                                pipeline.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
+                                if len(pipeline.vjepa_history) > 500:
+                                    pipeline.vjepa_history = pipeline.vjepa_history[-500:]
                 continue
 
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
