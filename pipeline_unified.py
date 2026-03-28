@@ -838,28 +838,26 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                             import numpy as np
                             curr = vec.numpy()
                             changed = False
+                            score = 0.0
                             if pipeline.vjepa_last_vector is not None:
                                 cos = np.dot(curr, pipeline.vjepa_last_vector) / (
                                     np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
                                 score = 1.0 - cos
                                 if score > pipeline._vjepa_change_threshold:
                                     changed = True
-                                    logger.info("V-JEPA periodic: scene changed (score=%.4f), triggering VLM", score)
-                            else:
-                                changed = True  # first check, need baseline
-                            # Update familiarity score (EMA of cosine similarities)
-                            if pipeline.vjepa_last_vector is not None:
+                                # Update familiarity (EMA of cosine similarity)
                                 alpha = 0.2
                                 old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
-                                pipeline._vjepa_familiarity = alpha * (1.0 - score) + (1 - alpha) * old_fam
+                                pipeline._vjepa_familiarity = alpha * cos + (1 - alpha) * old_fam
                             else:
-                                pipeline._vjepa_familiarity = 0.0  # first observation
+                                changed = True  # first check, need baseline
+                                pipeline._vjepa_familiarity = 0.0
 
                             pipeline.vjepa_last_vector = curr
+                            logger.info("V-JEPA periodic: score=%.4f familiarity=%.4f interval=%ds changed=%s",
+                                        score, pipeline._vjepa_familiarity, _check_interval, changed)
                             if changed:
                                 _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                                logger.info("V-JEPA periodic: scene changed (score=%.4f, familiarity=%.4f, interval=%ds)",
-                                            score, pipeline._vjepa_familiarity, _check_interval)
                                 await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
                             else:
                                 # Store vector to DB even when no change (builds baseline)
@@ -955,28 +953,26 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                             import numpy as np
                             curr = vec.numpy()
                             changed = False
+                            score = 0.0
                             if pipeline.vjepa_last_vector is not None:
                                 cos = np.dot(curr, pipeline.vjepa_last_vector) / (
                                     np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
                                 score = 1.0 - cos
                                 if score > pipeline._vjepa_change_threshold:
                                     changed = True
-                                    logger.info("V-JEPA periodic: scene changed (score=%.4f), triggering VLM", score)
-                            else:
-                                changed = True  # first check, need baseline
-                            # Update familiarity score (EMA of cosine similarities)
-                            if pipeline.vjepa_last_vector is not None:
+                                # Update familiarity (EMA of cosine similarity)
                                 alpha = 0.2
                                 old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
-                                pipeline._vjepa_familiarity = alpha * (1.0 - score) + (1 - alpha) * old_fam
+                                pipeline._vjepa_familiarity = alpha * cos + (1 - alpha) * old_fam
                             else:
-                                pipeline._vjepa_familiarity = 0.0  # first observation
+                                changed = True  # first check, need baseline
+                                pipeline._vjepa_familiarity = 0.0
 
                             pipeline.vjepa_last_vector = curr
+                            logger.info("V-JEPA periodic: score=%.4f familiarity=%.4f interval=%ds changed=%s",
+                                        score, pipeline._vjepa_familiarity, _check_interval, changed)
                             if changed:
                                 _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                                logger.info("V-JEPA periodic: scene changed (score=%.4f, familiarity=%.4f, interval=%ds)",
-                                            score, pipeline._vjepa_familiarity, _check_interval)
                                 await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
                             else:
                                 # Store vector to DB even when no change (builds baseline)
