@@ -271,6 +271,35 @@ class TrioDB:
             (camera_id, json.dumps(entity_type_counts), json.dumps(behavior_counts), total_observations))
         conn.commit()
 
+    # ── Pipeline State (persistent key-value per camera) ──
+
+    def save_state(self, camera_id: str, key: str, value: float | str):
+        """Save a pipeline state value (familiarity, thresholds, etc.)."""
+        conn = self._get_conn()
+        conn.execute("""CREATE TABLE IF NOT EXISTS pipeline_state (
+            camera_id TEXT NOT NULL, key TEXT NOT NULL,
+            value_float REAL, value_text TEXT, updated_at TEXT,
+            PRIMARY KEY (camera_id, key))""")
+        if isinstance(value, (int, float)):
+            conn.execute("INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_float, updated_at) VALUES (?,?,?,datetime('now'))",
+                         (camera_id, key, float(value)))
+        else:
+            conn.execute("INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_text, updated_at) VALUES (?,?,?,datetime('now'))",
+                         (camera_id, key, str(value)))
+        conn.commit()
+
+    def load_state(self, camera_id: str, key: str, default=None):
+        """Load a pipeline state value."""
+        conn = self._get_conn()
+        try:
+            row = conn.execute("SELECT value_float, value_text FROM pipeline_state WHERE camera_id=? AND key=?",
+                               (camera_id, key)).fetchone()
+            if row:
+                return row[0] if row[0] is not None else row[1]
+        except Exception:
+            pass
+        return default
+
     # ── External Context ──
 
     def save_context(self, camera_id: str, timestamp: str, context_type: str, data: dict):

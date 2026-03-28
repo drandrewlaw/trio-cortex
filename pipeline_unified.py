@@ -118,7 +118,14 @@ class UnifiedPipeline:
             if self.db:
                 db_vecs = self.db.get_vjepa_vectors(self.camera_id, limit=100)
                 self.vjepa_history = [(ts, vec.tolist()) for ts, vec in db_vecs]
-            logger.info("V-JEPA 2 encoder loaded (87M params, MPS) — %d historical vectors from DB", len(self.vjepa_history))
+            # Restore familiarity + last vector from DB
+            if self.db:
+                self._vjepa_familiarity = self.db.load_state(self.camera_id, "vjepa_familiarity", 0.0)
+                if self.vjepa_history:
+                    import numpy as np
+                    self.vjepa_last_vector = np.array(self.vjepa_history[-1][1], dtype=np.float32)
+            logger.info("V-JEPA 2 encoder loaded (87M params, MPS) — %d vectors, familiarity=%.3f",
+                         len(self.vjepa_history), getattr(self, '_vjepa_familiarity', 0.0))
         except Exception as e:
             logger.warning("V-JEPA 2 not available: %s", e)
             self.vjepa_encoder = None
@@ -854,6 +861,10 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                                 pipeline._vjepa_familiarity = 0.0
 
                             pipeline.vjepa_last_vector = curr
+                            # Persist familiarity to DB
+                            if pipeline.db:
+                                try: pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
+                                except Exception: pass
                             logger.info("V-JEPA periodic: score=%.4f familiarity=%.4f interval=%ds changed=%s",
                                         score, pipeline._vjepa_familiarity, _check_interval, changed)
                             if changed:
@@ -969,6 +980,10 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                                 pipeline._vjepa_familiarity = 0.0
 
                             pipeline.vjepa_last_vector = curr
+                            # Persist familiarity to DB
+                            if pipeline.db:
+                                try: pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
+                                except Exception: pass
                             logger.info("V-JEPA periodic: score=%.4f familiarity=%.4f interval=%ds changed=%s",
                                         score, pipeline._vjepa_familiarity, _check_interval, changed)
                             if changed:
