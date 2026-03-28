@@ -77,6 +77,45 @@ def _load_json(filename: str) -> dict | list:
         return {} if "semantic" in filename or "procedural" in filename else []
 
 
+@router.get("/digest")
+async def intelligence_digest(
+    request: Request,
+    camera_id: str = Query(..., description="Camera ID"),
+):
+    """Generate a scene intelligence digest — natural language briefing.
+
+    Combines scene history, patterns, entities, weather into a 3-section briefing:
+    1. Scene Profile (what kind of place this is)
+    2. Last 30 Minutes (recent activity summary)
+    3. Notable (anomalies or all-clear)
+    """
+    from api.routers.auth import get_tenant_camera_ids
+    store = getattr(request.app.state, "event_store", None)
+    if store:
+        allowed = await get_tenant_camera_ids(request, store)
+        if allowed is not None and camera_id not in allowed:
+            raise HTTPException(403, "Access denied")
+
+    import sqlite3, os
+    db_path = _get_db_path()
+
+    # Get camera name
+    conn = sqlite3.connect(db_path)
+    cam = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
+    cam_name = cam[0] if cam else camera_id
+    conn.close()
+
+    from cortex.digest import generate_digest
+    inference_url = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
+    digest = generate_digest(camera_id, cam_name, db_path, inference_url)
+
+    return {
+        "camera_id": camera_id,
+        "camera_name": cam_name,
+        "digest": digest or "Insufficient data for digest. Need at least 3 scene observations.",
+    }
+
+
 @router.get("/feed")
 async def intelligence_feed(
     request: Request,
