@@ -50,6 +50,11 @@ CAMERAS = {
         "pattern": r'(https://videos-\d+\.earthcam\.com/fecnetwork/22172\.flv/playlist\.m3u8\?[^"\']+)',
         "name": "Chicago Midway Airport",
     },
+    "taipei_linkou": {
+        "page": "https://www.earthcam.com/world/taiwan/newtaipeicity/linkoudistrict/?cam=linkoudistrict",
+        "pattern": r'(https://videos-\d+\.earthcam\.com/fecnetwork/29321\.flv/playlist\.m3u8\?[^"\']+)',
+        "name": "Taipei Linkou District",
+    },
 }
 
 HEADERS = {

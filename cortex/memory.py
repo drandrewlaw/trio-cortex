@@ -30,6 +30,31 @@ class KnownEntity:
 
 
 @dataclass
+class SceneContext:
+    """A snapshot of scene-level understanding at a point in time."""
+    timestamp: str = ""
+    hour: int = 0
+    dow: int = 0  # 0=Mon
+    scene_type: str = ""  # "urban plaza", "parking lot"
+    activity_level: str = ""  # "quiet", "moderate", "busy"
+    mood: str = ""  # "calm", "active", "tense"
+    people_count: int = 0
+    vehicle_count: int = 0
+    activities: list[str] = field(default_factory=list)  # ["walking", "sightseeing"]
+
+
+@dataclass
+class ActivityPattern:
+    """A learned recurring activity at a specific time."""
+    activity: str  # "vendor appears", "taxi queue forms"
+    typical_hours: list[int] = field(default_factory=list)
+    typical_days: list[int] = field(default_factory=list)  # 0=Mon
+    times_observed: int = 0
+    first_seen: str = ""
+    last_seen: str = ""
+
+
+@dataclass
 class SceneBaseline:
     """What's 'normal' for a camera location."""
     camera_id: str
@@ -41,6 +66,14 @@ class SceneBaseline:
     typical_actions: list[str] = field(default_factory=list)  # ["parked", "walking"]
     total_observations: int = 0
     last_updated: str = ""
+
+    # Feature 1: Scene context history — what the scene looks like over time
+    scene_history: list[dict] = field(default_factory=list)  # last N SceneContext snapshots
+    learned_scene_type: str = ""  # most common scene_type
+    typical_activity_levels: dict[int, str] = field(default_factory=dict)  # hour → usual level
+
+    # Feature 2: Activity patterns — what activities happen when
+    activity_patterns: list[dict] = field(default_factory=dict)  # ActivityPattern dicts
 
 
 class AgentMemory:
@@ -97,6 +130,10 @@ class AgentMemory:
                 typical_actions=baseline_data.get("typical_actions", []),
                 total_observations=baseline_data.get("total_observations", 0),
                 last_updated=baseline_data.get("last_updated", ""),
+                scene_history=baseline_data.get("scene_history", []),
+                learned_scene_type=baseline_data.get("learned_scene_type", ""),
+                typical_activity_levels={int(k): v for k, v in baseline_data.get("typical_activity_levels", {}).items()},
+                activity_patterns=baseline_data.get("activity_patterns", []),
             )
 
     def save(self):
@@ -116,6 +153,12 @@ class AgentMemory:
                 "typical_actions": b.typical_actions,
                 "total_observations": b.total_observations,
                 "last_updated": b.last_updated,
+                # Feature 1: Scene context history
+                "scene_history": b.scene_history[-50:],  # save last 50 snapshots
+                "learned_scene_type": b.learned_scene_type,
+                "typical_activity_levels": {str(k): v for k, v in b.typical_activity_levels.items()},
+                # Feature 2: Activity patterns
+                "activity_patterns": b.activity_patterns if isinstance(b.activity_patterns, list) else [],
             }
         self.semantic_path.write_text(json.dumps(sem, indent=2, ensure_ascii=False))
 
@@ -181,16 +224,99 @@ class AgentMemory:
                 baseline.typical_actions = baseline.typical_actions[-10:]
 
         # Track hourly activity patterns
-        hour = datetime.now(timezone.utc).hour
+        now_dt = datetime.now(timezone.utc)
+        hour = now_dt.hour
+        dow = now_dt.weekday()
         cam_hourly = self.hourly_activity.setdefault(camera_id, {})
         hour_key = str(hour)
         if hour_key not in cam_hourly:
             cam_hourly[hour_key] = []
         people_count = entities.get("people_count", len(entities.get("persons", [])))
         cam_hourly[hour_key].append(people_count)
-        # Keep last 100 observations per hour
         if len(cam_hourly[hour_key]) > 100:
             cam_hourly[hour_key] = cam_hourly[hour_key][-100:]
+
+        # ── Feature 1: Record scene context snapshot ──
+        scene_type = entities.get("scene_type", "")
+        activity_level = entities.get("activity_level", "")
+        mood = entities.get("mood", "")
+        if scene_type or activity_level:
+            logger.info("Scene context: type=%s level=%s mood=%s", scene_type, activity_level, mood)
+
+        if scene_type or activity_level:
+            # Extract activities from VLM persons/vehicles
+            activities = []
+            for p in entities.get("persons", []):
+                a = p.get("action", "")
+                if a and a not in ("unknown", ""):
+                    activities.append(a)
+            for v in entities.get("vehicles", []):
+                a = v.get("action", "")
+                if a and a not in ("unknown", ""):
+                    activities.append(f"vehicle:{a}")
+
+            snapshot = {
+                "timestamp": now, "hour": hour, "dow": dow,
+                "scene_type": scene_type, "activity_level": activity_level,
+                "mood": mood, "people_count": people_count,
+                "vehicle_count": len(entities.get("vehicles", [])),
+                "activities": activities[:5],
+            }
+            baseline.scene_history.append(snapshot)
+            if len(baseline.scene_history) > 200:
+                baseline.scene_history = baseline.scene_history[-200:]
+
+            # Learn the dominant scene type
+            from collections import Counter
+            if baseline.total_observations >= 5:
+                types = [s.get("scene_type", "") for s in baseline.scene_history if s.get("scene_type")]
+                if types:
+                    baseline.learned_scene_type = Counter(types).most_common(1)[0][0]
+
+            # Learn typical activity level per hour
+            if activity_level:
+                levels_this_hour = [s.get("activity_level", "") for s in baseline.scene_history
+                                    if s.get("hour") == hour and s.get("activity_level")]
+                if len(levels_this_hour) >= 3:
+                    baseline.typical_activity_levels[hour] = Counter(levels_this_hour).most_common(1)[0][0]
+
+        # ── Feature 2: Accumulate activity patterns ──
+        all_activities = set()
+        for p in entities.get("persons", []):
+            a = p.get("action", "")
+            if a and len(a) > 3 and a not in ("unknown",):
+                all_activities.add(a)
+        for v in entities.get("vehicles", []):
+            a = v.get("action", "")
+            if a and len(a) > 3 and a not in ("unknown",):
+                all_activities.add(f"vehicle: {a}")
+
+        if not isinstance(baseline.activity_patterns, list):
+            baseline.activity_patterns = []
+
+        for activity in all_activities:
+            # Find or create pattern
+            existing = next((p for p in baseline.activity_patterns if p.get("activity") == activity), None)
+            if existing:
+                existing["times_observed"] = existing.get("times_observed", 0) + 1
+                existing["last_seen"] = now
+                if hour not in existing.get("typical_hours", []):
+                    existing.setdefault("typical_hours", []).append(hour)
+                if dow not in existing.get("typical_days", []):
+                    existing.setdefault("typical_days", []).append(dow)
+            else:
+                baseline.activity_patterns.append({
+                    "activity": activity,
+                    "typical_hours": [hour],
+                    "typical_days": [dow],
+                    "times_observed": 1,
+                    "first_seen": now,
+                    "last_seen": now,
+                })
+            # Cap patterns list
+            if len(baseline.activity_patterns) > 50:
+                baseline.activity_patterns.sort(key=lambda p: p.get("times_observed", 0), reverse=True)
+                baseline.activity_patterns = baseline.activity_patterns[:50]
 
     # ── Episodic Memory: What happened ──
 

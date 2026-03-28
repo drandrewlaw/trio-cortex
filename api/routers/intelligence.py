@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -68,6 +68,175 @@ def _load_json(filename: str) -> dict | list:
     except Exception as e:
         logger.warning("Failed to load %s: %s", path, e)
         return {} if "semantic" in filename or "procedural" in filename else []
+
+
+@router.get("/feed")
+async def intelligence_feed(
+    request: Request,
+    hours: float = Query(24, description="Look-back window in hours"),
+    limit: int = Query(20, ge=1, le=100),
+):
+    """Intelligence feed — structured insights from World Model + Synthesis.
+
+    Returns actionable insights extracted from pipeline event metadata,
+    sorted by severity. Each insight includes narrative, evidence frame,
+    and confidence score.
+    """
+    from api.routers.auth import get_tenant_camera_ids
+    store = getattr(request.app.state, "event_store", None)
+    if not store or not store._db:
+        return {"insights": [], "total": 0, "by_type": {}, "by_severity": {}}
+
+    allowed_ids = await get_tenant_camera_ids(request, store)
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    try:
+        cursor = await store._db.execute(
+            """SELECT id, timestamp, camera_id, camera_name, description,
+                      frame_path, metadata_json, alert_triggered
+               FROM events
+               WHERE timestamp >= ? AND metadata_json LIKE '%insight%'
+               ORDER BY timestamp DESC
+               LIMIT ?""",
+            (since, limit * 3))
+        rows = await cursor.fetchall()
+    except Exception:
+        return {"insights": [], "total": 0, "by_type": {}, "by_severity": {}}
+
+    insights = []
+    for row in rows:
+        eid, ts, cam_id, cam_name, desc, frame, meta_str, alert = row
+
+        if allowed_ids is not None and cam_id not in allowed_ids:
+            continue
+
+        try:
+            meta = json.loads(meta_str) if meta_str else {}
+        except Exception:
+            continue
+
+        for ins in meta.get("insights", []):
+            insights.append({
+                "id": f"{eid}_{ins.get('type', 'unknown')}",
+                "event_id": eid,
+                "timestamp": ts,
+                "camera_id": cam_id,
+                "camera_name": cam_name or cam_id,
+                "type": ins.get("type", "unknown"),
+                "severity": ins.get("severity", "info"),
+                "narrative": ins.get("narrative", ""),
+                "confidence": ins.get("confidence", 0),
+                "frame_path": frame,
+            })
+
+        if len(insights) >= limit:
+            break
+
+    severity_rank = {"critical": 0, "high": 1, "medium": 2, "info": 3}
+    insights.sort(key=lambda x: (severity_rank.get(x["severity"], 9), x["timestamp"]))
+    insights = insights[:limit]
+
+    by_type = Counter(i["type"] for i in insights)
+    by_severity = Counter(i["severity"] for i in insights)
+
+    return {
+        "insights": insights,
+        "total": len(insights),
+        "by_type": dict(by_type),
+        "by_severity": dict(by_severity),
+        "period_hours": hours,
+    }
+
+
+@router.get("/scene-summary")
+async def scene_summary(request: Request):
+    """What Trio Knows — per-camera scene intelligence summary.
+
+    Returns what the World Model has learned about each camera's scene:
+    scene type, activity patterns, known regulars, and current status.
+    """
+    from api.routers.auth import get_tenant_camera_ids
+    store = getattr(request.app.state, "event_store", None)
+    allowed_ids = None
+    if store:
+        allowed_ids = await get_tenant_camera_ids(request, store)
+
+    semantic = _load_json("semantic.json")
+    entities_data = _load_json("entities.json")
+    scene_profiles = _load_json("scene_profiles.json")
+
+    cameras = []
+    for cam_id, cam_data in semantic.items():
+        if allowed_ids is not None and cam_id not in allowed_ids:
+            continue
+
+        # Scene profile
+        profile = scene_profiles.get(cam_id, {})
+
+        # Entity tracker data
+        cam_entities = [e for e in (entities_data.values() if isinstance(entities_data, dict) else [])
+                        if e.get("camera_id") == cam_id]
+        regulars = [e for e in cam_entities if e.get("is_regular")]
+        regular_vehicles = [e for e in regulars if e.get("entity_type") == "vehicle"]
+        regular_persons = [e for e in regulars if e.get("entity_type") == "person"]
+
+        # Activity patterns — top 5
+        patterns = cam_data.get("activity_patterns", [])
+        top_patterns = sorted(patterns, key=lambda p: p.get("times_observed", 0), reverse=True)[:5]
+
+        # Scene history — current vs typical
+        history = cam_data.get("scene_history", [])
+        current_level = history[-1].get("activity_level", "") if history else ""
+        typical_levels = cam_data.get("typical_activity_levels", {})
+
+        # Build natural language summary
+        scene_type = cam_data.get("learned_scene_type", profile.get("scene_type", ""))
+        obs = cam_data.get("total_observations", 0)
+
+        summary_parts = []
+        if scene_type:
+            summary_parts.append(f"This is a {scene_type}.")
+        if typical_levels:
+            busy_hours = [h for h, l in typical_levels.items() if l == "busy"]
+            quiet_hours = [h for h, l in typical_levels.items() if l == "quiet"]
+            if busy_hours:
+                summary_parts.append(f"Usually busy at {', '.join(f'{h}:00' for h in sorted(busy_hours)[:3])}.")
+            if quiet_hours:
+                summary_parts.append(f"Quiet at {', '.join(f'{h}:00' for h in sorted(quiet_hours)[:3])}.")
+        if regular_vehicles:
+            names = [e.get("display_name", "?") for e in regular_vehicles[:3]]
+            summary_parts.append(f"Regulars: {', '.join(names)}.")
+        if top_patterns:
+            acts = [p["activity"] for p in top_patterns[:3]]
+            summary_parts.append(f"Typical activity: {'; '.join(acts)}.")
+
+        cameras.append({
+            "camera_id": cam_id,
+            "camera_name": cam_data.get("camera_name", cam_id),
+            "scene_type": scene_type,
+            "observations": obs,
+            "summary": " ".join(summary_parts),
+            "current_activity_level": current_level,
+            "typical_activity_levels": typical_levels,
+            "regulars": [
+                {"name": e.get("display_name", "?"), "type": e.get("entity_type", "?"),
+                 "times_seen": e.get("times_seen", 0)}
+                for e in regulars[:10]
+            ],
+            "top_patterns": [
+                {"activity": p["activity"], "count": p.get("times_observed", 0),
+                 "hours": p.get("typical_hours", [])}
+                for p in top_patterns
+            ],
+            "entity_counts": {
+                "total": len(cam_entities),
+                "regular": len(regulars),
+                "vehicles": len(regular_vehicles),
+                "persons": len(regular_persons),
+            },
+        })
+
+    return {"cameras": cameras}
 
 
 @router.get("/known-entities")

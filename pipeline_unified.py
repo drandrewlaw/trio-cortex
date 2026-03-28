@@ -58,6 +58,13 @@ class UnifiedPipeline:
         self.tracker = None
         self.entity_tracker = None
         self.synthesis = None
+        self.world_model = None
+        self.vjepa_encoder = None
+        self.vjepa_transform = None
+        self.vjepa_history = []  # list of (timestamp, vector) tuples
+        self.vjepa_frame_buffer = []  # ring buffer of last 16 transformed frames
+        self.vjepa_last_vector = None  # last scene vector for change detection
+        self._vjepa_ema = None  # EMA-smoothed prediction vector
         self.stats = {"frames": 0, "events_stored": 0, "vlm_calls": 0, "insights_generated": 0}
 
     # ── Layer 0: Init ──
@@ -69,6 +76,7 @@ class UnifiedPipeline:
         from cortex.scene_tracker import SceneTracker
         from cortex.entity_tracker import EntityTracker
         from cortex.synthesis import SynthesisEngine
+        from cortex.world_model import WorldModel
 
         mem_dir = str(Path(__file__).parent / "memory_store")
         self.memory = AgentMemory(mem_dir)
@@ -79,6 +87,38 @@ class UnifiedPipeline:
         # Synthesis engine (baseline + dwell + patterns + insights)
         self.synthesis = SynthesisEngine(DB_PATH, mem_dir)
         self.synthesis.load()
+
+        # World model (scene profile + entity type anomaly detection)
+        self.world_model = WorldModel()
+        self.world_model.load_profiles(str(Path(mem_dir) / "scene_profiles.json"))
+
+        # V-JEPA 2 encoder (latent scene representation for anomaly detection)
+        try:
+            import torch
+            from torchvision import transforms
+            encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', force_reload=False)
+            self.vjepa_encoder = encoder.to("mps").eval()
+            # Predictor uses mask-based API (training objective), not suitable for direct temporal prediction.
+            # Instead we use exponential moving average on encoder vectors for temporal prediction.
+            # Higher resolution for high-res cameras (more spatial detail in V-JEPA vectors)
+            vjepa_res = 512 if "home" in self.camera_id else 384
+            self.vjepa_transform = transforms.Compose([
+                transforms.ToPILImage(),
+                transforms.Resize((vjepa_res, vjepa_res)),
+                transforms.ToTensor(),
+                transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            ])
+            logger.info("V-JEPA resolution: %dx%d for %s", vjepa_res, vjepa_res, self.camera_id)
+            # Load saved vector history
+            hist_path = Path(mem_dir) / "vjepa_history.json"
+            if hist_path.exists():
+                import json
+                saved = json.loads(hist_path.read_text())
+                self.vjepa_history = [(h["ts"], h["vec"]) for h in saved.get(self.camera_id, [])]
+            logger.info("V-JEPA 2 encoder loaded (87M params, MPS) — %d historical vectors", len(self.vjepa_history))
+        except Exception as e:
+            logger.warning("V-JEPA 2 not available: %s", e)
+            self.vjepa_encoder = None
 
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
         logger.info("Components ready (inference via %s) | Memory: %d episodes, %d obs, %d vehicles (%d regular)",
@@ -123,9 +163,13 @@ class UnifiedPipeline:
     # ── Layer 3: Remember (4-layer memory) ──
 
     def remember(self, entities: dict, desc: str, people: int, vehicles: int):
+        # Enrich context with scene-level understanding from VLM
+        context = {"people_count": people, "vehicle_count": vehicles}
+        for key in ("scene_type", "activity_level", "mood"):
+            if entities.get(key):
+                context[key] = entities[key]
         mem_actions = self.mem_agent.process_observation(
-            self.camera_id, self.camera_name, entities, desc,
-            {"people_count": people, "vehicle_count": vehicles})
+            self.camera_id, self.camera_name, entities, desc, context)
         logger.info("  Memory: %d actions (%s)", len(mem_actions),
                      ", ".join(f"{getattr(a,'action','?')}:{getattr(a,'target','')}" for a in mem_actions[:5]))
         return mem_actions
@@ -199,17 +243,43 @@ class UnifiedPipeline:
 
     _last_counts: tuple[int, int] = (-1, -1)
     _unchanged_streak: int = 0
-    _force_vlm_every: int = 10  # force VLM every N frames even if unchanged (baseline refresh)
+    _force_vlm_every: int = 10  # force VLM every N unchanged YOLO frames
+    _vjepa_change_threshold: float = 0.015  # cosine distance threshold for "scene changed"
+    _vjepa_anomaly_threshold: float = 0.05  # cosine distance from baseline = anomaly
+
+    def _vjepa_encode(self, frame_bgr: np.ndarray):
+        """Add frame to V-JEPA buffer and return scene vector if buffer full."""
+        if self.vjepa_encoder is None or self.vjepa_transform is None:
+            return None
+
+        import torch
+        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        t = self.vjepa_transform(frame_rgb)
+        self.vjepa_frame_buffer.append(t)
+        if len(self.vjepa_frame_buffer) > 16:
+            self.vjepa_frame_buffer = self.vjepa_frame_buffer[-16:]
+
+        # Need at least 16 frames for proper temporal encoding
+        if len(self.vjepa_frame_buffer) < 16:
+            return None
+
+        # Stack 16 frames into video tensor: (1, 3, 16, 384, 384)
+        video = torch.stack(self.vjepa_frame_buffer, dim=1).unsqueeze(0).to("mps")
+        with torch.no_grad():
+            feat = self.vjepa_encoder(video)
+        return feat.mean(dim=1).squeeze(0).cpu()  # 768-dim vector
 
     async def process_frame(self, frame_bgr: np.ndarray, jpeg: bytes,
                             temporal_context: str = ""):
         """Run the full cognitive pipeline on a single frame.
 
-        YOLO runs on every frame (cheap, ~50ms). VLM only runs when
-        the scene actually changed (people/vehicle count differs from last frame).
-        This saves ~90% of GPU time on static scenes.
+        Architecture:
+          1. YOLO (100ms) — object detection, every frame
+          2. V-JEPA 2 (1.2s) — scene change detection via latent vectors
+          3. VLM (19s) — only when V-JEPA detects significant change OR YOLO counts change
+          4. Memory + Synthesis + World Model — downstream intelligence
 
-        temporal_context: e.g. "people changed from 3 to 5" — injected into VLM prompt.
+        This saves ~80% of VLM calls by using V-JEPA 2 as a smart gate.
         """
         from cortex.metrics import get_metrics
         m = get_metrics(self.camera_id)
@@ -219,7 +289,7 @@ class UnifiedPipeline:
         t0 = time.time()
         now_str = datetime.now().strftime("%H:%M:%S")
 
-        # Layer 1: Detect (cheap — YOLO via trio-core API, ~50ms)
+        # Layer 1: Detect (cheap — YOLO via trio-core API, ~100ms)
         with m.measure("yolo"):
             yolo = self.detect(frame_bgr)
         people = yolo["people_count"]
@@ -229,20 +299,103 @@ class UnifiedPipeline:
         m.record_gauge("yolo.vehicles", vehicles)
         m.record_gauge("yolo.detections", people + vehicles)
 
-        # Check if scene changed (skip VLM if nothing changed)
-        changed = current != self._last_counts
-        self._unchanged_streak = 0 if changed else self._unchanged_streak + 1
+        # Layer 1b: V-JEPA 2 scene change detection (1.2s)
+        vjepa_changed = False
+        vjepa_anomaly = False
+        vjepa_score = 0.0
+        if self.vjepa_encoder is not None:
+            with m.measure("vjepa"):
+                try:
+                    scene_vec = self._vjepa_encode(frame_bgr)
+                    if scene_vec is not None:
+                        import numpy as np
+                        curr = scene_vec.numpy()
+
+                        # --- Temporal Prediction (EMA-based) ---
+                        # EMA predicted vector = what the scene "should" look like
+                        # based on recent dynamics. Anomaly = actual ≠ predicted.
+                        alpha = 0.15  # EMA smoothing factor (lower = slower adaptation)
+
+                        if self.vjepa_last_vector is not None:
+                            # Predicted next state = EMA of recent vectors
+                            predicted = self.vjepa_last_vector  # simplest: predict "same as last"
+                            if hasattr(self, '_vjepa_ema') and self._vjepa_ema is not None:
+                                predicted = self._vjepa_ema  # EMA-smoothed prediction
+
+                            # Prediction error = how much reality differs from prediction
+                            cos_pred = np.dot(curr, predicted) / (
+                                np.linalg.norm(curr) * np.linalg.norm(predicted) + 1e-8)
+                            prediction_error = 1.0 - cos_pred
+                            m.record_gauge("vjepa.prediction_error", prediction_error)
+
+                            # Frame-to-frame change (raw, unsmoothed)
+                            cos_raw = np.dot(curr, self.vjepa_last_vector) / (
+                                np.linalg.norm(curr) * np.linalg.norm(self.vjepa_last_vector) + 1e-8)
+                            change_score = 1.0 - cos_raw
+                            m.record_gauge("vjepa.change_score", change_score)
+
+                            if change_score > self._vjepa_change_threshold:
+                                vjepa_changed = True
+                                logger.info("[%s] V-JEPA scene change: %.4f (pred_err=%.4f)",
+                                            now_str, change_score, prediction_error)
+
+                        # --- Baseline Anomaly (long-term) ---
+                        if len(self.vjepa_history) >= 10:
+                            hist_vecs = np.array([h[1] for h in self.vjepa_history[-50:]])
+                            mean_vec = hist_vecs.mean(axis=0)
+                            cos_baseline = np.dot(curr, mean_vec) / (
+                                np.linalg.norm(curr) * np.linalg.norm(mean_vec) + 1e-8)
+                            vjepa_score = 1.0 - cos_baseline
+                            m.record_gauge("vjepa.anomaly_score", vjepa_score)
+                            m.record_gauge("vjepa.cosine_sim", cos_baseline)
+
+                            if vjepa_score > self._vjepa_anomaly_threshold:
+                                vjepa_anomaly = True
+                                pred_err = m._gauges.get("vjepa.prediction_error", 0)
+                                logger.info("[%s] V-JEPA ANOMALY: baseline=%.4f pred_err=%.4f — scene shifted!",
+                                            now_str, vjepa_score, pred_err)
+
+                        # Update EMA (smoothed prediction of "what next frame should look like")
+                        if not hasattr(self, '_vjepa_ema') or self._vjepa_ema is None:
+                            self._vjepa_ema = curr.copy()
+                        else:
+                            self._vjepa_ema = alpha * curr + (1 - alpha) * self._vjepa_ema
+
+                        self.vjepa_last_vector = curr
+                        m.record_gauge("vjepa.history_size", len(self.vjepa_history))
+
+                        # Store vector in history
+                        self.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
+                        if len(self.vjepa_history) > 500:
+                            self.vjepa_history = self.vjepa_history[-500:]
+                except Exception as e:
+                    logger.warning("V-JEPA error: %s", e)
+
+        # Decision: should we run VLM?
+        yolo_changed = current != self._last_counts
+        any_change = yolo_changed or vjepa_changed or vjepa_anomaly
+        self._unchanged_streak = 0 if any_change else self._unchanged_streak + 1
         force_refresh = self._unchanged_streak >= self._force_vlm_every
 
-        if not changed and not force_refresh:
+        run_vlm = yolo_changed or vjepa_changed or vjepa_anomaly or force_refresh
+
+        if not run_vlm:
             m.increment("vlm_skipped")
+            # Still persist V-JEPA vectors periodically
+            if self.stats["frames"] % 50 == 0 and self.vjepa_history:
+                self._save_vjepa_history()
             return
 
         self._last_counts = current
         crops = yolo.get("crops_b64", yolo.get("crops", []))
+        trigger_reason = []
+        if yolo_changed: trigger_reason.append("yolo_count_change")
+        if vjepa_changed: trigger_reason.append(f"vjepa_scene_change({m._gauges.get('vjepa.change_score', 0):.3f})")
+        if vjepa_anomaly: trigger_reason.append(f"vjepa_anomaly({vjepa_score:.3f})")
+        if force_refresh: trigger_reason.append("periodic_refresh")
 
-        if force_refresh and not changed:
-            logger.info("[%s] Periodic refresh (%dp, %dv) — running VLM", now_str, people, vehicles)
+        if force_refresh and not yolo_changed and not vjepa_changed:
+            logger.info("[%s] Periodic refresh (%dp, %dv)", now_str, people, vehicles)
             self._unchanged_streak = 0
 
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
@@ -253,13 +406,29 @@ class UnifiedPipeline:
         self.stats["vlm_calls"] += 1
         m.increment("vlm_calls")
         m.record_gauge("vlm.description_length", len(desc))
+
+        # Quality metrics for VLM extraction
+        desc_lower = desc.lower()
+        action_words = ["walking", "standing", "sitting", "running", "waiting", "crossing",
+                        "parked", "moving", "stopped", "congregating", "strolling", "sightseeing"]
+        m.record_gauge("vlm.action_count", sum(1 for w in action_words if w in desc_lower))
+        m.record_gauge("vlm.has_location", 1 if any(w in desc_lower for w in ["times square", "new york", "dublin", "airport", "parking"]) else 0)
+        m.record_gauge("vlm.has_scene_type", 1 if entities.get("scene_type") else 0)
+        m.record_gauge("vlm.has_activity_level", 1 if entities.get("activity_level") else 0)
+        m.record_gauge("vlm.vehicle_detail", sum(1 for v in entities.get("vehicles", []) if v.get("make") or v.get("action")))
+        m.record_gauge("vlm.person_actions", sum(1 for p in entities.get("persons", []) if p.get("action")))
+
         logger.info("[%s] %d people, %d vehicles (%.1fs) | %s",
                      now_str, people, vehicles, time.time() - t0, desc[:80])
 
         # Layer 2.5: Entity Identity
         with m.measure("entity_tracking"):
             tracked_entities = self._track_entities(entities, yolo, desc)
-        m.record_gauge("entities.matched", len(tracked_entities) if tracked_entities else 0)
+        n_tracked = len(tracked_entities) if tracked_entities else 0
+        n_regular = sum(1 for te in (tracked_entities or []) if te.is_regular)
+        m.record_gauge("entities.matched", n_tracked)
+        m.record_gauge("entities.regular", n_regular)
+        m.record_gauge("entities.total_known", len(self.entity_tracker.entities) if self.entity_tracker else 0)
         if tracked_entities:
             entity_names = self.entity_tracker.entity_names_for_description(tracked_entities)
             # Enrich description with tracked entity names
@@ -286,12 +455,106 @@ class UnifiedPipeline:
             insights = self.synthesis.process_event(
                 self.camera_id, people, vehicles, entities, desc,
                 datetime.now(timezone.utc).isoformat())
+        m.record_gauge("synthesis.insight_count", len(insights) if insights else 0)
+        try:
+            now_dt = datetime.now()
+            bl_key = (self.camera_id, now_dt.hour, now_dt.weekday(), "people_count")
+            bl = self.synthesis.baseline_engine._baselines.get(bl_key)
+            m.record_gauge("synthesis.baseline_samples", bl.n_samples if bl else 0)
+        except Exception:
+            m.record_gauge("synthesis.baseline_samples", 0)
         if insights:
             self.stats["insights_generated"] += len(insights)
             m.increment("insights_generated", len(insights))
             for ins in insights:
                 logger.info("  INSIGHT [%s] %s: %s",
                              ins.severity, ins.insight_type, ins.narrative[:100])
+
+        # Layer 5b: World Model — entity type anomaly detection
+        with m.measure("world_model"):
+            actual_for_wm = entities.get("tracked_entities", [])
+            # Add entity_type from VLM data
+            for te in actual_for_wm:
+                if "entity_type" not in te:
+                    te["entity_type"] = "vehicle" if "vehicle" in te.get("display_name", "").lower() else "person"
+            # Also add un-tracked entities from YOLO counts
+            if people > 0 and not any(a.get("entity_type") == "person" for a in actual_for_wm):
+                actual_for_wm.append({"entity_type": "person", "display_name": f"{people} pedestrians"})
+            if vehicles > 0 and not any(a.get("entity_type") == "vehicle" for a in actual_for_wm):
+                actual_for_wm.append({"entity_type": "vehicle", "display_name": f"{vehicles} vehicles"})
+
+            routines = []
+            if self.entity_tracker:
+                from cortex.world_model import extract_routines
+                routines = extract_routines(list(self.entity_tracker.entities.values()), self.camera_id)
+
+            scene_state = self.world_model.predict_and_compare(
+                self.camera_id, routines, actual_for_wm, description=desc)
+
+            for anomaly in scene_state.anomalies:
+                if anomaly.severity in ("high", "critical"):
+                    logger.info("  WORLD MODEL [%s] %s: %s",
+                                 anomaly.severity.upper(), anomaly.anomaly_type, anomaly.explanation)
+                    # Convert to insight for storage
+                    from cortex.synthesis import Insight
+                    insights.append(Insight(
+                        camera_id=self.camera_id,
+                        insight_type=f"world_model_{anomaly.anomaly_type}",
+                        severity=anomaly.severity,
+                        confidence=anomaly.confidence,
+                        narrative=anomaly.explanation,
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                    ))
+            m.record_gauge("world_model.anomalies", len(scene_state.anomalies))
+
+            # Persist scene profiles periodically
+            if self.stats["events_stored"] % 10 == 0:
+                self.world_model.save_profiles(
+                    str(Path(__file__).parent / "memory_store" / "scene_profiles.json"))
+
+        # V-JEPA 2 anomaly → insight (encoding already done in Layer 1b)
+        if vjepa_anomaly:
+            from cortex.synthesis import Insight
+            pred_err = m._gauges.get("vjepa.prediction_error", 0) if hasattr(m, '_gauges') else 0
+            narrative = f"Scene shifted from learned baseline (anomaly={vjepa_score:.3f})."
+            if pred_err > 0.03:
+                narrative += f" Visual dynamics also deviate from predicted trajectory (prediction_error={pred_err:.3f})."
+            insights.append(Insight(
+                camera_id=self.camera_id,
+                insight_type="vjepa_scene_shift",
+                severity="high" if vjepa_score > 0.1 else "medium",
+                confidence=min(1.0, vjepa_score * 10),
+                narrative=narrative,
+                timestamp=datetime.now(timezone.utc).isoformat(),
+            ))
+
+        # Add trigger reason to metadata
+        entities["_trigger"] = "+".join(trigger_reason) if trigger_reason else "unknown"
+        entities["_vjepa_score"] = round(vjepa_score, 4) if vjepa_score else 0
+
+        # Persist V-JEPA history periodically
+        if self.stats["events_stored"] % 10 == 0:
+            self._save_vjepa_history()
+
+        # Elevate severity if World Model or Synthesis found something significant
+        if insights:
+            max_insight_severity = max(
+                ({"info": 0, "medium": 1, "high": 2, "critical": 3}.get(i.severity, 0) for i in insights),
+                default=0)
+            current_severity = {"info": 0, "medium": 1, "high": 2, "critical": 3}.get(severity, 0)
+            if max_insight_severity > current_severity:
+                severity = {0: "info", 1: "medium", 2: "high", 3: "critical"}[max_insight_severity]
+
+            # Append insight narratives to description so they show in frontend
+            insight_lines = [f"[{i.severity.upper()}] {i.narrative}" for i in insights]
+            desc = desc + "\n\n--- Intelligence ---\n" + "\n".join(insight_lines)
+
+            # Add insights to entities metadata for structured access
+            entities["insights"] = [
+                {"type": i.insight_type, "severity": i.severity,
+                 "narrative": i.narrative, "confidence": getattr(i, "confidence", 0)}
+                for i in insights
+            ]
 
         # Layer 6: Store
         with m.measure("store"):
@@ -305,6 +568,18 @@ class UnifiedPipeline:
         if self.stats["events_stored"] % 5 == 0:
             from cortex.metrics import save_metrics
             save_metrics(str(Path(__file__).parent / "memory_store" / "pipeline_metrics.json"))
+
+    def _save_vjepa_history(self):
+        """Persist V-JEPA scene vectors to disk."""
+        if not self.vjepa_history:
+            return
+        try:
+            hist_path = Path(__file__).parent / "memory_store" / "vjepa_history.json"
+            saved = json.loads(hist_path.read_text()) if hist_path.exists() else {}
+            saved[self.camera_id] = [{"ts": h[0], "vec": h[1]} for h in self.vjepa_history[-100:]]
+            hist_path.write_text(json.dumps(saved))
+        except Exception:
+            pass
 
     def _track_entities(self, entities: dict, yolo: dict, desc: str) -> list:
         """Extract detections from VLM entities + YOLO crops and match to tracked entities.
@@ -323,15 +598,17 @@ class UnifiedPipeline:
 
         # Extract vehicles from VLM entities
         for v in entities.get("vehicles", []):
-            raw = ""
+            # Support both old format (color/brand/type) and new format (color/make/type/action)
             color = v.get("color", "")
-            brand = v.get("brand", "")
+            make = v.get("make", v.get("brand", ""))
             vtype = v.get("type", "")
-            raw = f"{color} {brand} {vtype}".strip()
+            action = v.get("action", "")
+            raw = f"{color} {make} {vtype}".strip()
+            if action and action not in ("unknown", ""):
+                raw = f"{raw} ({action})"
             if not raw or len(raw) < 3:
                 continue
 
-            # Try to get centroid from crop bbox if available
             centroid = v.get("centroid", (0.0, 0.0))
             bbox = v.get("bbox")
             if bbox and not any(centroid):
@@ -345,10 +622,13 @@ class UnifiedPipeline:
 
         # Extract persons from VLM entities
         for p in entities.get("persons", []):
-            raw = ""
-            attire = p.get("attire", "")
-            role = p.get("role", "")
-            raw = f"{attire} {role}".strip()
+            # Support both old format (attire/role) and new format (appearance/action/location)
+            appearance = p.get("appearance", p.get("attire", ""))
+            action = p.get("action", p.get("role", ""))
+            location = p.get("location", "")
+            raw = appearance.strip()
+            if action and action not in ("unknown", ""):
+                raw = f"{raw}, {action}" if raw else action
             if not raw or len(raw) < 3:
                 continue
 

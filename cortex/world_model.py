@@ -154,7 +154,7 @@ class ExpectedEntity:
 @dataclass
 class SceneAnomaly:
     """A difference between expected and actual scene state."""
-    anomaly_type: str    # "missing", "unexpected", "wrong_time", "wrong_position"
+    anomaly_type: str    # "wrong_entity_type", "missing", "unexpected", "wrong_time"
     entity_name: str
     severity: str        # "info", "medium", "high", "critical"
     confidence: float
@@ -172,6 +172,90 @@ class SceneState:
     summary: str
 
 
+# Keywords that indicate non-pedestrian behavior in VLM descriptions
+_VEHICLE_BEHAVIOR_KEYWORDS = [
+    "bicycle", "bike", "cycling", "cyclist",
+    "skateboard", "skating", "skateboarder",
+    "scooter", "cart", "wheelchair",
+    "riding", "driving",
+]
+
+
+def extract_behaviors(description: str) -> list[str]:
+    """Extract behavior keywords from VLM description text.
+
+    Returns list of detected behaviors like 'cycling', 'skateboarding'.
+    This catches cases where YOLO classifies a cyclist as 'person'
+    but VLM describes them as 'person riding a bicycle'.
+    """
+    desc_lower = description.lower()
+    behaviors = []
+    for kw in _VEHICLE_BEHAVIOR_KEYWORDS:
+        if kw in desc_lower:
+            behaviors.append(kw)
+    return behaviors
+
+
+@dataclass
+class SceneProfile:
+    """Learned profile of what entity types and behaviors belong in this scene.
+
+    Built incrementally from observations. If a scene has only ever seen
+    "person" entities walking, a "vehicle" or "cyclist" appearing is a
+    behavioral anomaly regardless of count changes.
+    """
+    camera_id: str
+    entity_type_counts: dict[str, int] = field(default_factory=dict)  # type → total observations
+    behavior_counts: dict[str, int] = field(default_factory=dict)  # behavior → count
+    total_observations: int = 0
+
+    def update(self, entity_types: list[str], behaviors: list[str] | None = None):
+        """Record observed entity types and behaviors from one frame/event."""
+        self.total_observations += 1
+        for t in entity_types:
+            self.entity_type_counts[t] = self.entity_type_counts.get(t, 0) + 1
+        for b in (behaviors or []):
+            self.behavior_counts[b] = self.behavior_counts.get(b, 0) + 1
+
+    def expected_types(self, min_frequency: float = 0.05) -> set[str]:
+        """Return entity types that appear in at least min_frequency of observations."""
+        if self.total_observations < 5:
+            return set()  # not enough data to judge
+        return {t for t, c in self.entity_type_counts.items()
+                if c / self.total_observations >= min_frequency}
+
+    def is_anomalous_type(self, entity_type: str) -> bool:
+        """Return True if this entity type has never or rarely been seen here."""
+        if self.total_observations < 20:
+            return False  # need sufficient observations to judge
+        count = self.entity_type_counts.get(entity_type, 0)
+        return count / self.total_observations < 0.03  # <3% = anomalous
+
+    def is_anomalous_behavior(self, behavior: str) -> bool:
+        """Return True if this behavior has never or rarely been seen here."""
+        if self.total_observations < 10:
+            return False  # need more data for behavior patterns
+        count = self.behavior_counts.get(behavior, 0)
+        return count / self.total_observations < 0.03  # <3% = anomalous
+
+    def to_dict(self) -> dict:
+        return {
+            "camera_id": self.camera_id,
+            "entity_type_counts": self.entity_type_counts,
+            "behavior_counts": self.behavior_counts,
+            "total_observations": self.total_observations,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> SceneProfile:
+        return cls(
+            camera_id=d["camera_id"],
+            entity_type_counts=d.get("entity_type_counts", {}),
+            behavior_counts=d.get("behavior_counts", {}),
+            total_observations=d.get("total_observations", 0),
+        )
+
+
 class WorldModel:
     """Predicts expected scene state and detects deviations.
 
@@ -183,6 +267,41 @@ class WorldModel:
         for anomaly in state.anomalies:
             print(f"[{anomaly.severity}] {anomaly.explanation}")
     """
+
+    def __init__(self):
+        self._scene_profiles: dict[str, SceneProfile] = {}
+
+    def get_scene_profile(self, camera_id: str) -> SceneProfile:
+        """Get or create a scene profile for a camera."""
+        if camera_id not in self._scene_profiles:
+            self._scene_profiles[camera_id] = SceneProfile(camera_id=camera_id)
+        return self._scene_profiles[camera_id]
+
+    def update_scene_profile(self, camera_id: str, entity_types: list[str],
+                             behaviors: list[str] | None = None):
+        """Update the scene profile with observed entity types and behaviors."""
+        self.get_scene_profile(camera_id).update(entity_types, behaviors)
+
+    def load_profiles(self, path: str):
+        """Load scene profiles from JSON file."""
+        import json
+        from pathlib import Path
+        p = Path(path)
+        if p.exists():
+            try:
+                data = json.loads(p.read_text())
+                for cam_id, d in data.items():
+                    self._scene_profiles[cam_id] = SceneProfile.from_dict(d)
+                logger.info("Loaded %d scene profiles", len(self._scene_profiles))
+            except Exception:
+                pass
+
+    def save_profiles(self, path: str):
+        """Save scene profiles to JSON file."""
+        import json
+        from pathlib import Path
+        data = {cid: p.to_dict() for cid, p in self._scene_profiles.items()}
+        Path(path).write_text(json.dumps(data, indent=2))
 
     def predict_expected(self, camera_id: str, routines: list[EntityRoutine],
                          timestamp: datetime | None = None) -> list[ExpectedEntity]:
@@ -208,7 +327,9 @@ class WorldModel:
 
     def compare(self, expected: list[ExpectedEntity],
                 actual_entities: list[dict],
-                timestamp: datetime | None = None) -> list[SceneAnomaly]:
+                timestamp: datetime | None = None,
+                camera_id: str = "",
+                description: str = "") -> list[SceneAnomaly]:
         """Compare expected vs actual scene state. Return anomalies."""
         ts = timestamp or datetime.now(timezone.utc)
         hour = ts.hour
@@ -216,6 +337,48 @@ class WorldModel:
 
         expected_ids = {e.entity_id for e in expected}
         actual_ids = {a.get("entity_id") for a in actual_entities if a.get("entity_id")}
+
+        # 0. Entity type anomaly — wrong type of entity for this scene
+        if camera_id:
+            profile = self.get_scene_profile(camera_id)
+
+            # 0b. Behavior anomaly — VLM description contains unusual activities
+            if description:
+                behaviors = extract_behaviors(description)
+                for behavior in behaviors:
+                    if profile.is_anomalous_behavior(behavior):
+                        is_quiet = hour >= 22 or hour < 6
+                        sev = "high" if is_quiet else "medium"
+                        anomalies.append(SceneAnomaly(
+                            anomaly_type="anomalous_behavior",
+                            entity_name=behavior,
+                            severity=sev,
+                            confidence=0.75,
+                            explanation=(
+                                f"Unusual behavior detected: '{behavior}' in a scene where "
+                                f"this activity has been seen in <3% of observations. "
+                                f"{'Night time — elevated concern.' if is_quiet else ''}"
+                            ),
+                        ))
+            for a in actual_entities:
+                etype = a.get("entity_type", "")
+                name = a.get("display_name", a.get("appearance_key", "Unknown"))
+                if etype and profile.is_anomalous_type(etype):
+                    expected_types = profile.expected_types()
+                    is_quiet = hour >= 22 or hour < 6
+                    sev = "critical" if is_quiet else "high"
+                    anomalies.append(SceneAnomaly(
+                        anomaly_type="wrong_entity_type",
+                        entity_name=name,
+                        severity=sev,
+                        confidence=0.85,
+                        explanation=(
+                            f"{etype.title()} detected in a scene that typically has only "
+                            f"{', '.join(sorted(expected_types)) or 'unknown types'}. "
+                            f"This entity type has been seen in <2% of observations. "
+                            f"{'Night time — elevated concern.' if is_quiet else ''}"
+                        ),
+                    ))
 
         # 1. Expected but missing (regular entity didn't show up)
         for e in expected:
@@ -273,12 +436,20 @@ class WorldModel:
     def predict_and_compare(self, camera_id: str,
                              routines: list[EntityRoutine],
                              actual_entities: list[dict],
-                             timestamp: datetime | None = None) -> SceneState:
+                             timestamp: datetime | None = None,
+                             description: str = "") -> SceneState:
         """Full world model inference: predict → compare → explain."""
         ts = timestamp or datetime.now(timezone.utc)
 
         expected = self.predict_expected(camera_id, routines, ts)
-        anomalies = self.compare(expected, actual_entities, ts)
+        anomalies = self.compare(expected, actual_entities, ts,
+                                  camera_id=camera_id, description=description)
+
+        # Update scene profile AFTER comparison (so anomaly check uses prior state)
+        entity_types = [a.get("entity_type", "") for a in actual_entities if a.get("entity_type")]
+        behaviors = extract_behaviors(description) if description else []
+        if entity_types or behaviors:
+            self.update_scene_profile(camera_id, entity_types, behaviors)
 
         # Generate summary
         if not anomalies:

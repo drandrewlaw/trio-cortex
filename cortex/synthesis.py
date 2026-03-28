@@ -176,9 +176,12 @@ class BaselineEngine:
         Positive = above baseline, negative = below.
         """
         b = self.get_baseline(camera_id, metric, timestamp)
-        if b is None or b.n_samples < 5 or b.std < 0.01:
-            return 0.0
-        return (value - b.mean) / b.std
+        if b is None or b.n_samples < 15:
+            return 0.0  # need at least 15 samples for reliable z-score
+        # Use max(std, 1.0) to avoid absurd z-scores when variance is tiny
+        # (e.g. mean=0.1, std=0.05, value=1 → z=18 is misleading)
+        effective_std = max(b.std, 1.0)
+        return (value - b.mean) / effective_std
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +227,8 @@ class DwellTracker:
                         entry = datetime.fromisoformat(record.entry_time)
                         record.dwell_seconds = (last_seen - entry).total_seconds()
                         self._completed.append(record)
+                        if len(self._completed) > 1000:
+                            self._completed = self._completed[-1000:]
                         exits.append(record)
                         del self._active[key]
                 except Exception:
@@ -351,17 +356,33 @@ class InsightGenerator:
                                   baseline: Baseline | None,
                                   timestamp: datetime) -> Insight | None:
         """Generate insight from anomaly score."""
-        if abs(z_score) < 2.0:
-            return None  # within normal range
+        if abs(z_score) < 2.5:
+            return None  # within normal range (2.5σ = ~1.2% chance)
 
         direction = "above" if z_score > 0 else "below"
         severity = "high" if abs(z_score) > 3.0 else "medium"
         pct = abs(round((value - baseline.mean) / max(baseline.mean, 1) * 100))
 
+        # Natural language narrative (not z-scores)
+        metric_name = metric.replace("_", " ").lower()
+        hour = timestamp.hour
+        dow_name = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][timestamp.weekday()]
+
+        if z_score > 0:
+            if pct > 100:
+                tone = f"unusually high — {value:.0f} {metric_name} vs the typical {baseline.mean:.0f} at this hour"
+            else:
+                tone = f"{pct}% higher than usual ({value:.0f} vs typical {baseline.mean:.0f})"
+        else:
+            if pct > 50:
+                tone = f"unusually low — only {value:.0f} {metric_name} vs the typical {baseline.mean:.0f} at this hour"
+            else:
+                tone = f"{pct}% lower than usual ({value:.0f} vs typical {baseline.mean:.0f})"
+
         narrative = (
-            f"{metric.replace('_', ' ').title()} is {pct}% {direction} baseline "
-            f"({value:.0f} vs avg {baseline.mean:.0f}±{baseline.std:.0f}). "
-            f"Z-score: {z_score:.1f}σ."
+            f"{metric_name.title()} is {tone}. "
+            f"This is a significant deviation for {dow_name} around {hour}:00 "
+            f"(based on {baseline.n_samples} observations)."
         )
 
         return Insight(

@@ -85,6 +85,13 @@ def normalize_appearance_key(raw_description: str, entity_type: str = "") -> str
         r"\bunknown\b", r"\bvisible\b", r"\bno vehicle\b", r"\bnot visible\b",
         r"\ba\b", r"\ban\b", r"\bthe\b", r"\bin\b", r"\bwith\b", r"\bwearing\b",
         r"\bperson\b" if entity_type == "person" else r"(?!)",  # keep "person" for vehicles
+        # Strip action/motion words — these change per frame but identity doesn't
+        r"\bmoving\b", r"\bdriving\b", r"\bparked\b", r"\bstopped\b", r"\bwaiting\b",
+        r"\bidling\b", r"\bturning\b", r"\bslowly\b", r"\bthrough\b", r"\balong\b",
+        r"\bnear\b", r"\bat\b", r"\bor\b", r"\bon\b", r"\bfrom\b", r"\bto\b",
+        r"\bintersection\b", r"\bcrosswalk\b", r"\bcurb\b", r"\bstreet\b", r"\btraffic\b",
+        r"\bleft\b", r"\bright\b", r"\bwalking\b", r"\bstanding\b", r"\bsitting\b",
+        r"\bstationary\b", r"\bheading\b",
     ]
     for filler in fillers:
         text = re.sub(filler, "", text)
