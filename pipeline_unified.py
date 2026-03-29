@@ -550,8 +550,8 @@ class UnifiedPipeline:
         with m.measure("synthesis"):
             insights = self.synthesis.process_event(
                 self.camera_id, people, vehicles, entities, desc,
-                datetime.now(timezone.utc).isoformat())
-        m.record_gauge("synthesis.insight_count", len(insights) if insights else 0)
+                datetime.now(timezone.utc).isoformat()) or []
+        m.record_gauge("synthesis.insight_count", len(insights))
         try:
             now_dt = datetime.now()
             bl_key = (self.camera_id, now_dt.hour, now_dt.weekday(), "people_count")

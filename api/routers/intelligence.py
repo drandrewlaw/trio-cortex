@@ -61,6 +61,19 @@ def _get_db_path() -> str:
         str(Path(__file__).resolve().parent.parent.parent.parent / "trio-core" / "data" / "trio_console.db"))
 
 
+from contextlib import contextmanager
+
+@contextmanager
+def _db_conn():
+    """SQLite connection context manager — auto-closes on exit."""
+    import sqlite3
+    conn = sqlite3.connect(_get_db_path())
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def _load_json(filename: str) -> dict | list:
     """Load a JSON file from the memory store."""
     store_dir = _get_memory_store()
