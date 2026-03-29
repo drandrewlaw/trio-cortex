@@ -114,9 +114,11 @@ async def intelligence_digest(
 
     # Get camera name
     conn = sqlite3.connect(db_path)
-    cam = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
-    cam_name = cam[0] if cam else camera_id
-    conn.close()
+    try:
+        cam = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
+        cam_name = cam[0] if cam else camera_id
+    finally:
+        conn.close()
 
     from cortex.digest import generate_digest
     inference_url = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
@@ -223,12 +225,15 @@ async def scene_summary(request: Request):
     # Read from DB
     import sqlite3
     conn = sqlite3.connect(_get_db_path())
-
-    # Get all cameras
-    cam_rows = conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
+    try:
+        cam_rows = conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
+    except Exception:
+        conn.close()
+        return {"cameras": []}
 
     cameras = []
-    for cam_id, cam_name in cam_rows:
+    try:
+      for cam_id, cam_name in cam_rows:
         if allowed_ids is not None and cam_id not in allowed_ids:
             continue
 
@@ -359,7 +364,8 @@ async def scene_summary(request: Request):
             "latest_description": latest_desc[1][:200] if latest_desc else "",
         })
 
-    conn.close()
+    finally:
+        conn.close()
     return {"cameras": cameras}
 
 
@@ -378,24 +384,23 @@ async def known_entities(
 
     import sqlite3
     conn = sqlite3.connect(_get_db_path())
-
-    vehicles = []
-    persons = []
-    rows = conn.execute(
-        """SELECT display_name, entity_type, times_seen, is_regular, first_seen, last_seen
-           FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
-        (camera_id,)).fetchall()
-    for r in rows:
-        # r = (display_name, entity_type, times_seen, is_regular, first_seen, last_seen)
-        entry = {"description": r[0], "times_seen": r[2], "is_regular": bool(r[3]),
-                 "first_seen": r[4], "last_seen": r[5]}
-        if r[1] == "vehicle":  # r[1] = entity_type
-            vehicles.append(entry)
-        else:
-            persons.append(entry)
-
-    obs = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
-    conn.close()
+    try:
+        vehicles = []
+        persons = []
+        rows = conn.execute(
+            """SELECT display_name, entity_type, times_seen, is_regular, first_seen, last_seen
+               FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
+            (camera_id,)).fetchall()
+        for r in rows:
+            entry = {"description": r[0], "times_seen": r[2], "is_regular": bool(r[3]),
+                     "first_seen": r[4], "last_seen": r[5]}
+            if r[1] == "vehicle":
+                vehicles.append(entry)
+            else:
+                persons.append(entry)
+        obs = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    finally:
+        conn.close()
 
     return {
         "camera_id": camera_id,
@@ -421,21 +426,21 @@ async def activity_timeline(
 
     import sqlite3
     conn = sqlite3.connect(_get_db_path())
-
-    rows = conn.execute(
-        """SELECT timestamp, scene_type, activity_level, mood, people_count, vehicle_count,
-                  activities_json, weather, local_time
-           FROM scene_history WHERE camera_id=? ORDER BY id DESC LIMIT ?""",
-        (camera_id, limit)).fetchall()
-
-    events = [
-        {"timestamp": r[0], "scene_type": r[1], "activity_level": r[2], "mood": r[3],
-         "people_count": r[4], "vehicle_count": r[5],
-         "activities": json.loads(r[6] or "[]"), "weather": r[7], "local_time": r[8]}
-        for r in rows
-    ]
-    total = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
-    conn.close()
+    try:
+        rows = conn.execute(
+            """SELECT timestamp, scene_type, activity_level, mood, people_count, vehicle_count,
+                      activities_json, weather, local_time
+               FROM scene_history WHERE camera_id=? ORDER BY id DESC LIMIT ?""",
+            (camera_id, limit)).fetchall()
+        events = [
+            {"timestamp": r[0], "scene_type": r[1], "activity_level": r[2], "mood": r[3],
+             "people_count": r[4], "vehicle_count": r[5],
+             "activities": json.loads(r[6] or "[]"), "weather": r[7], "local_time": r[8]}
+            for r in rows
+        ]
+        total = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    finally:
+        conn.close()
 
     return {
         "camera_id": camera_id,
@@ -548,10 +553,24 @@ async def intelligence_brief(
 
 @router.get("/hourly-events")
 async def hourly_events(request: Request):
-    """Hourly event distribution for today."""
+    """Hourly event distribution for today — tenant-filtered."""
+    from api.routers.auth import get_tenant_camera_ids
+    store = getattr(request.app.state, "event_store", None)
+    allowed_ids = None
+    if store:
+        allowed_ids = await get_tenant_camera_ids(request, store)
+
     import sqlite3
     conn = sqlite3.connect(_get_db_path())
-    rows = conn.execute("""SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) as hour, COUNT(*)
-        FROM events WHERE timestamp >= date('now') GROUP BY hour ORDER BY hour""").fetchall()
-    conn.close()
+    try:
+        if allowed_ids:
+            placeholders = ",".join("?" * len(allowed_ids))
+            rows = conn.execute(f"""SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) as hour, COUNT(*)
+                FROM events WHERE timestamp >= date('now') AND camera_id IN ({placeholders})
+                GROUP BY hour ORDER BY hour""", allowed_ids).fetchall()
+        else:
+            rows = conn.execute("""SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) as hour, COUNT(*)
+                FROM events WHERE timestamp >= date('now') GROUP BY hour ORDER BY hour""").fetchall()
+    finally:
+        conn.close()
     return {"hours": {h: c for h, c in rows}}

@@ -791,6 +791,106 @@ class UnifiedPipeline:
                      self.stats["insights_generated"])
 
 
+async def _vjepa_periodic_check(pipeline, stream, _last_vjepa_check: float) -> float:
+    """Shared V-JEPA periodic check — runs during idle periods.
+
+    Encodes the latest frame, checks for scene changes, triggers VLM only if changed.
+    Returns updated _last_vjepa_check timestamp.
+    """
+    import numpy as np
+
+    # Adaptive interval based on V-JEPA's own familiarity signal
+    _familiarity = getattr(pipeline, '_vjepa_familiarity', 0.0)
+    if _familiarity < 0.95:
+        _check_interval = 10
+    elif _familiarity < 0.99:
+        _check_interval = 30
+    elif _familiarity < 0.998:
+        _check_interval = 120
+    else:
+        _check_interval = 300
+
+    if pipeline.vjepa_encoder is None or time.time() - _last_vjepa_check <= _check_interval:
+        return _last_vjepa_check
+
+    latest = getattr(stream, '_last_frame', None)
+    if latest is None:
+        return _last_vjepa_check
+
+    _last_vjepa_check = time.time()
+
+    # Fill frame buffer if needed (idle scenes don't generate enough frames)
+    while len(pipeline.vjepa_frame_buffer) < 16:
+        import torch
+        t = pipeline.vjepa_transform(cv2.cvtColor(latest, cv2.COLOR_BGR2RGB))
+        pipeline.vjepa_frame_buffer.append(t)
+
+    vec = pipeline._vjepa_encode(latest)
+    if vec is None:
+        return _last_vjepa_check
+
+    curr = vec.numpy()
+    changed = False
+    score = 0.0
+
+    if pipeline.vjepa_last_vector is not None:
+        cos = np.dot(curr, pipeline.vjepa_last_vector) / (
+            np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
+        score = 1.0 - cos
+        if score > pipeline._vjepa_change_threshold:
+            changed = True
+        # Update familiarity (EMA of cosine similarity)
+        alpha = 0.2
+        old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
+        pipeline._vjepa_familiarity = alpha * cos + (1 - alpha) * old_fam
+    else:
+        changed = True  # first check, need baseline
+        pipeline._vjepa_familiarity = 0.0
+
+    pipeline.vjepa_last_vector = curr
+
+    # Persist familiarity to DB
+    if pipeline.db:
+        try:
+            pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
+        except Exception:
+            pass
+
+    # Training metrics
+    _total_checks = getattr(pipeline, '_vjepa_total_checks', 0) + 1
+    _total_triggers = getattr(pipeline, '_vjepa_total_triggers', 0) + (1 if changed else 0)
+    pipeline._vjepa_total_checks = _total_checks
+    pipeline._vjepa_total_triggers = _total_triggers
+    _fp_rate = _total_triggers / max(_total_checks, 1)
+    logger.info("V-JEPA [%s] score=%.4f fam=%.4f interval=%ds changed=%s | checks=%d triggers=%d trigger_rate=%.1f%%",
+                pipeline.camera_id, score, pipeline._vjepa_familiarity,
+                _check_interval, changed, _total_checks, _total_triggers, _fp_rate * 100)
+
+    if _total_checks % 30 == 0:
+        logger.info("=== V-JEPA TRAINING SUMMARY [%s] === fam=%.4f | %d checks, %d triggers (%.1f%%) | interval=%ds | vectors=%d",
+                    pipeline.camera_id, pipeline._vjepa_familiarity,
+                    _total_checks, _total_triggers, _fp_rate * 100,
+                    _check_interval, len(pipeline.vjepa_history))
+
+    if changed:
+        _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        logger.info("V-JEPA periodic: scene changed, triggering VLM")
+        await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
+    else:
+        # Store vector to DB even when no change (builds baseline)
+        if pipeline.db:
+            try:
+                pipeline.db.save_vjepa_vector(
+                    pipeline.camera_id, datetime.now(timezone.utc).isoformat(), curr)
+            except Exception:
+                pass
+        pipeline.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
+        if len(pipeline.vjepa_history) > 500:
+            pipeline.vjepa_history = pipeline.vjepa_history[-500:]
+
+    return _last_vjepa_check
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Source adapters — different ways to get frames
 # ═══════════════════════════════════════════════════════════════════════════
@@ -816,84 +916,7 @@ async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check — interval adapts to scene familiarity
-                # Uses V-JEPA's own cosine similarity as familiarity signal:
-                #   cos_sim < 0.95 → still learning (check every 10s)
-                #   cos_sim 0.95-0.99 → getting familiar (every 30s)
-                #   cos_sim > 0.99 → veteran (every 2-5min)
-                _familiarity = getattr(pipeline, '_vjepa_familiarity', 0.0)
-                if _familiarity < 0.95:
-                    _check_interval = 10   # learning: frequent checks
-                elif _familiarity < 0.99:
-                    _check_interval = 30   # familiar: moderate
-                elif _familiarity < 0.998:
-                    _check_interval = 120  # well-known: 2 min
-                else:
-                    _check_interval = 300  # veteran: 5 min
-
-                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > _check_interval:
-                    latest = getattr(stream, '_last_frame', None)
-                    if latest is not None:
-                        _last_vjepa_check = time.time()
-                        # Fill frame buffer if needed (idle scenes don't generate enough frames)
-                        while len(pipeline.vjepa_frame_buffer) < 16:
-                            import torch
-                            t = pipeline.vjepa_transform(cv2.cvtColor(latest, cv2.COLOR_BGR2RGB))
-                            pipeline.vjepa_frame_buffer.append(t)
-                        vec = pipeline._vjepa_encode(latest)
-                        if vec is not None:
-                            import numpy as np
-                            curr = vec.numpy()
-                            changed = False
-                            score = 0.0
-                            if pipeline.vjepa_last_vector is not None:
-                                cos = np.dot(curr, pipeline.vjepa_last_vector) / (
-                                    np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
-                                score = 1.0 - cos
-                                if score > pipeline._vjepa_change_threshold:
-                                    changed = True
-                                # Update familiarity (EMA of cosine similarity)
-                                alpha = 0.2
-                                old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
-                                pipeline._vjepa_familiarity = alpha * cos + (1 - alpha) * old_fam
-                            else:
-                                changed = True  # first check, need baseline
-                                pipeline._vjepa_familiarity = 0.0
-
-                            pipeline.vjepa_last_vector = curr
-                            # Persist familiarity to DB
-                            if pipeline.db:
-                                try: pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
-                                except Exception: pass
-                            # Log with training metrics
-                            _total_checks = getattr(pipeline, '_vjepa_total_checks', 0) + 1
-                            _total_triggers = getattr(pipeline, '_vjepa_total_triggers', 0) + (1 if changed else 0)
-                            pipeline._vjepa_total_checks = _total_checks
-                            pipeline._vjepa_total_triggers = _total_triggers
-                            _fp_rate = _total_triggers / max(_total_checks, 1)
-                            logger.info("V-JEPA [%s] score=%.4f fam=%.4f interval=%ds changed=%s | checks=%d triggers=%d trigger_rate=%.1f%%",
-                                        pipeline.camera_id, score, pipeline._vjepa_familiarity,
-                                        _check_interval, changed, _total_checks, _total_triggers, _fp_rate * 100)
-
-                            # Periodic training summary every 30 checks (~15-30 min depending on interval)
-                            if _total_checks % 30 == 0:
-                                logger.info("=== V-JEPA TRAINING SUMMARY [%s] === fam=%.4f | %d checks, %d triggers (%.1f%%) | interval=%ds | vectors=%d",
-                                            pipeline.camera_id, pipeline._vjepa_familiarity,
-                                            _total_checks, _total_triggers, _fp_rate * 100,
-                                            _check_interval, len(pipeline.vjepa_history))
-                            if changed:
-                                _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                                await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
-                            else:
-                                # Store vector to DB even when no change (builds baseline)
-                                if pipeline.db:
-                                    try:
-                                        pipeline.db.save_vjepa_vector(
-                                            pipeline.camera_id, datetime.now(timezone.utc).isoformat(), curr)
-                                    except Exception: pass
-                                pipeline.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
-                                if len(pipeline.vjepa_history) > 500:
-                                    pipeline.vjepa_history = pipeline.vjepa_history[-500:]
+                _last_vjepa_check = await _vjepa_periodic_check(pipeline, stream, _last_vjepa_check)
                 continue
 
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
@@ -949,84 +972,7 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
                              stream.stats["frames_processed"],
                              stream.stats["motion_detected"],
                              pipeline.stats["events_stored"])
-                # V-JEPA periodic check — interval adapts to scene familiarity
-                # Uses V-JEPA's own cosine similarity as familiarity signal:
-                #   cos_sim < 0.95 → still learning (check every 10s)
-                #   cos_sim 0.95-0.99 → getting familiar (every 30s)
-                #   cos_sim > 0.99 → veteran (every 2-5min)
-                _familiarity = getattr(pipeline, '_vjepa_familiarity', 0.0)
-                if _familiarity < 0.95:
-                    _check_interval = 10   # learning: frequent checks
-                elif _familiarity < 0.99:
-                    _check_interval = 30   # familiar: moderate
-                elif _familiarity < 0.998:
-                    _check_interval = 120  # well-known: 2 min
-                else:
-                    _check_interval = 300  # veteran: 5 min
-
-                if pipeline.vjepa_encoder is not None and time.time() - _last_vjepa_check > _check_interval:
-                    latest = getattr(stream, '_last_frame', None)
-                    if latest is not None:
-                        _last_vjepa_check = time.time()
-                        # Fill frame buffer if needed (idle scenes don't generate enough frames)
-                        while len(pipeline.vjepa_frame_buffer) < 16:
-                            import torch
-                            t = pipeline.vjepa_transform(cv2.cvtColor(latest, cv2.COLOR_BGR2RGB))
-                            pipeline.vjepa_frame_buffer.append(t)
-                        vec = pipeline._vjepa_encode(latest)
-                        if vec is not None:
-                            import numpy as np
-                            curr = vec.numpy()
-                            changed = False
-                            score = 0.0
-                            if pipeline.vjepa_last_vector is not None:
-                                cos = np.dot(curr, pipeline.vjepa_last_vector) / (
-                                    np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
-                                score = 1.0 - cos
-                                if score > pipeline._vjepa_change_threshold:
-                                    changed = True
-                                # Update familiarity (EMA of cosine similarity)
-                                alpha = 0.2
-                                old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
-                                pipeline._vjepa_familiarity = alpha * cos + (1 - alpha) * old_fam
-                            else:
-                                changed = True  # first check, need baseline
-                                pipeline._vjepa_familiarity = 0.0
-
-                            pipeline.vjepa_last_vector = curr
-                            # Persist familiarity to DB
-                            if pipeline.db:
-                                try: pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
-                                except Exception: pass
-                            # Log with training metrics
-                            _total_checks = getattr(pipeline, '_vjepa_total_checks', 0) + 1
-                            _total_triggers = getattr(pipeline, '_vjepa_total_triggers', 0) + (1 if changed else 0)
-                            pipeline._vjepa_total_checks = _total_checks
-                            pipeline._vjepa_total_triggers = _total_triggers
-                            _fp_rate = _total_triggers / max(_total_checks, 1)
-                            logger.info("V-JEPA [%s] score=%.4f fam=%.4f interval=%ds changed=%s | checks=%d triggers=%d trigger_rate=%.1f%%",
-                                        pipeline.camera_id, score, pipeline._vjepa_familiarity,
-                                        _check_interval, changed, _total_checks, _total_triggers, _fp_rate * 100)
-
-                            # Periodic training summary every 30 checks (~15-30 min depending on interval)
-                            if _total_checks % 30 == 0:
-                                logger.info("=== V-JEPA TRAINING SUMMARY [%s] === fam=%.4f | %d checks, %d triggers (%.1f%%) | interval=%ds | vectors=%d",
-                                            pipeline.camera_id, pipeline._vjepa_familiarity,
-                                            _total_checks, _total_triggers, _fp_rate * 100,
-                                            _check_interval, len(pipeline.vjepa_history))
-                            if changed:
-                                _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                                await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
-                            else:
-                                # Store vector to DB even when no change (builds baseline)
-                                if pipeline.db:
-                                    try:
-                                        pipeline.db.save_vjepa_vector(
-                                            pipeline.camera_id, datetime.now(timezone.utc).isoformat(), curr)
-                                    except Exception: pass
-                                pipeline.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
-                                if len(pipeline.vjepa_history) > 500:
-                                    pipeline.vjepa_history = pipeline.vjepa_history[-500:]
+                _last_vjepa_check = await _vjepa_periodic_check(pipeline, stream, _last_vjepa_check)
                 continue
 
             frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
@@ -1094,7 +1040,7 @@ async def main():
         c = await db.execute("SELECT id FROM cameras WHERE id=?", (args.camera_id,))
         if not await c.fetchone():
             now = datetime.now(timezone.utc).isoformat()
-            source = args.rtsp_url or f"earthcam://{args.earthcam_id}" or args.file or "unknown"
+            source = args.rtsp_url or (f"earthcam://{args.earthcam_id}" if args.earthcam_id else None) or args.file or "unknown"
             await db.execute(
                 "INSERT INTO cameras (id,name,source_url,watch_condition,intent,intent_config,enabled,created_at,metadata_json) VALUES (?,?,?,?,?,?,?,?,?)",
                 (args.camera_id, camera_name, source, "", "", "{}", 1, now, "{}"))
