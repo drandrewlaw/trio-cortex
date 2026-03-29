@@ -32,7 +32,7 @@ class TrioDB:
 
     def _get_conn(self) -> sqlite3.Connection:
         if self._conn is None:
-            self._conn = sqlite3.connect(self.db_path, timeout=10)
+            self._conn = sqlite3.connect(self.db_path, timeout=10, check_same_thread=False)
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._ensure_tables()
         return self._conn
@@ -79,6 +79,11 @@ class TrioDB:
                 camera_id TEXT NOT NULL, timestamp TEXT NOT NULL,
                 context_type TEXT NOT NULL, data_json TEXT NOT NULL,
                 PRIMARY KEY (camera_id, timestamp, context_type)
+            );
+            CREATE TABLE IF NOT EXISTS pipeline_state (
+                camera_id TEXT NOT NULL, key TEXT NOT NULL,
+                value_float REAL, value_text TEXT, updated_at TEXT,
+                PRIMARY KEY (camera_id, key)
             );
         """)
 
@@ -276,10 +281,6 @@ class TrioDB:
     def save_state(self, camera_id: str, key: str, value: float | str):
         """Save a pipeline state value (familiarity, thresholds, etc.)."""
         conn = self._get_conn()
-        conn.execute("""CREATE TABLE IF NOT EXISTS pipeline_state (
-            camera_id TEXT NOT NULL, key TEXT NOT NULL,
-            value_float REAL, value_text TEXT, updated_at TEXT,
-            PRIMARY KEY (camera_id, key))""")
         try:
             fval = float(value)
             conn.execute("INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_float, updated_at) VALUES (?,?,?,datetime('now'))",
