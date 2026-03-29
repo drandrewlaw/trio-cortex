@@ -297,6 +297,31 @@ async def scene_summary(request: Request):
             acts = [p["activity"] for p in top_patterns[:3]]
             summary_parts.append(f"Typical activity: {'; '.join(acts)}.")
 
+        # Recent notable events (EVENT: descriptions, insights, anomalies)
+        recent_events = conn.execute(
+            """SELECT timestamp, description FROM events
+               WHERE camera_id=? AND length(description) > 30
+               AND (description LIKE 'EVENT:%' OR description LIKE '%arrived%' OR description LIKE '%departed%'
+                    OR description LIKE '%delivery%' OR description LIKE '%unusual%' OR description LIKE '%No change%'
+                    OR metadata_json LIKE '%insight%')
+               ORDER BY timestamp DESC LIMIT 5""",
+            (cam_id,)).fetchall()
+        # Also get the latest VLM description regardless
+        latest_desc = conn.execute(
+            "SELECT timestamp, description FROM events WHERE camera_id=? AND length(description) > 50 ORDER BY timestamp DESC LIMIT 1",
+            (cam_id,)).fetchone()
+
+        notable_events = []
+        for ts, desc in recent_events:
+            # Clean up for display
+            clean = desc.split("\n\n--- Intelligence ---")[0].strip()[:200]
+            if clean and clean != "No change from normal state.":
+                notable_events.append({
+                    "timestamp": ts,
+                    "time": ts[11:16] if len(ts) > 16 else ts,
+                    "description": clean,
+                })
+
         cameras.append({
             "camera_id": cam_id,
             "camera_name": cam_name or cam_id,
@@ -317,6 +342,8 @@ async def scene_summary(request: Request):
                 "vehicles": vehicle_count,
                 "persons": person_count,
             },
+            "recent_events": notable_events[:5],
+            "latest_description": latest_desc[1][:200] if latest_desc else "",
         })
 
     conn.close()
