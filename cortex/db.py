@@ -280,22 +280,29 @@ class TrioDB:
             camera_id TEXT NOT NULL, key TEXT NOT NULL,
             value_float REAL, value_text TEXT, updated_at TEXT,
             PRIMARY KEY (camera_id, key))""")
-        if isinstance(value, (int, float)):
+        try:
+            fval = float(value)
             conn.execute("INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_float, updated_at) VALUES (?,?,?,datetime('now'))",
-                         (camera_id, key, float(value)))
-        else:
+                         (camera_id, key, fval))
+        except (TypeError, ValueError):
             conn.execute("INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_text, updated_at) VALUES (?,?,?,datetime('now'))",
                          (camera_id, key, str(value)))
         conn.commit()
 
     def load_state(self, camera_id: str, key: str, default=None):
-        """Load a pipeline state value."""
+        """Load a pipeline state value. Always returns float for numeric values."""
         conn = self._get_conn()
         try:
             row = conn.execute("SELECT value_float, value_text FROM pipeline_state WHERE camera_id=? AND key=?",
                                (camera_id, key)).fetchone()
             if row:
-                return row[0] if row[0] is not None else row[1]
+                if row[0] is not None:
+                    return float(row[0])
+                if row[1] is not None:
+                    try:
+                        return float(row[1])
+                    except (TypeError, ValueError):
+                        return row[1]
         except Exception:
             pass
         return default
