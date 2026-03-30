@@ -227,11 +227,11 @@ async def system_metrics(request: Request):
     if not store:
         return {"pipelines": [], "system": {}}
 
-    from api.routers.auth import get_camera_filter
+    from api.routers.auth import get_tenant_camera_ids
     all_cameras = await store.list_cameras()
-    camera_filter = get_camera_filter(request)
-    if camera_filter:
-        cameras = [c for c in all_cameras if any(kw in c["name"].lower() for kw in camera_filter)]
+    allowed_ids = await get_tenant_camera_ids(request, store)
+    if allowed_ids is not None:
+        cameras = [c for c in all_cameras if c["id"] in allowed_ids]
     else:
         cameras = all_cameras
 

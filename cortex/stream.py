@@ -151,7 +151,7 @@ class ContinuousStreamProcessor:
                          fps, "RTSP" if is_rtsp else "HLS")
             proc = subprocess.Popen(
                 cmd,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 bufsize=frame_size * 2,
             )
 
@@ -167,8 +167,7 @@ class ContinuousStreamProcessor:
                     raw = proc.stdout.read(frame_size)
                     last_frame_time = time.monotonic()
                     if len(raw) < frame_size:
-                        err = proc.stderr.read(500) if proc.stderr else b""
-                        logger.warning("Stream broken (got %d/%d bytes): %s", len(raw), frame_size, err.decode(errors="replace")[:200])
+                        logger.warning("Stream broken (got %d/%d bytes)", len(raw), frame_size)
                         break
 
                     frame = np.frombuffer(raw, dtype=np.uint8).reshape(H, W, 3)
@@ -213,7 +212,7 @@ class ContinuousStreamProcessor:
                     # ── Gap 3: Buffer recent frames for temporal context ──
                     self._recent_frames.append(frame.copy())
                     if len(self._recent_frames) > self._max_recent_frames:
-                        self._recent_frames = self._recent_frames[-self._max_recent_frames:]
+                        self._recent_frames.pop(0)  # O(1) amortized vs list slice copy
 
                     # ── Motion confirmed? Run YOLO ──
                     if self._motion_count >= self.motion_frames_required:
@@ -233,11 +232,23 @@ class ContinuousStreamProcessor:
             except Exception as e:
                 logger.warning("Stream error: %s", e)
             finally:
+                # Close pipes BEFORE terminating to prevent fd leak
+                try:
+                    if proc.stdout:
+                        proc.stdout.close()
+                except Exception:
+                    pass
+                try:
+                    if proc.stderr:
+                        proc.stderr.close()
+                except Exception:
+                    pass
                 proc.terminate()
                 try:
                     proc.wait(timeout=5)
                 except Exception:
                     proc.kill()
+                    proc.wait()  # reap zombie
 
             if not self._stop_event.is_set():
                 logger.info("Reconnecting in 3s...")

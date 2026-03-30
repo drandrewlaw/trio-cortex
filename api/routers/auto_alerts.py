@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request
 
+from api.console_models import sanitize_description
+
 logger = logging.getLogger("trio.auto_alerts")
 
 router = APIRouter(prefix="/api/auto-alerts", tags=["auto-alerts"])
@@ -64,12 +66,29 @@ async def scan_events(request: Request, hours: float = 24, camera_id: str | None
     if store is None:
         return {"alerts": [], "scanned": 0}
 
+    # Tenant isolation
+    from api.routers.auth import get_tenant_camera_ids
+    allowed = await get_tenant_camera_ids(request, store)
+    if camera_id and allowed is not None and camera_id not in allowed:
+        return {"alerts": [], "scanned": 0}
+
     from datetime import timedelta
     now = datetime.now(timezone.utc)
     start = (now - timedelta(hours=hours)).isoformat()
 
-    result = await store.list_events(camera_id=camera_id, start=start, limit=500)
-    events = result.get("events", [])
+    # If no specific camera, query each allowed camera
+    all_events = []
+    if camera_id:
+        result = await store.list_events(camera_id=camera_id, start=start, limit=500)
+        all_events = result.get("events", [])
+    elif allowed:
+        for cid in list(allowed)[:10]:  # cap at 10 cameras
+            result = await store.list_events(camera_id=cid, start=start, limit=100)
+            all_events.extend(result.get("events", []))
+    else:
+        result = await store.list_events(camera_id=camera_id, start=start, limit=500)
+        all_events = result.get("events", [])
+    events = all_events
 
     flagged = []
     for event in events:
@@ -86,7 +105,7 @@ async def scan_events(request: Request, hours: float = 24, camera_id: str | None
                 "timestamp": event["timestamp"],
                 "camera_name": event.get("camera_name", ""),
                 "camera_id": event.get("camera_id", ""),
-                "description": desc[:200],
+                "description": sanitize_description(desc)[:200],
                 "severity": severity,
                 "trigger": keyword,
             })

@@ -219,16 +219,19 @@ class UnifiedPipeline:
 
     async def store(self, desc: str, jpeg: bytes, entities: dict,
                     people: int, vehicles: int, change: str, severity: str):
-        import aiosqlite
-        now = datetime.now(timezone.utc).isoformat()
-        eid = f"evt_{uuid.uuid4().hex[:12]}"
-        alert = severity in ("high", "critical")
+        # Skip storing events with empty/meaningless descriptions
+        if not desc or len(desc.strip()) < 30:
+            logger.warning("Skipping event store: description too short (%d chars)", len(desc.strip()) if desc else 0)
+            return
+        # Skip "No change" events — V-JEPA was more sensitive than VLM, that's fine
+        desc_low = desc.strip().lower()
+        if "no change" in desc_low and len(desc_low) < 80:
+            logger.debug("Skipping 'No change' event — V-JEPA triggered but VLM found nothing new")
+            return
 
-        merged = dict(entities)
-        merged["yolo_people"] = people
-        merged["yolo_vehicles"] = vehicles
-        merged["severity"] = severity
-        merged["change"] = change
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+        eid = f"obs_{uuid.uuid4().hex[:12]}"
 
         # Save frame
         frame_dir = str(Path(DB_PATH).parent / "frames" / self.camera_id)
@@ -236,22 +239,54 @@ class UnifiedPipeline:
         frame_path = os.path.join(frame_dir, f"{eid}.jpg")
         with open(frame_path, "wb") as f:
             f.write(jpeg)
-
-        # Update latest snapshot
         with open(os.path.join(frame_dir, "latest.jpg"), "wb") as f:
             f.write(jpeg)
-
         frame_rel = f"{self.camera_id}/{eid}.jpg"
 
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute(
-                "INSERT INTO events (id,timestamp,camera_id,camera_name,description,frame_path,alert_triggered,metadata_json) VALUES (?,?,?,?,?,?,?,?)",
-                (eid, now, self.camera_id, self.camera_name, desc, frame_rel, 1 if alert else 0, json.dumps(merged)))
-            await db.execute(
-                "INSERT INTO metrics (id,timestamp,camera_id,metric_type,value,confidence,metadata_json) VALUES (?,?,?,?,?,?,?)",
-                (f"met_{uuid.uuid4().hex[:12]}", now, self.camera_id, "people_count", people, 0.9,
-                 json.dumps({"source": "yolo+vlm"})))
-            await db.commit()
+        # Build entities_json
+        ent_data = {}
+        if entities.get("persons"):
+            ent_data["persons"] = entities["persons"]
+        if entities.get("vehicles"):
+            ent_data["vehicles"] = entities["vehicles"]
+        if entities.get("tracked_entities"):
+            ent_data["tracked"] = entities["tracked_entities"]
+
+        # Build context_json
+        from cortex.context import get_context
+        ctx = get_context(self.camera_id)
+        ctx_data = {}
+        if ctx and ctx.weather:
+            ctx_data["weather"] = ctx.weather
+        if ctx and ctx.local_time:
+            ctx_data["local_time"] = ctx.local_time
+
+        # Get trigger reason from pipeline metrics
+        trigger = change or ""
+
+        # Lock scene_type to dominant type when well-known (prevents VLM misclassification)
+        scene_type = entities.get("scene_type", "")
+        familiarity = getattr(self, '_vjepa_familiarity', 0.0)
+        if familiarity > 0.95:
+            baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
+            if baseline.learned_scene_type:
+                scene_type = baseline.learned_scene_type
+
+        # Write unified observation via TrioDB
+        if self.db:
+            self.db.save_observation(
+                obs_id=eid, timestamp=now_iso, camera_id=self.camera_id,
+                description=desc,
+                scene_type=scene_type,
+                activity_level=entities.get("activity_level", ""),
+                people_count=people, vehicle_count=vehicles,
+                trigger_reason=trigger,
+                vjepa_change_score=getattr(self, '_vjepa_last_change', 0.0),
+                severity=severity,
+                frame_path=frame_rel,
+                entities_json=json.dumps(ent_data),
+                context_json=json.dumps(ctx_data),
+                hour=now.hour, dow=now.weekday())
 
         self.stats["events_stored"] += 1
         logger.info("  Stored %s [%s] | %d total", eid, severity, self.stats["events_stored"])
@@ -423,6 +458,7 @@ class UnifiedPipeline:
                 self._save_vjepa_history()
             return
 
+        prev_counts = self._last_counts  # save before overwrite for change hints
         self._last_counts = current
         crops = yolo.get("crops_b64", yolo.get("crops", []))
         trigger_reason = []
@@ -446,17 +482,49 @@ class UnifiedPipeline:
             vlm_context += f" | {ext_context}"
 
         # If V-JEPA says scene is familiar, tell VLM to focus on what's NEW
+        # and pass V-JEPA's change signal so VLM knows WHY it was triggered
         familiarity = getattr(self, '_vjepa_familiarity', 0.0)
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
         if familiarity > 0.99 and baseline.learned_scene_type:
             known_state = f" | KNOWN SCENE: {baseline.learned_scene_type}."
             if baseline.typical_actions:
                 known_state += f" Typical: {', '.join(baseline.typical_actions[:3])}."
-            known_state += " Focus on what is NEW, DIFFERENT, or UNUSUAL — not the background."
+
+            # V-JEPA change context: tell VLM what triggered the analysis
+            change_hints = []
+            if vjepa_changed:
+                cs = m._gauges.get("vjepa.change_score", 0)
+                change_hints.append(f"scene changed (magnitude: {'large' if cs > 0.05 else 'moderate' if cs > 0.02 else 'subtle'})")
+            if vjepa_anomaly:
+                change_hints.append("scene looks unusual compared to baseline")
+            if yolo_changed:
+                prev_p, prev_v = prev_counts or (0, 0)
+                change_hints.append(f"people: {prev_p}→{people}, vehicles: {prev_v}→{vehicles}")
+            if change_hints:
+                known_state += f" CHANGE DETECTED: {'; '.join(change_hints)}."
+                known_state += " Describe specifically WHAT changed and WHO is new."
+            else:
+                known_state += " Focus on what is NEW, DIFFERENT, or UNUSUAL — not the background."
             vlm_context += known_state
 
         with m.measure("vlm"):
             desc, entities = self.describe(frame_bgr, crops, vlm_context)
+        # Reject degenerate VLM output (repeated chars, gibberish)
+        if desc and len(set(desc.strip()[:50])) <= 3:
+            logger.warning("VLM degenerate output detected, skipping: %s", desc[:30])
+            desc = ""
+        # Strip any leaked prompt fragments from VLM response (case-insensitive)
+        import re as _re
+        for pat in [r"Focus on what is NEW.*?background\.?", r"KNOWN SCENE:.*?\.", r"Typical:[^.]*\.?",
+                    r"Focus on what is\b[^.]*\.?", r"what is NEW.*?UNUSUAL[^.]*\.?", r"not the background\.?",
+                    r"CHANGE DETECTED:.*?WHO is new\.", r"Describe specifically WHAT changed.*?\.",
+                    r"<\d+\.\d+ seconds?>", r"---\s*Intelligence\s*---.*"]:
+            desc = _re.sub(pat, "", desc, flags=_re.IGNORECASE).strip(" .|—-,")
+        # Strip leading scene-type echo (e.g. "urban plaza. , A crowd..." → "A crowd...")
+        desc = _re.sub(r'^(public|residential|urban|suburban|rural|industrial|commercial|parking)\s+\w+\.?\s*[,;—-]?\s*', '', desc, flags=_re.IGNORECASE).strip()
+        # If nothing meaningful remains, discard
+        if len(desc) < 30:
+            desc = ""
         entities["people_count"] = people
         self.stats["vlm_calls"] += 1
         m.increment("vlm_calls")
@@ -484,6 +552,18 @@ class UnifiedPipeline:
         m.record_gauge("entities.matched", n_tracked)
         m.record_gauge("entities.regular", n_regular)
         m.record_gauge("entities.total_known", len(self.entity_tracker.entities) if self.entity_tracker else 0)
+        # Periodic entity merge (every 20 VLM calls)
+        if self.entity_tracker and self.stats["vlm_calls"] % 20 == 0:
+            # Get IDs before merge to know which were removed
+            before_ids = set(e.entity_id for e in self.entity_tracker.entities.values()
+                            if e.camera_id == self.camera_id)
+            merged = self.entity_tracker.merge_similar_entities(self.camera_id)
+            if merged and self.db:
+                after_ids = set(e.entity_id for e in self.entity_tracker.entities.values()
+                               if e.camera_id == self.camera_id)
+                for removed_id in before_ids - after_ids:
+                    self.db.delete_entity(removed_id, self.camera_id)
+                logger.info("Entity merge: combined %d similar entities, cleaned DB", merged)
         if tracked_entities:
             entity_names = self.entity_tracker.entity_names_for_description(tracked_entities)
             # Enrich description with tracked entity names
@@ -500,7 +580,8 @@ class UnifiedPipeline:
         with m.measure("memory"):
             self.remember(entities, desc, people, vehicles)
 
-        # Layer 3b: Persist scene context + entities to DB
+        # Layer 3b: Persist knowledge (activity patterns + entities) to DB
+        # Note: scene snapshots now written via store() → save_observation()
         if self.db:
             try:
                 now_iso = datetime.now(timezone.utc).isoformat()
@@ -510,27 +591,18 @@ class UnifiedPipeline:
                 for p in entities.get("persons", []):
                     a = p.get("action", "")
                     if a and len(a) > 3:
+                        a = a.split(",")[0].split(";")[0].strip()[:60]
                         activities.append(a)
                 for v in entities.get("vehicles", []):
                     a = v.get("action", "")
                     if a and len(a) > 3:
+                        a = a.split(",")[0].split(";")[0].strip()[:60]
                         activities.append(f"vehicle:{a}")
-                # Scene snapshot
-                scene_type = entities.get("scene_type", "")
-                activity_level = entities.get("activity_level", "")
-                if scene_type or activity_level:
-                    from cortex.context import get_context
-                    ctx = get_context(self.camera_id)
-                    self.db.save_scene_snapshot(
-                        self.camera_id, now_iso, now_dt.hour, now_dt.weekday(),
-                        scene_type, activity_level, entities.get("mood", ""),
-                        people, vehicles, activities[:5],
-                        ctx.weather if ctx else "", ctx.local_time if ctx else "")
-                # Activity patterns
+                # Activity patterns (Knowledge layer)
                 for act in activities[:5]:
                     self.db.upsert_activity_pattern(
                         self.camera_id, act, now_dt.hour, now_dt.weekday(), now_iso)
-                # Tracked entities
+                # Tracked entities (Knowledge layer)
                 if tracked_entities:
                     for te in tracked_entities:
                         self.db.save_entity(
@@ -680,7 +752,8 @@ class UnifiedPipeline:
                 if weather_note and "count" in i.insight_type.lower() and weather_note not in i.narrative:
                     line += f" (Note: {weather_note})"
                 insight_lines.append(line)
-            desc = desc + "\n\n--- Intelligence ---\n" + "\n".join(insight_lines)
+            # Insights stored in entities metadata (not in description — avoids leaking internal markers)
+            # desc stays clean for user-facing display
 
             # Add insights to entities metadata for structured access
             entities["insights"] = [

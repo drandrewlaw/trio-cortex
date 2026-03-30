@@ -2,9 +2,30 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def sanitize_description(desc: str) -> str:
+    """Strip VLM prompt artifacts from descriptions before sending to frontend."""
+    if not desc:
+        return ""
+    desc = re.sub(r'^EVENT:\s*', '', desc)
+    desc = re.sub(r'\s*\|\s*WHO:[^|]*\|', ' — ', desc)
+    desc = re.sub(r'\s*\|\s*WHO:[^|]*$', '', desc)
+    desc = re.sub(r'\s*\|\s*DETAIL:\s*', ': ', desc)
+    desc = re.sub(r'\s*[—–-]+\s*DETAIL:\s*', ': ', desc)
+    desc = re.sub(r'\s*---\s*Intelligence\s*---.*', '', desc, flags=re.IGNORECASE)
+    desc = re.sub(r'CHANGE DETECTED:[^.]*\.?\s*', '', desc, flags=re.IGNORECASE)
+    desc = re.sub(r'<\d+\.?\d*\s*se\w*>?', '', desc)
+    desc = re.sub(r'\[HIGH:[^\]]*\]\s*', '', desc)
+    desc = re.sub(r'\[Rule:[^\]]*\]\s*', '', desc)
+    # Strip VLM bracket formatting: [text]: [text] → text: text
+    desc = re.sub(r'\[([^\]]+)\]:\s*\[([^\]]+)\]', r'\1: \2', desc)
+    desc = re.sub(r'\[([^\]]{3,})\]', r'\1', desc)  # [long text] → long text
+    return desc.strip()[:500]
 
 
 # ── Events ───────────────────────────────────────────────────────────────────
@@ -21,6 +42,11 @@ class EventOut(BaseModel):
     frame_path: str | None = None
     alert_triggered: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def clean_description(cls, v: str) -> str:
+        return sanitize_description(v) if isinstance(v, str) else v
 
 
 class EventList(BaseModel):

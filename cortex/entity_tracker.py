@@ -92,6 +92,21 @@ def normalize_appearance_key(raw_description: str, entity_type: str = "") -> str
         r"\bintersection\b", r"\bcrosswalk\b", r"\bcurb\b", r"\bstreet\b", r"\btraffic\b",
         r"\bleft\b", r"\bright\b", r"\bwalking\b", r"\bstanding\b", r"\bsitting\b",
         r"\bstationary\b", r"\bheading\b",
+        # Strip pose/action/location context words — keep only appearance
+        r"\bstepping\b", r"\bout\b", r"\bof\b", r"\bdoor\b", r"\bside\b",
+        r"\bdrivers?\b", r"\bpassenger\b", r"\bentering\b", r"\bexiting\b",
+        r"\bcarrying\b", r"\bholding\b", r"\bpulling\b", r"\bpushing\b",
+        r"\bcrossing\b", r"\bapproaching\b", r"\bleaving\b", r"\barriving\b",
+        r"\bcar\b" if entity_type == "person" else r"(?!)",  # strip "car" from person keys
+        r"\binto\b", r"\baway\b", r"\btoward\b", r"\btowards\b", r"\band\b",
+        # Strip location/scene context — not part of identity
+        r"\bplaza\b", r"\bsidewalk\b", r"\bparking\b", r"\blot\b", r"\bentrance\b",
+        r"\bbackground\b", r"\bforeground\b", r"\bframe\b", r"\bscene\b",
+        r"\bsome\b", r"\bvarious\b", r"\bmultiple\b", r"\bseveral\b",
+        r"\bcasual\b", r"\battire\b", r"\bclothing\b", r"\boutfit\b",
+        r"\bfar\b", r"\bend\b", r"\bpast\b", r"\bfacing\b", r"\bback\b",
+        r"\bcamera\b", r"\bpartially\b", r"\bacross\b", r"\bmaneuvering\b",
+        r"\bshop\b", r"\bstorefront\b", r"\broad\b",
     ]
     for filler in fillers:
         text = re.sub(filler, "", text)
@@ -104,6 +119,11 @@ def normalize_appearance_key(raw_description: str, entity_type: str = "") -> str
     # Prepend entity type for persons if not already present
     if entity_type == "person" and text and not text.startswith("person"):
         text = f"person_{text}"
+
+    # Cap length — appearance keys should be concise (e.g., "white_tesla_model_x_suv")
+    parts = text.split("_")
+    if len(parts) > 6:
+        text = "_".join(parts[:6])
 
     return text or "unknown"
 
@@ -439,3 +459,53 @@ class EntityTracker:
         for e in tracked:
             parts.append(f"{e.display_name} ({e.entity_id})")
         return ", ".join(parts)
+
+    def merge_similar_entities(self, camera_id: str, threshold: float = 0.6) -> int:
+        """Merge entities with similar appearance keys using token Jaccard similarity.
+
+        E.g., "yellow_sedan_taxi" and "yellow_taxi" → merged into the one with more sightings.
+        Returns number of merges performed.
+        """
+        cam_entities = [e for e in self.entities.values() if e.camera_id == camera_id]
+        if len(cam_entities) < 2:
+            return 0
+
+        def _jaccard(a: str, b: str) -> float:
+            sa, sb = set(a.split("_")), set(b.split("_"))
+            inter = sa & sb
+            union = sa | sb
+            return len(inter) / len(union) if union else 0
+
+        merged_ids: set[str] = set()
+        merge_count = 0
+
+        for i, ea in enumerate(cam_entities):
+            if ea.entity_id in merged_ids:
+                continue
+            for eb in cam_entities[i + 1:]:
+                if eb.entity_id in merged_ids:
+                    continue
+                if ea.entity_type != eb.entity_type:
+                    continue
+                sim = _jaccard(ea.appearance_key, eb.appearance_key)
+                if sim >= threshold:
+                    # Merge into the one with more sightings
+                    keep, remove = (ea, eb) if ea.times_seen >= eb.times_seen else (eb, ea)
+                    keep.times_seen += remove.times_seen
+                    keep.visit_timestamps = sorted(
+                        set(keep.visit_timestamps + remove.visit_timestamps))[-50:]
+                    if remove.first_seen < keep.first_seen:
+                        keep.first_seen = remove.first_seen
+                    if remove.last_seen > keep.last_seen:
+                        keep.last_seen = remove.last_seen
+                    keep.is_regular = keep.times_seen >= self.REGULAR_THRESHOLD
+                    merged_ids.add(remove.entity_id)
+                    merge_count += 1
+                    logger.info("Merged entity %s into %s (sim=%.2f, total=%d)",
+                                remove.display_name, keep.display_name, sim, keep.times_seen)
+
+        # Remove merged entities
+        for eid in merged_ids:
+            self.entities.pop(eid, None)
+
+        return merge_count

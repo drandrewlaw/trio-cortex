@@ -124,6 +124,15 @@ async def daily_report(
     if date_str is None:
         date_str = date.today().isoformat()
 
+    # Tenant isolation: only show this tenant's cameras
+    from api.routers.auth import get_tenant_camera_ids
+    allowed = await get_tenant_camera_ids(request, store)
+    if camera_id and allowed is not None and camera_id not in allowed:
+        raise HTTPException(403, "Access denied")
+    # If no specific camera requested, use first allowed camera for tenant isolation
+    if not camera_id and allowed:
+        camera_id = list(allowed)[0]
+
     report = await store.daily_report(date_str, camera_id)
 
     # Generate summary
@@ -196,5 +205,13 @@ async def trend_report(
 ):
     """Get event/alert trend over a date range."""
     store = _get_store(request)
+    # Tenant isolation
+    from api.routers.auth import get_tenant_camera_ids
+    allowed = await get_tenant_camera_ids(request, store)
+    if camera_id and allowed is not None and camera_id not in allowed:
+        from fastapi import HTTPException
+        raise HTTPException(403, "Access denied")
+    if not camera_id and allowed:
+        camera_id = list(allowed)[0]
     result = await store.trend_report(from_date, to_date, camera_id)
     return TrendReport(**result)

@@ -30,8 +30,8 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str) -> st
 
     # 1. Recent scene snapshots (last 10)
     scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
-        activities_json, weather, local_time
-        FROM scene_history WHERE camera_id=? ORDER BY id DESC LIMIT 10""",
+        context_json
+        FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
         (camera_id,)).fetchall()
 
     if len(scenes) < 3:
@@ -40,7 +40,7 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str) -> st
         return None
 
     # 2. Typical activity levels per hour
-    levels = conn.execute("""SELECT hour, activity_level, COUNT(*) as cnt FROM scene_history
+    levels = conn.execute("""SELECT hour, activity_level, COUNT(*) as cnt FROM observations
         WHERE camera_id=? AND activity_level != '' GROUP BY hour, activity_level
         ORDER BY hour, cnt DESC""", (camera_id,)).fetchall()
     typical = {}
@@ -59,18 +59,18 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str) -> st
         (camera_id,)).fetchall()
 
     # 5. Latest VLM description
-    latest = conn.execute("""SELECT description FROM events
+    latest = conn.execute("""SELECT description FROM observations
         WHERE camera_id=? AND length(description) > 50
         ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
 
-    # 6. Recent insights
-    insights = conn.execute("""SELECT metadata_json FROM events
-        WHERE camera_id=? AND metadata_json LIKE '%insight%'
+    # 6. Recent notable observations (high/critical severity)
+    insights = conn.execute("""SELECT description, severity FROM observations
+        WHERE camera_id=? AND severity IN ('high', 'critical')
         ORDER BY timestamp DESC LIMIT 3""", (camera_id,)).fetchall()
 
     # 7. Total stats
-    total_events = conn.execute("SELECT COUNT(*) FROM events WHERE camera_id=?", (camera_id,)).fetchone()[0]
-    total_snapshots = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    total_events = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    total_snapshots = total_events
 
     conn.close()
 
@@ -78,8 +78,9 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str) -> st
     current = scenes[0]
     scene_type = current[0] or "unknown"
     activity = current[1] or "unknown"
-    weather = current[5] or ""
-    local_time = current[6] or ""
+    ctx = json.loads(current[4] or "{}") if current[4] else {}
+    weather = ctx.get("weather", "")
+    local_time = ctx.get("local_time", "")
 
     # People/vehicle trend (last 10 snapshots)
     people_trend = [s[2] for s in reversed(scenes)]
@@ -91,11 +92,11 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str) -> st
     # Format regulars
     regular_str = ", ".join(f"{r[0]} ({r[1]}, seen {r[2]}x)" for r in regulars) if regulars else "none identified yet"
 
-    # Format recent insights
+    # Format recent notable observations
     insight_strs = []
     for row in insights:
-        for ins in json.loads(row[0]).get("insights", []):
-            insight_strs.append(f"[{ins['severity']}] {ins['narrative']}")
+        desc_short = (row[0] or "")[:150].replace("EVENT: ", "")
+        insight_strs.append(f"[{row[1]}] {desc_short}")
 
     # Format typical hours
     typical_str = ", ".join(f"{h}:00={l}" for h, l in sorted(typical.items())) if typical else "not enough data"
@@ -155,7 +156,7 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str, inference_ur
 
     # Get data for template-based digest
     scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
-        weather, local_time FROM scene_history WHERE camera_id=? ORDER BY id DESC LIMIT 10""",
+        context_json FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
         (camera_id,)).fetchall()
 
     if len(scenes) < 3:
@@ -163,7 +164,7 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str, inference_ur
         return None
 
     # Latest description
-    latest = conn.execute("""SELECT description FROM events
+    latest = conn.execute("""SELECT description FROM observations
         WHERE camera_id=? AND length(description) > 50
         ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
 
@@ -175,25 +176,27 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str, inference_ur
     regulars = conn.execute("""SELECT display_name, times_seen FROM tracked_entities
         WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 3""", (camera_id,)).fetchall()
 
-    # Recent insights
-    insight_rows = conn.execute("""SELECT metadata_json FROM events
-        WHERE camera_id=? AND metadata_json LIKE '%insight%'
+    # Recent notable observations
+    insight_rows = conn.execute("""SELECT description, severity FROM observations
+        WHERE camera_id=? AND severity IN ('high', 'critical')
         ORDER BY timestamp DESC LIMIT 2""", (camera_id,)).fetchall()
 
     # Most common scene type
-    top_type = conn.execute("""SELECT scene_type, COUNT(*) as cnt FROM scene_history
+    top_type = conn.execute("""SELECT scene_type, COUNT(*) as cnt FROM observations
         WHERE camera_id=? AND scene_type != '' GROUP BY scene_type ORDER BY cnt DESC LIMIT 1""",
         (camera_id,)).fetchone()
 
-    total_obs = conn.execute("SELECT COUNT(*) FROM scene_history WHERE camera_id=?", (camera_id,)).fetchone()[0]
+    total_obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
     conn.close()
 
     # Build template-based digest
     current = scenes[0]
     scene_type = top_type[0] if top_type else (current[0] or "scene")
     activity = current[1] or "moderate"
-    weather = current[4] or ""
-    local_time = current[5] or ""
+    # Extract weather/local_time from context_json
+    ctx = json.loads(current[4] or "{}") if current[4] else {}
+    weather = ctx.get("weather", "")
+    local_time = ctx.get("local_time", "")
 
     # People/vehicle averages
     people_avg = sum(s[2] for s in scenes) / len(scenes)
@@ -229,9 +232,9 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str, inference_ur
     # Notable
     notable_items = []
     for row in insight_rows:
-        for ins in json.loads(row[0]).get("insights", []):
-            if ins["severity"] in ("high", "critical"):
-                notable_items.append(ins["narrative"])
+        desc_short = (row[0] or "")[:150].replace("EVENT: ", "")
+        if desc_short:
+            notable_items.append(desc_short)
 
     if notable_items:
         parts.append(f"NOTABLE: {notable_items[0]}")

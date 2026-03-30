@@ -47,6 +47,27 @@ class TrioDB:
                 change_score REAL DEFAULT 0, prediction_error REAL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_vjepa_camera_ts ON vjepa_vectors(camera_id, timestamp);
+            CREATE TABLE IF NOT EXISTS observations (
+                id TEXT PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                camera_id TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                scene_type TEXT DEFAULT '',
+                activity_level TEXT DEFAULT '',
+                people_count INTEGER DEFAULT 0,
+                vehicle_count INTEGER DEFAULT 0,
+                trigger_reason TEXT DEFAULT '',
+                vjepa_change_score REAL DEFAULT 0,
+                severity TEXT DEFAULT 'info',
+                frame_path TEXT DEFAULT '',
+                entities_json TEXT DEFAULT '{}',
+                context_json TEXT DEFAULT '{}',
+                hour INTEGER DEFAULT 0,
+                dow INTEGER DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_obs_camera_ts ON observations(camera_id, timestamp);
+            CREATE INDEX IF NOT EXISTS idx_obs_camera_hour ON observations(camera_id, hour, dow);
+            CREATE INDEX IF NOT EXISTS idx_obs_severity ON observations(severity, timestamp);
             CREATE TABLE IF NOT EXISTS scene_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 camera_id TEXT NOT NULL, timestamp TEXT NOT NULL,
@@ -140,6 +161,56 @@ class TrioDB:
 
         results.sort(key=lambda x: x["similarity"], reverse=True)
         return results[:top_k]
+
+    # ── Observations ──
+
+    def save_observation(self, obs_id: str, timestamp: str, camera_id: str,
+                         description: str, scene_type: str, activity_level: str,
+                         people_count: int, vehicle_count: int,
+                         trigger_reason: str, vjepa_change_score: float,
+                         severity: str, frame_path: str,
+                         entities_json: str, context_json: str,
+                         hour: int, dow: int):
+        """Store a unified observation (replaces events + metrics + scene_history)."""
+        conn = self._get_conn()
+        conn.execute(
+            """INSERT OR REPLACE INTO observations
+               (id, timestamp, camera_id, description, scene_type, activity_level,
+                people_count, vehicle_count, trigger_reason, vjepa_change_score,
+                severity, frame_path, entities_json, context_json, hour, dow)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (obs_id, timestamp, camera_id, description, scene_type, activity_level,
+             people_count, vehicle_count, trigger_reason, vjepa_change_score,
+             severity, frame_path, entities_json, context_json, hour, dow))
+        conn.commit()
+
+    def get_observations(self, camera_id: str, limit: int = 50) -> list[dict]:
+        """Get recent observations for a camera."""
+        conn = self._get_conn()
+        rows = conn.execute(
+            """SELECT id, timestamp, camera_id, description, scene_type, activity_level,
+                      people_count, vehicle_count, trigger_reason, vjepa_change_score,
+                      severity, frame_path, entities_json, context_json, hour, dow
+               FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
+            (camera_id, limit)).fetchall()
+        return [
+            {"id": r[0], "timestamp": r[1], "camera_id": r[2], "description": r[3],
+             "scene_type": r[4], "activity_level": r[5], "people_count": r[6],
+             "vehicle_count": r[7], "trigger_reason": r[8], "vjepa_change_score": r[9],
+             "severity": r[10], "frame_path": r[11], "entities_json": r[12],
+             "context_json": r[13], "hour": r[14], "dow": r[15]}
+            for r in rows
+        ]
+
+    def get_typical_activity_from_observations(self, camera_id: str, hour: int) -> str | None:
+        """Get the most common activity level for a camera at a specific hour (from observations)."""
+        conn = self._get_conn()
+        rows = conn.execute(
+            """SELECT activity_level, COUNT(*) as cnt FROM observations
+               WHERE camera_id=? AND hour=? AND activity_level != ''
+               GROUP BY activity_level ORDER BY cnt DESC LIMIT 1""",
+            (camera_id, hour)).fetchall()
+        return rows[0][0] if rows else None
 
     # ── Scene History ──
 
@@ -265,6 +336,15 @@ class TrioDB:
             for r in rows
         ]
 
+    def delete_entity(self, entity_id: str, camera_id: str = ""):
+        """Remove a tracked entity (used after entity merging)."""
+        conn = self._get_conn()
+        if camera_id:
+            conn.execute("DELETE FROM tracked_entities WHERE entity_id=? AND camera_id=?", (entity_id, camera_id))
+        else:
+            conn.execute("DELETE FROM tracked_entities WHERE entity_id=?", (entity_id,))
+        conn.commit()
+
     # ── Scene Profiles ──
 
     def save_scene_profile(self, camera_id: str, entity_type_counts: dict,
@@ -304,8 +384,8 @@ class TrioDB:
                         return float(row[1])
                     except (TypeError, ValueError):
                         return row[1]
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("load_state error (%s/%s): %s", camera_id, key, e)
         return default
 
     # ── External Context ──

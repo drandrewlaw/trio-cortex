@@ -33,6 +33,8 @@ class EventStore:
 
         await self._db.executescript(
             """
+            -- events table is now a VIEW over observations (created by TrioDB/migration)
+            -- Only create as table if neither table nor view exists
             CREATE TABLE IF NOT EXISTS events (
                 id TEXT PRIMARY KEY,
                 timestamp TEXT NOT NULL,
@@ -43,8 +45,6 @@ class EventStore:
                 alert_triggered INTEGER NOT NULL DEFAULT 0,
                 metadata_json TEXT DEFAULT '{}'
             );
-            CREATE INDEX IF NOT EXISTS idx_events_ts ON events(timestamp);
-            CREATE INDEX IF NOT EXISTS idx_events_camera_ts ON events(camera_id, timestamp);
 
             CREATE TABLE IF NOT EXISTS cameras (
                 id TEXT PRIMARY KEY,
@@ -80,6 +80,7 @@ class EventStore:
             CREATE INDEX IF NOT EXISTS idx_alert_history_rule ON alert_history(rule_id);
             CREATE INDEX IF NOT EXISTS idx_alert_history_ts ON alert_history(triggered_at);
 
+            -- metrics table is now a VIEW over observations (created by TrioDB/migration)
             CREATE TABLE IF NOT EXISTS metrics (
                 id TEXT PRIMARY KEY,
                 timestamp TEXT NOT NULL,
@@ -90,8 +91,6 @@ class EventStore:
                 event_id TEXT,
                 metadata_json TEXT DEFAULT '{}'
             );
-            CREATE INDEX IF NOT EXISTS idx_metrics_camera_type_ts ON metrics(camera_id, metric_type, timestamp);
-            CREATE INDEX IF NOT EXISTS idx_metrics_ts ON metrics(timestamp);
 
             CREATE TABLE IF NOT EXISTS chat_messages (
                 id TEXT PRIMARY KEY,
