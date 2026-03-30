@@ -553,7 +553,7 @@ class UnifiedPipeline:
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
         # Context-aware prompt: familiar scenes get "what changed?" not "describe everything"
         from cortex.context import format_context_for_vlm
-        ext_context = format_context_for_vlm(self.camera_id)
+        ext_context = format_context_for_vlm(self.camera_id, self.camera_name)
         vlm_context = now_str
         if temporal_context:
             vlm_context += f" | {temporal_context}"
