@@ -315,7 +315,7 @@ class ContinuousStreamProcessor:
                 except Exception:
                     pass
 
-                if hires_jpeg is None:
+                if not hires_jpeg:  # None or empty bytes
                     _, jpeg_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
                     hires_jpeg = jpeg_buf.tobytes()
 

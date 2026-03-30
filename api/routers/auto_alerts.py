@@ -81,11 +81,15 @@ async def scan_events(request: Request, hours: float = 24, camera_id: str | None
     if camera_id:
         result = await store.list_events(camera_id=camera_id, start=start, limit=500)
         all_events = result.get("events", [])
-    elif allowed:
-        for cid in list(allowed)[:10]:  # cap at 10 cameras
+    elif allowed is not None and len(allowed) > 0:
+        for cid in list(allowed)[:10]:
             result = await store.list_events(camera_id=cid, start=start, limit=100)
             all_events.extend(result.get("events", []))
+    elif allowed is not None and len(allowed) == 0:
+        # User has no cameras — return empty
+        all_events = []
     else:
+        # No auth (internal call) — return all
         result = await store.list_events(camera_id=camera_id, start=start, limit=500)
         all_events = result.get("events", [])
     events = all_events

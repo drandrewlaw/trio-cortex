@@ -216,11 +216,20 @@ async def scene_summary(request: Request):
     Reads from database tables (observations, activity_patterns, tracked_entities).
     Falls back to JSON files if DB tables are empty.
     """
-    from api.routers.auth import get_tenant_camera_ids
+    from api.routers.auth import get_tenant_camera_ids, get_camera_filter
     store = getattr(request.app.state, "event_store", None)
     allowed_ids = None
     if store:
         allowed_ids = await get_tenant_camera_ids(request, store)
+    else:
+        # Fallback: filter by camera name keywords even without event_store
+        cam_filter = get_camera_filter(request)
+        if cam_filter is not None:
+            import sqlite3 as _sq
+            _conn = _sq.connect(_get_db_path())
+            all_cams = _conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
+            _conn.close()
+            allowed_ids = [c[0] for c in all_cams if any(kw in c[1].lower() for kw in cam_filter)]
 
     # Read from DB
     import sqlite3

@@ -272,7 +272,86 @@ class UnifiedPipeline:
             if baseline.learned_scene_type:
                 scene_type = baseline.learned_scene_type
 
-        # Write unified observation via TrioDB
+        # LPR + Face detection BEFORE saving (so entities_json is complete in one write)
+        # Use highest resolution available: latest.jpg (full res) > jpeg param (may be 640x360)
+        yolo_dets = entities.get("_yolo_detections", [])
+        frame_for_analysis = None
+        if yolo_dets:
+            # Try reading the saved high-res latest.jpg first
+            latest_path = str(Path(DB_PATH).parent / "frames" / self.camera_id / "latest.jpg")
+            try:
+                if os.path.exists(latest_path) and os.path.getsize(latest_path) > 1000:
+                    frame_for_analysis = cv2.imread(latest_path)
+                    if frame_for_analysis is not None:
+                        logger.info("  LPR/face: using high-res frame %dx%d", frame_for_analysis.shape[1], frame_for_analysis.shape[0])
+            except Exception:
+                pass
+            # Fallback to jpeg from pipeline
+            if frame_for_analysis is None and jpeg and len(jpeg) > 100:
+                try:
+                    frame_for_analysis = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+                except Exception:
+                    pass
+            if frame_for_analysis is not None:
+                ah, aw = frame_for_analysis.shape[:2]
+                logger.info("  LPR/face check: %d dets, frame %dx%d", len(yolo_dets), aw, ah)
+                # Scale YOLO bboxes if frame is higher resolution than detection (640x360)
+                scale_x = aw / 640.0 if aw > 700 else 1.0
+                scale_y = ah / 360.0 if ah > 400 else 1.0
+                if scale_x > 1.1 or scale_y > 1.1:
+                    scaled_dets = []
+                    for d in yolo_dets:
+                        bbox = d.get("bbox", [])
+                        if len(bbox) == 4:
+                            scaled_dets.append({
+                                "bbox": [int(bbox[0]*scale_x), int(bbox[1]*scale_y), int(bbox[2]*scale_x), int(bbox[3]*scale_y)],
+                                "class": d.get("class", ""),
+                            })
+                        else:
+                            scaled_dets.append(d)
+                    yolo_dets = scaled_dets
+                    logger.info("  Scaled bboxes by %.1fx%.1f for high-res frame", scale_x, scale_y)
+
+            # LPR
+            if vehicles > 0 and frame_for_analysis is not None:
+                try:
+                    from cortex.lpr import detect_plates_from_yolo
+                    logger.info("  Running LPR on %d dets, frame %dx%d", len(yolo_dets), frame_for_analysis.shape[1], frame_for_analysis.shape[0])
+                    plates = detect_plates_from_yolo(frame_for_analysis, yolo_dets)
+                    if plates:
+                        ent_data["plates"] = list(plates.values())
+                        for plate in plates.values():
+                            logger.info("  LPR: %s", plate)
+                except Exception as e:
+                    logger.warning("LPR error: %s", e)
+
+            # Face detection
+            if people > 0 and frame_for_analysis is not None:
+                try:
+                    from cortex.face_recognition import detect_faces_from_person_crops, match_face
+                    faces = detect_faces_from_person_crops(frame_for_analysis, yolo_dets)
+                    if faces:
+                        face_info = []
+                        for face in faces:
+                            info = {"confidence": face["confidence"]}
+                            if face.get("age"):
+                                info["age"] = face["age"]
+                            if face.get("gender"):
+                                info["gender"] = face["gender"]
+                            if "embedding" in face:
+                                match = match_face(face["embedding"], camera_id=self.camera_id)
+                                if match:
+                                    info["name"] = match["name"]
+                                    info["similarity"] = match["similarity"]
+                                    logger.info("  Face match: %s (%.2f)", match["name"], match["similarity"])
+                            face_info.append(info)
+                        if face_info:
+                            ent_data["faces"] = face_info
+                            logger.info("  Faces detected: %d", len(face_info))
+                except Exception as e:
+                    logger.warning("Face detection error: %s", e)
+
+        # Write unified observation via TrioDB (with complete ent_data including plates/faces)
         if self.db:
             self.db.save_observation(
                 obs_id=eid, timestamp=now_iso, camera_id=self.camera_id,
@@ -761,6 +840,16 @@ class UnifiedPipeline:
                  "narrative": i.narrative, "confidence": getattr(i, "confidence", 0)}
                 for i in insights
             ]
+
+        # Pass YOLO detection metadata for LPR/face recognition in store()
+        yolo_dets_raw = [
+            {"bbox": c.get("bbox", c.get("xyxy", [])), "class": c.get("class", c.get("label", ""))}
+            for c in crops if isinstance(c, dict) and (c.get("bbox") or c.get("xyxy"))
+        ]
+        entities["_yolo_detections"] = yolo_dets_raw
+        if yolo_dets_raw:
+            logger.info("  YOLO dets for LPR/face: %d (classes: %s)",
+                        len(yolo_dets_raw), [d["class"] for d in yolo_dets_raw[:5]])
 
         # Layer 6: Store
         with m.measure("store"):
