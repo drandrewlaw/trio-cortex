@@ -34,11 +34,15 @@ def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str
     import sys
     from pathlib import Path
 
+    # Sanitize camera_id for log file path
+    import re as _re
+    safe_id = _re.sub(r'[^a-zA-Z0-9_-]', '_', camera_id)
+
     # Don't start if already running
     if camera_id in _running_pipelines:
         pid = _running_pipelines[camera_id]
         try:
-            os.kill(pid, 0)  # check if alive
+            os.kill(pid, 0)
             logger.info("Pipeline for %s already running (PID %d)", camera_id, pid)
             return
         except OSError:
@@ -52,26 +56,24 @@ def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str
         logger.warning("Pipeline script not found: %s", pipeline_script)
         return
 
-    # Determine source type
-    is_rtsp = source_url.startswith("rtsp://")
-    source_arg = "--source rtsp" if is_rtsp else "--source earthcam"
-
+    # Build command — RTSP cameras use --source rtsp --rtsp-url
+    # All other URLs also use --source rtsp --rtsp-url (ffmpeg handles both)
     cmd = [
         python, pipeline_script,
-        "--source", "rtsp" if is_rtsp else "url",
-        "--rtsp-url" if is_rtsp else "--source-url", source_url,
+        "--source", "rtsp",
+        "--rtsp-url", source_url,
         "--camera-id", camera_id,
         "--camera-name", camera_name,
         "--hours", "24",
     ]
 
-    log_file = f"/tmp/trio_pipe_{camera_id}.log"
+    log_file = f"/tmp/trio_pipe_{safe_id}.log"
     with open(log_file, "w") as log_f:
         proc = subprocess.Popen(
             cmd,
             stdout=log_f,
             stderr=subprocess.STDOUT,
-            start_new_session=True,  # detach from parent
+            start_new_session=True,
         )
 
     _running_pipelines[camera_id] = proc.pid
@@ -269,6 +271,14 @@ async def delete_camera(request: Request, camera_id: str):
         raise HTTPException(404, f"Camera {camera_id} not found")
     # Clean up cache
     _snapshot_cache.pop(camera_id, None)
+    # Stop pipeline if running
+    if camera_id in _running_pipelines:
+        pid = _running_pipelines.pop(camera_id)
+        try:
+            os.kill(pid, 15)  # SIGTERM
+            logger.info("Stopped pipeline for deleted camera %s (PID %d)", camera_id, pid)
+        except OSError:
+            pass
 
 
 DEFAULT_INTENT_CONFIG: dict = {
