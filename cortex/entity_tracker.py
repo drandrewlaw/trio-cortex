@@ -165,24 +165,27 @@ class EntityTracker:
 
     def _load(self):
         """Load tracked entities from DB, fallback to JSON."""
-        # Try DB first
+        # Try DB first (uses TrioDB abstraction — works with both SQLite and PG)
         if self.db:
             try:
-                import sqlite3
-                conn = sqlite3.connect(self.db.db_path)
-                rows = conn.execute("SELECT entity_id, camera_id, entity_type, appearance_key, display_name, user_label, times_seen, is_regular, confidence, first_seen, last_seen, spatial_cluster_json, visit_timestamps_json, notes FROM tracked_entities").fetchall()
-                for r in rows:
-                    spatial = tuple(json.loads(r[11] or "[0,0]"))
-                    visits = json.loads(r[12] or "[]")
-                    self.entities[r[0]] = TrackedEntity(
-                        entity_id=r[0], camera_id=r[1], entity_type=r[2] or "",
-                        appearance_key=r[3] or "", display_name=r[4] or "",
-                        user_label=r[5] or "", times_seen=r[6] or 0,
-                        is_regular=bool(r[7]), confidence=r[8] or 0,
-                        first_seen=r[9] or "", last_seen=r[10] or "",
+                entities_data = self.db.get_all_entities()
+                for edata in entities_data:
+                    spatial = tuple(edata.get("spatial_cluster", [0, 0]))
+                    visits = edata.get("visit_timestamps", [])
+                    eid = edata["entity_id"]
+                    self.entities[eid] = TrackedEntity(
+                        entity_id=eid, camera_id=edata.get("camera_id", self.camera_id),
+                        entity_type=edata.get("entity_type", ""),
+                        appearance_key=edata.get("appearance_key", ""),
+                        display_name=edata.get("display_name", ""),
+                        user_label=edata.get("user_label", ""),
+                        times_seen=edata.get("times_seen", 0),
+                        is_regular=edata.get("is_regular", False),
+                        confidence=edata.get("confidence", 0),
+                        first_seen=edata.get("first_seen", ""),
+                        last_seen=edata.get("last_seen", ""),
                         spatial_cluster=spatial, visit_timestamps=visits,
-                        notes=r[13] or "")
-                conn.close()
+                        notes=edata.get("notes", ""))
                 if self.entities:
                     logger.info("Loaded %d tracked entities from DB", len(self.entities))
                     return
