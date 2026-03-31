@@ -23,6 +23,61 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["console-cameras"])
 
+# ── Pipeline auto-start ──────────────────────────────────────────────────────
+
+_running_pipelines: dict[str, int] = {}  # camera_id -> PID
+
+
+def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str):
+    """Start a pipeline process for a camera in the background."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    # Don't start if already running
+    if camera_id in _running_pipelines:
+        pid = _running_pipelines[camera_id]
+        try:
+            os.kill(pid, 0)  # check if alive
+            logger.info("Pipeline for %s already running (PID %d)", camera_id, pid)
+            return
+        except OSError:
+            del _running_pipelines[camera_id]
+
+    python = sys.executable
+    cortex_dir = str(Path(__file__).resolve().parent.parent.parent)
+    pipeline_script = os.path.join(cortex_dir, "pipeline_unified.py")
+
+    if not os.path.exists(pipeline_script):
+        logger.warning("Pipeline script not found: %s", pipeline_script)
+        return
+
+    # Determine source type
+    is_rtsp = source_url.startswith("rtsp://")
+    source_arg = "--source rtsp" if is_rtsp else "--source earthcam"
+
+    cmd = [
+        python, pipeline_script,
+        "--source", "rtsp" if is_rtsp else "url",
+        "--rtsp-url" if is_rtsp else "--source-url", source_url,
+        "--camera-id", camera_id,
+        "--camera-name", camera_name,
+        "--hours", "24",
+    ]
+
+    log_file = f"/tmp/trio_pipe_{camera_id}.log"
+    with open(log_file, "w") as log_f:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_f,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,  # detach from parent
+        )
+
+    _running_pipelines[camera_id] = proc.pid
+    logger.info("Started pipeline for %s (PID %d, log: %s)", camera_id, proc.pid, log_file)
+
+
 # ── In-memory caches ─────────────────────────────────────────────────────────
 
 # Snapshot cache: camera_id -> (jpeg_bytes, timestamp)
@@ -190,6 +245,18 @@ async def create_camera(request: Request, body: CameraIn):
     cam = next((c for c in cameras if c["id"] == cam_id), None)
     if cam is None:
         raise HTTPException(500, "Failed to create camera")
+
+    # Auto-start pipeline for the new camera (background task)
+    from fastapi import BackgroundTasks
+    source_url = body.source_url
+    cam_name = body.name
+    if source_url and (source_url.startswith("rtsp://") or source_url.startswith("http")):
+        try:
+            _start_pipeline_background(cam_id, cam_name, source_url)
+            logger.info("Auto-started pipeline for camera %s", cam_id)
+        except Exception as e:
+            logger.warning("Failed to auto-start pipeline for %s: %s", cam_id, e)
+
     return CameraOut(**cam)
 
 
