@@ -174,7 +174,7 @@ class EntityTracker:
                     visits = edata.get("visit_timestamps", [])
                     eid = edata["entity_id"]
                     self.entities[eid] = TrackedEntity(
-                        entity_id=eid, camera_id=edata.get("camera_id", self.camera_id),
+                        entity_id=eid, camera_id=edata.get("camera_id", ""),
                         entity_type=edata.get("entity_type", ""),
                         appearance_key=edata.get("appearance_key", ""),
                         display_name=edata.get("display_name", ""),

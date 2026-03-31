@@ -633,7 +633,7 @@ class TrioDB:
                     f"ON CONFLICT (camera_id, key) DO UPDATE SET value_float = EXCLUDED.value_float, value_text = NULL, updated_at = {now_expr}",
                     (camera_id, key, fval))
             else:
-                self._conn.execute(
+                self._get_conn().execute(
                     f"INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_float, updated_at) VALUES (?,?,?,{now_expr})",
                     (camera_id, key, fval))
         except (TypeError, ValueError):
@@ -644,7 +644,7 @@ class TrioDB:
                     f"ON CONFLICT (camera_id, key) DO UPDATE SET value_float = NULL, value_text = EXCLUDED.value_text, updated_at = {now_expr}",
                     (camera_id, key, str(value)))
             else:
-                self._conn.execute(
+                self._get_conn().execute(
                     f"INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_text, updated_at) VALUES (?,?,?,{now_expr})",
                     (camera_id, key, str(value)))
         self.commit()
