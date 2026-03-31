@@ -1,5 +1,12 @@
 numpy
 opencv-python
+onnxruntime
+supervision
+filterpy
+huggingface_hub
+torch
+torchvision
+transformers
 aiosqlite
 httpx
 uvicorn
