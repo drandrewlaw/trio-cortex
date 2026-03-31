@@ -311,13 +311,13 @@ class TrioDB:
         """Store a V-JEPA scene vector."""
         conn = self._get_conn()
         if self._is_pg:
-            # pgvector accepts list of floats directly
-            vec_list = vector.astype(np.float32).tolist()
+            # pgvector needs '[0.1,0.2,...]' format — no spaces
+            vec_str = '[' + ','.join(str(v) for v in vector.astype(np.float32).tolist()) + ']'
             cur = conn.cursor()
             cur.execute(
                 """INSERT INTO vjepa_vectors (camera_id, timestamp, vector, anomaly_score, change_score, prediction_error)
                    VALUES (%s, %s, %s::vector, %s, %s, %s)""",
-                (camera_id, timestamp, str(vec_list), anomaly_score, change_score, prediction_error))
+                (camera_id, timestamp, vec_str, anomaly_score, change_score, prediction_error))
         else:
             blob = vector.astype(np.float32).tobytes()
             conn.execute(
@@ -389,7 +389,8 @@ class TrioDB:
                                   top_k: int, exclude_recent: int) -> list[dict]:
         """pgvector cosine similarity search — single SQL query, uses HNSW index."""
         conn = self._get_conn()
-        vec_list = target.astype(np.float32).tolist()
+        # pgvector needs '[0.1,0.2,...]' format — no spaces after commas
+        vec_str = '[' + ','.join(str(v) for v in target.astype(np.float32).tolist()) + ']'
         cur = conn.cursor()
         # Exclude most recent N vectors, find top_k by cosine similarity
         # cosine distance = 1 - cosine_similarity, so lower <=> = more similar
@@ -403,7 +404,7 @@ class TrioDB:
               )
             ORDER BY vector <=> %s::vector
             LIMIT %s
-        """, (str(vec_list), camera_id, camera_id, exclude_recent, str(vec_list), top_k))
+        """, (vec_str, camera_id, camera_id, exclude_recent, vec_str, top_k))
         rows = cur.fetchall()
         return [
             {"timestamp": r[0].isoformat() if hasattr(r[0], 'isoformat') else str(r[0]),
