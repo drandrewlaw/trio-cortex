@@ -4,7 +4,7 @@ SOTA approach: continuously watch the video stream, detect foreground objects
 with OpenCV MOG2 (~1ms/frame), only trigger YOLO when motion is real.
 
 Architecture:
-  RTSP stream (10fps, low-res 640x360)
+  RTSP stream (10fps, 640x360 for detection; high-res grab for LPR/face)
     → MOG2 background subtraction (1ms/frame, learns sun/shadow/leaves)
     → Foreground detected? → YOLO confirmation (50ms)
     → YOLO count changed? → Grab high-res frame → VLM (33s)

@@ -218,7 +218,8 @@ class UnifiedPipeline:
     # ── Layer 5: Store (SQLite + disk) ──
 
     async def store(self, desc: str, jpeg: bytes, entities: dict,
-                    people: int, vehicles: int, change: str, severity: str):
+                    people: int, vehicles: int, change: str, severity: str,
+                    frame_bgr: np.ndarray = None):
         # Skip storing events with empty/meaningless descriptions
         if not desc or len(desc.strip()) < 30:
             logger.warning("Skipping event store: description too short (%d chars)", len(desc.strip()) if desc else 0)
@@ -252,14 +253,26 @@ class UnifiedPipeline:
         if entities.get("tracked_entities"):
             ent_data["tracked"] = entities["tracked_entities"]
 
-        # Build context_json
-        from cortex.context import get_context
-        ctx = get_context(self.camera_id)
-        ctx_data = {}
-        if ctx and ctx.weather:
-            ctx_data["weather"] = ctx.weather
-        if ctx and ctx.local_time:
-            ctx_data["local_time"] = ctx.local_time
+        # Build context_json — use rich context from build_context()
+        from cortex.context import build_context
+        try:
+            full_ctx = build_context(self.camera_id, self.camera_name)
+            ctx_data = {}
+            temporal = full_ctx.get("temporal", {})
+            if temporal.get("local_time"):
+                ctx_data["local_time"] = temporal["local_time"]
+                ctx_data["hour"] = temporal.get("hour")
+                ctx_data["is_daytime"] = temporal.get("is_daytime")
+            weather = full_ctx.get("weather", {})
+            if weather.get("condition"):
+                ctx_data["weather"] = f"{weather['condition']}, {weather.get('temp_c', '?')}°C"
+                ctx_data["weather_detail"] = weather
+            scene = full_ctx.get("scene", {})
+            if scene.get("type"):
+                ctx_data["scene_type"] = scene["type"]
+                ctx_data["location"] = scene.get("location", "")
+        except Exception:
+            ctx_data = {}
 
         # Get trigger reason from pipeline metrics
         trigger = change or ""
@@ -273,44 +286,17 @@ class UnifiedPipeline:
                 scene_type = baseline.learned_scene_type
 
         # LPR + Face detection BEFORE saving (so entities_json is complete in one write)
-        # Use highest resolution available: latest.jpg (full res) > jpeg param (may be 640x360)
+        # Use frame_bgr directly from pipeline (same resolution as YOLO — no bbox scaling needed)
         yolo_dets = entities.get("_yolo_detections", [])
-        frame_for_analysis = None
-        if yolo_dets:
-            # Try reading the saved high-res latest.jpg first
-            latest_path = str(Path(DB_PATH).parent / "frames" / self.camera_id / "latest.jpg")
+        frame_for_analysis = frame_bgr
+        if frame_for_analysis is None and jpeg and len(jpeg) > 100:
             try:
-                if os.path.exists(latest_path) and os.path.getsize(latest_path) > 1000:
-                    frame_for_analysis = cv2.imread(latest_path)
-                    if frame_for_analysis is not None:
-                        logger.info("  LPR/face: using high-res frame %dx%d", frame_for_analysis.shape[1], frame_for_analysis.shape[0])
+                frame_for_analysis = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
             except Exception:
                 pass
-            # Fallback to jpeg from pipeline
-            if frame_for_analysis is None and jpeg and len(jpeg) > 100:
-                try:
-                    frame_for_analysis = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
-                except Exception:
-                    pass
-            if frame_for_analysis is not None:
-                ah, aw = frame_for_analysis.shape[:2]
-                logger.info("  LPR/face check: %d dets, frame %dx%d", len(yolo_dets), aw, ah)
-                # Scale YOLO bboxes if frame is higher resolution than detection (640x360)
-                scale_x = aw / 640.0 if aw > 700 else 1.0
-                scale_y = ah / 360.0 if ah > 400 else 1.0
-                if scale_x > 1.1 or scale_y > 1.1:
-                    scaled_dets = []
-                    for d in yolo_dets:
-                        bbox = d.get("bbox", [])
-                        if len(bbox) == 4:
-                            scaled_dets.append({
-                                "bbox": [int(bbox[0]*scale_x), int(bbox[1]*scale_y), int(bbox[2]*scale_x), int(bbox[3]*scale_y)],
-                                "class": d.get("class", ""),
-                            })
-                        else:
-                            scaled_dets.append(d)
-                    yolo_dets = scaled_dets
-                    logger.info("  Scaled bboxes by %.1fx%.1f for high-res frame", scale_x, scale_y)
+        if frame_for_analysis is not None and yolo_dets:
+            ah, aw = frame_for_analysis.shape[:2]
+            logger.info("  LPR/face check: %d dets, frame %dx%d", len(yolo_dets), aw, ah)
 
             # LPR
             if vehicles > 0 and frame_for_analysis is not None:
@@ -851,9 +837,9 @@ class UnifiedPipeline:
             logger.info("  YOLO dets for LPR/face: %d (classes: %s)",
                         len(yolo_dets_raw), [d["class"] for d in yolo_dets_raw[:5]])
 
-        # Layer 6: Store
+        # Layer 6: Store (pass frame_bgr for LPR/face — avoids reading low-res JPEG back from disk)
         with m.measure("store"):
-            await self.store(desc, jpeg, entities, people, vehicles, change, severity)
+            await self.store(desc, jpeg, entities, people, vehicles, change, severity, frame_bgr=frame_bgr)
         m.increment("events_stored")
 
         # Record end-to-end latency
