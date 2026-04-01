@@ -59,10 +59,12 @@ class FfmpegHttpIngest:
         url: str,
         media_buffer: MediaBuffer,
         proxy_config: ProxyConfig | None = None,
+        headers: str | None = None,
     ) -> None:
         self._url = url
         self._media_buffer = media_buffer
         self._proxy_config = proxy_config
+        self._headers = headers
         self._worker: FfmpegDemuxWorker | None = None
         self._stop_event = threading.Event()
         self._reader_thread: threading.Thread | None = None
@@ -138,11 +140,13 @@ class FfmpegHttpIngest:
             if self._worker is not None:
                 self._worker.stop()
             proxy_url = _extract_proxy_url(metadata)
+            headers = self._headers
             self._worker = FfmpegDemuxWorker(
                 direct_url,
                 cmd_builder=lambda stream: build_http_demux_cmd(
                     stream,
                     proxy_url=proxy_url,
+                    headers=headers,
                 ),
                 subprocess_env=_build_subprocess_proxy_env(proxy_url),
             )

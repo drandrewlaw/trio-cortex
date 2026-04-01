@@ -1261,6 +1261,52 @@ async def run_hls(pipeline: UnifiedPipeline, hls_url: str, hours: float):
     await run_provider(pipeline, provider, buffer, hours, source_name=f"hls:{hls_url[:50]}")
 
 
+async def run_earthcam_v2(pipeline: UnifiedPipeline, cam_key: str, hours: float):
+    """EarthCam via new provider architecture with automatic HLS token refresh.
+
+    EarthCam HLS tokens expire every ~25 minutes. This function starts the
+    FfmpegHttpIngest provider and runs a background task that refreshes the
+    URL before the token expires.
+    """
+    from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
+    from earthcam_proxy import fetch_stream_url
+
+    initial_url = fetch_stream_url(cam_key)
+    if not initial_url:
+        logger.error("Cannot get initial stream URL for EarthCam %s", cam_key)
+        return
+
+    buffer, _settings = _make_buffer_and_settings()
+    earthcam_headers = "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n"
+    provider = FfmpegHttpIngest(initial_url, buffer, headers=earthcam_headers)
+
+    # Background token refresh — every 20 minutes (tokens expire at ~25-30min)
+    REFRESH_INTERVAL = 20 * 60  # 20 minutes
+
+    async def _token_refresher():
+        while True:
+            await asyncio.sleep(REFRESH_INTERVAL)
+            try:
+                new_url = fetch_stream_url(cam_key)
+                if new_url:
+                    provider.refresh_url(new_url)
+                    logger.info("EarthCam %s: HLS token refreshed", cam_key)
+                else:
+                    logger.warning("EarthCam %s: token refresh failed (no URL)", cam_key)
+            except Exception as e:
+                logger.warning("EarthCam %s: token refresh error: %s", cam_key, e)
+
+    refresh_task = asyncio.create_task(_token_refresher())
+    try:
+        await run_provider(pipeline, provider, buffer, hours, source_name=f"earthcam:{cam_key}")
+    finally:
+        refresh_task.cancel()
+        try:
+            await refresh_task
+        except asyncio.CancelledError:
+            pass
+
+
 async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, interval: int):
     """Video file source: read frames from a local file."""
     cap = cv2.VideoCapture(file_path)
@@ -1293,7 +1339,7 @@ async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, inte
 async def main():
     parser = argparse.ArgumentParser(description="Trio Cortex Unified Pipeline")
     parser.add_argument("--source", required=True,
-                        choices=["rtsp", "earthcam", "file", "youtube", "rtsp-legacy", "hls"])
+                        choices=["rtsp", "earthcam", "file", "youtube", "rtsp-legacy", "earthcam-legacy", "hls"])
     parser.add_argument("--camera-id", required=True)
     parser.add_argument("--camera-name", default="")
     parser.add_argument("--hours", type=float, default=4)
@@ -1342,6 +1388,10 @@ async def main():
             parser.error("--rtsp-url required for RTSP source")
         await run_rtsp(pipeline, args.rtsp_url, args.hours)
     elif args.source == "earthcam":
+        if not args.earthcam_id:
+            parser.error("--earthcam-id required for EarthCam source")
+        await run_earthcam_v2(pipeline, args.earthcam_id, args.hours)
+    elif args.source == "earthcam-legacy":
         if not args.earthcam_id:
             parser.error("--earthcam-id required for EarthCam source")
         await run_earthcam(pipeline, args.earthcam_id, args.hours, 0)

@@ -41,12 +41,14 @@ def build_http_demux_cmd(
     stream_url: str,
     proxy_url: str | None = None,
     *,
+    headers: str | None = None,
     low_latency: bool = False,
     probe_size_bytes: int = DEFAULT_HTTP_PROBE_SIZE_BYTES,
     analyze_duration_us: int = DEFAULT_HTTP_ANALYZE_DURATION_US,
 ) -> list[str]:
     """Build ffmpeg command for HTTP/HTTPS demuxing into MPEG-TS stdout."""
     proxy_args: list[str] = ["-http_proxy", proxy_url] if proxy_url else []
+    header_args: list[str] = ["-headers", headers] if headers else []
     base_low_latency_args = ["-fflags", "nobuffer", "-flags", "low_delay"]
     extra_low_latency_args: list[str] = []
     if low_latency:
@@ -63,6 +65,7 @@ def build_http_demux_cmd(
         "-loglevel",
         "error",
         *proxy_args,
+        *header_args,
         *base_low_latency_args,
         *extra_low_latency_args,
         "-i",
