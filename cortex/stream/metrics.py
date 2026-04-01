@@ -45,6 +45,11 @@ try:
     def update_stream_session_state_sync(camera_id: str, state: str):
         update_stream_session_state(camera_id, state)
 
+    stream_errors = Counter("trio_stream_errors", "Stream errors", ["camera_id"])
+
+    def record_stream_error(camera_id: str):
+        stream_errors.labels(camera_id=camera_id).inc()
+
 except ImportError:
     def record_frame_received(camera_id: str): pass
     def record_frame_dropped(camera_id: str): pass
@@ -56,3 +61,4 @@ except ImportError:
     def record_session_failed(): pass
     def update_stream_session_state(camera_id: str, state: str): pass
     def update_stream_session_state_sync(camera_id: str, state: str): pass
+    def record_stream_error(camera_id: str): pass
