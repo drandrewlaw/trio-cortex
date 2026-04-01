@@ -147,7 +147,7 @@ async def intelligence_digest(
 
     from cortex.digest import generate_digest
     inference_url = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
-    digest = generate_digest(camera_id, cam_name, db_path, inference_url)
+    digest = generate_digest(camera_id, cam_name, _get_db_path(), inference_url)
 
     return {
         "camera_id": camera_id,
