@@ -8,7 +8,7 @@ import time
 from cortex.stream.config import StreamSettings
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.providers.base import StreamProvider
-from cortex.stream.providers.ffmpeg_http import mpegts_contains_random_access
+from cortex.stream.providers.ffmpeg_http import mpegts_contains_decodable_keyframe
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ class RTSPProvider(StreamProvider):
                 self._media_buffer.append(
                     chunk,
                     captured_at=time.monotonic(),
-                    is_keyframe=mpegts_contains_random_access(chunk),
+                    is_keyframe=mpegts_contains_decodable_keyframe(chunk),
                 )
         except asyncio.CancelledError:
             raise

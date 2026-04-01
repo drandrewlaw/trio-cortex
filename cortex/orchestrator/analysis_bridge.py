@@ -3,21 +3,67 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 
+try:
+    from pipeline_unified import UnifiedPipeline
+except Exception:  # pragma: no cover - optional dependency at import time
+    UnifiedPipeline = None
+
 from cortex.stream.session import StreamSession
 from cortex.stream.types import SessionState
 
 
 async def run_stream_session(pipeline, session: StreamSession) -> None:
-    """Run a pipeline on frames from a stream session until session closes."""
+    """Run analysis pipeline on frames from a stream session until it closes."""
     import logging
-    logger = logging.getLogger("trio.bridge")
-    logger.info("Analysis bridge: running pipeline for session %s", session.session_id)
-    # TODO: integrate with StreamSession frame delivery
-    # For now this is a placeholder — the actual frame loop depends on
-    # how the provider delivers frames to the session
-    while getattr(session, "state", None) == SessionState.ACTIVE:
-        await asyncio.sleep(1)
-    logger.info("Analysis bridge: session %s ended", session.session_id)
+
+    import cv2
+
+    from cortex.stream.exceptions import FrameCaptureError
+
+    logger = logging.getLogger("trio.pipeline")
+
+    buffer = session.media_buffer
+    if buffer is None:
+        logger.warning("Session %s has no media buffer, skipping analysis", session.session_id)
+        return
+
+    consecutive_failures = 0
+    max_consecutive_failures = 5
+
+    try:
+        while getattr(session, "state", None) == SessionState.ACTIVE:
+            try:
+                result = await buffer.get_frame(timeout_seconds=10.0)
+            except FrameCaptureError as exc:
+                consecutive_failures += 1
+                logger.warning(
+                    "Frame capture failed (%d/%d): %s",
+                    consecutive_failures,
+                    max_consecutive_failures,
+                    exc,
+                )
+                if consecutive_failures >= max_consecutive_failures:
+                    logger.error(
+                        "Too many consecutive frame capture failures, stopping analysis"
+                    )
+                    break
+                await asyncio.sleep(1.0)
+                continue
+
+            if result is None:
+                await asyncio.sleep(0.5)
+                continue
+
+            consecutive_failures = 0
+            frame_bgr, _timestamp = result
+
+            if pipeline is not None:
+                _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                await pipeline.process_frame(frame_bgr, jpeg_buf.tobytes())
+    finally:
+        if pipeline is not None and hasattr(pipeline, "finish"):
+            pipeline.finish()
+        logger.info("Analysis bridge: session %s ended", session.session_id)
 
 
 class AnalysisBridge:
@@ -25,6 +71,21 @@ class AnalysisBridge:
 
     def __init__(self):
         self._tasks: dict[str, asyncio.Task] = {}
+
+    @staticmethod
+    def _create_pipeline(camera_id: str):
+        """Create and initialize a UnifiedPipeline for analysis."""
+        import logging
+        logger = logging.getLogger("trio.bridge")
+        try:
+            if UnifiedPipeline is None:
+                raise RuntimeError("UnifiedPipeline unavailable")
+            pipeline = UnifiedPipeline(camera_id, camera_id)
+            pipeline.init_components()
+            return pipeline
+        except Exception:
+            logger.warning("Could not create UnifiedPipeline, running without analysis", exc_info=True)
+            return None
 
     async def attach(
         self,
@@ -38,7 +99,8 @@ class AnalysisBridge:
             if on_complete is not None:
                 on_complete(session.session_id)
             return session.session_id
-        task = asyncio.create_task(run_stream_session(None, session))
+        pipeline = self._create_pipeline(pipeline_id)
+        task = asyncio.create_task(run_stream_session(pipeline, session))
         self._tasks[session.session_id] = task
         task.add_done_callback(
             lambda completed_task: self._handle_task_done(

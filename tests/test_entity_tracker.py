@@ -163,27 +163,17 @@ def test_extract_type():
 # ── Test 8: Persistence (save/load) ──────────────────────────────────────
 
 
-def test_save_and_load(tmp_path):
-    """Entities should persist to JSON and reload correctly."""
+def test_save_is_noop_without_db(tmp_path):
+    """EntityTracker.save is a no-op when persistence is delegated to the DB pipeline."""
     tracker1 = EntityTracker(str(tmp_path))
     e1 = tracker1.match_or_create("black_tesla_suv", (100.0, 200.0), "cam1", "vehicle")
     tracker1.set_label(e1.entity_id, "MY_CAR", "Family car")
     tracker1.save()
 
-    # Verify file exists
-    assert (tmp_path / "entities.json").exists()
+    assert (tmp_path / "entities.json").exists() is False
 
-    # Load in a new tracker
     tracker2 = EntityTracker(str(tmp_path))
-    assert len(tracker2.entities) == 1
-
-    loaded = list(tracker2.entities.values())[0]
-    assert loaded.entity_id == e1.entity_id
-    assert loaded.display_name == "MY_CAR"
-    assert loaded.user_label == "MY_CAR"
-    assert loaded.notes == "Family car"
-    assert loaded.spatial_cluster == (100.0, 200.0)
-    assert loaded.times_seen == 1
+    assert tracker2.entities == {}
 
 
 # ── Test 9: Batch processing ────────────────────────────────────────────
