@@ -226,13 +226,16 @@ def test_analysis_job_ids_clear_when_pipeline_finishes(monkeypatch) -> None:
         del pipeline, session
         return None
 
-    monkeypatch.setattr("cortex.orchestrator.analysis_bridge.UnifiedPipeline", FakePipeline)
+    monkeypatch.setattr(
+        "cortex.orchestrator.analysis_bridge.AnalysisBridge._create_pipeline",
+        staticmethod(lambda cid: FakePipeline(cid, cid)),
+    )
     monkeypatch.setattr("cortex.orchestrator.analysis_bridge.run_stream_session", done_immediately)
 
     async def run():
         session = await orchestrator.create_session("https://youtube.com/watch?v=abc")
         await orchestrator.attach_analysis(session.session_id, "cam-finished")
-        await asyncio.sleep(0)
+        await asyncio.sleep(0.1)
         assert session.analysis_job_ids == []
 
     asyncio.run(run())
