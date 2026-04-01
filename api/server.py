@@ -75,6 +75,7 @@ def create_app() -> FastAPI:
         chat,
         entities,
         events,
+        ingest,
         insights,
         intelligence,
         metrics,
@@ -97,10 +98,10 @@ def create_app() -> FastAPI:
     app.include_router(auto_alerts.router)
     app.include_router(chat.router)
     app.include_router(system_metrics.router)
+    app.include_router(ingest.router)
 
-    # ── Include trio-core inference router ─────────────────────────────────
-    # This allows the cortex server to also serve inference endpoints,
-    # so a single server handles both application and inference APIs.
+    # ── Include trio-core inference router (legacy, optional) ──────────────
+    # Only needed when trio-core is installed locally for backward compat.
     try:
         from trio_core.api.routers import inference
         app.include_router(inference.router)

@@ -137,17 +137,44 @@ class UnifiedPipeline:
                      len(baseline.known_vehicles),
                      sum(1 for v in baseline.known_vehicles if v.is_regular))
 
-    # ── Layer 1: Detect (YOLO via trio-core API) ──
+    # ── Layer 1: Detect (YOLO — local in cortex) ──
+
+    _yolo = None
 
     def detect(self, frame_bgr: np.ndarray) -> dict:
-        import httpx
-        _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        b64 = base64.b64encode(jpeg_buf.tobytes()).decode()
+        if UnifiedPipeline._yolo is None:
+            from cortex.counter import PeopleCounter
+            import os
+            from pathlib import Path
+            model_path = os.environ.get("TRIO_YOLO_MODEL")
+            if not model_path:
+                for candidate in [
+                    Path(__file__).parent / "models" / "yolov10n" / "onnx" / "model.onnx",
+                    Path(__file__).parent.parent / "trio-core" / "models" / "yolov10n" / "onnx" / "model.onnx",
+                ]:
+                    if candidate.exists():
+                        model_path = str(candidate)
+                        break
+            if model_path:
+                UnifiedPipeline._yolo = PeopleCounter(model_path=model_path, tiled=True, confidence=0.25, correction_factor=1.6)
+                logger.info("YOLO loaded: %s", model_path)
+            else:
+                logger.warning("YOLO model not found, detection disabled")
+                return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops_b64": []}
         try:
-            resp = httpx.post(f"{INFERENCE_URL}/api/inference/detect",
-                              json={"image_b64": b64}, timeout=30)
-            resp.raise_for_status()
-            return resp.json()
+            result = UnifiedPipeline._yolo.process(frame_bgr)
+            by_class = result.by_class or {}
+            people = by_class.get("person", 0)
+            vehicles = sum(by_class.get(c, 0) for c in ("car", "truck", "bus", "motorcycle", "bicycle"))
+            crops = [{"bbox": list(c.bbox), "class": c.class_name,
+                      "confidence": round(c.confidence, 2)}
+                     for c in result.new_crops]
+            return {
+                "people_count": people,
+                "vehicle_count": vehicles,
+                "by_class": by_class,
+                "crops_b64": crops,
+            }
         except Exception as e:
             logger.warning("YOLO detect failed: %s", e)
             return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops_b64": []}
