@@ -69,14 +69,10 @@ def _get_store(request: Request):
     return store
 
 
-def _generate_summary_with_gemini(report: dict) -> str:
-    """Call Gemini to generate a daily summary. Returns empty string on failure."""
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        return ""
+def _generate_summary_with_llm(report: dict) -> str:
+    """Call LLM to generate a daily summary. Returns empty string on failure."""
     try:
-        from google import genai
-        client = genai.Client(api_key=api_key)
+        from cortex.llm import llm_complete
 
         prompt = (
             f"Summarize this security camera daily report in 2-3 sentences.\n"
@@ -89,14 +85,9 @@ def _generate_summary_with_gemini(report: dict) -> str:
             descs = [a["description"] for a in report["anomalies"][:10]]
             prompt += "Alert descriptions:\n" + "\n".join(f"- {d}" for d in descs) + "\n"
 
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config={"temperature": 0.3, "max_output_tokens": 256},
-        )
-        return response.text or ""
+        return llm_complete(prompt, temperature=0.3, max_tokens=256)
     except Exception as e:
-        logger.warning("Gemini summary generation failed: %s", e)
+        logger.warning("LLM summary generation failed: %s", e)
         return ""
 
 
@@ -136,7 +127,7 @@ async def daily_report(
     report = await store.daily_report(date_str, camera_id)
 
     # Generate summary
-    gemini_summary = _generate_summary_with_gemini(report)
+    gemini_summary = _generate_summary_with_llm(report)
     report["summary"] = gemini_summary if gemini_summary else _stats_summary(report)
 
     return DailyReport(**report)
@@ -156,7 +147,7 @@ async def export_report(
         date_str = date.today().isoformat()
 
     report = await store.daily_report(date_str, camera_id)
-    gemini_summary = _generate_summary_with_gemini(report)
+    gemini_summary = _generate_summary_with_llm(report)
     summary = gemini_summary if gemini_summary else _stats_summary(report)
 
     # Build text report

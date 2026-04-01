@@ -312,26 +312,18 @@ Translate this into a structured JSON config with these fields:
 Return ONLY valid JSON, no explanation."""
 
 
-async def _call_gemini(intent: str) -> dict:
-    """Call Gemini API to translate natural language intent to structured config."""
-    import httpx
-
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        logger.warning("GEMINI_API_KEY not set, returning default intent config")
-        return dict(DEFAULT_INTENT_CONFIG)
+async def _call_llm_intent(intent: str) -> dict:
+    """Call LLM to translate natural language intent to structured config."""
+    from cortex.llm import allm_complete
 
     prompt = _GEMINI_SYSTEM_PROMPT.replace("{user_intent}", intent)
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(url, json=payload, headers={"x-goog-api-key": api_key})
-        resp.raise_for_status()
+    try:
+        text = await allm_complete(prompt, temperature=0.3, max_tokens=512)
+    except ValueError:
+        logger.warning("LLM_API_KEY not set, returning default intent config")
+        return dict(DEFAULT_INTENT_CONFIG)
 
-    data = resp.json()
-    text = data["candidates"][0]["content"]["parts"][0]["text"]
-    # Strip markdown code fences if present
     text = text.strip()
     if text.startswith("```"):
         text = text.split("\n", 1)[1] if "\n" in text else text[3:]
@@ -401,7 +393,7 @@ async def configure_intent(request: Request, camera_id: str, body: IntentRequest
         config = dict(DEFAULT_INTENT_CONFIG)
     else:
         try:
-            config = await _call_gemini(intent_text)
+            config = await _call_llm_intent(intent_text)
         except Exception as exc:
             logger.error("Gemini call failed for camera %s: %s", camera_id, exc)
             config = dict(DEFAULT_INTENT_CONFIG)
@@ -534,35 +526,16 @@ Return ONLY valid JSON:
 
 async def _auto_detect_scene(source_url: str) -> dict:
     """Capture a frame and use Gemini to auto-detect scene type and configure intent."""
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        logger.warning("GEMINI_API_KEY not set — using default scene config")
-        return dict(DEFAULT_INTENT_CONFIG)
-
     try:
         # Capture one frame
         jpeg_bytes = await _capture_snapshot(source_url)
 
-        import base64
-        b64_image = base64.b64encode(jpeg_bytes).decode()
-
-        from google import genai
-        client = genai.Client(api_key=api_key)
-
-        response = await asyncio.to_thread(
-            lambda: client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=[{
-                    "parts": [
-                        {"text": _SCENE_DETECT_PROMPT},
-                        {"inline_data": {"mime_type": "image/jpeg", "data": b64_image}},
-                    ]
-                }],
-                config={"temperature": 0.2, "max_output_tokens": 512},
-            )
+        from cortex.llm import allm_complete_vision
+        text = await allm_complete_vision(
+            _SCENE_DETECT_PROMPT, jpeg_bytes,
+            temperature=0.2, max_tokens=512,
         )
-
-        text = response.text.strip() if response.text else ""
+        text = text.strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[1] if "\n" in text else text[3:]
         if text.endswith("```"):

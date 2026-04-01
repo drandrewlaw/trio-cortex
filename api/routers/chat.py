@@ -13,7 +13,6 @@ logger = logging.getLogger("trio.console.chat")
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
-GEMINI_MODEL = "gemini-2.0-flash"
 
 # ---------------------------------------------------------------------------
 # System prompts — persona-specific
@@ -103,12 +102,6 @@ class ChatResponse(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _get_client():
-    from google import genai
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY not set")
-    return genai.Client(api_key=api_key)
 
 
 def _parse_time_range(hours: float) -> tuple[str, str]:
@@ -222,8 +215,9 @@ def _needs_event_detail(message: str) -> bool:
         "what happened", "show me", "tell me about", "details",
         "when did", "how many", "list", "today", "yesterday",
         "this morning", "tonight", "last night", "specific",
+        "summarize", "summary", "footage", "activity", "recap",
         "发生了什么", "几点", "今天", "昨天", "详细", "列出", "多少",
-        "什么时候", "有没有", "看到了什么",
+        "什么时候", "有没有", "看到了什么", "总结", "概括",
     ]
     msg_lower = message.lower()
     return any(kw in msg_lower for kw in detail_keywords)
@@ -303,27 +297,28 @@ async def chat(req: ChatRequest, request: Request):
         except Exception:
             pass
 
-    # 4. Build final prompt
+    # 4. Build final prompt — bail early if no data at all
+    has_data = bool(intel_context.strip()) or bool(events)
+    if not has_data and _needs_event_detail(req.message):
+        return ChatResponse(
+            reply="No camera events or intelligence data available yet. Once streams are running and observations are recorded, I'll be able to answer questions about the footage.",
+            referenced_events=[],
+            events_searched=0,
+        )
+
     prompt = f"{intel_context}{event_context}{insights_context}\n\nUser: {req.message}"
 
-    # 5. Call Gemini
+    # 5. Call LLM
     system_prompt = SYSTEM_PROMPTS.get(persona, SYSTEM_PROMPTS["security"])
     try:
-        client = _get_client()
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config={
-                "system_instruction": system_prompt,
-                "temperature": 0.3,
-                "max_output_tokens": 1024,
-            },
-        )
-        reply = response.text or "I couldn't generate a response."
+        from cortex.llm import llm_complete
+        reply = llm_complete(prompt, system=system_prompt, temperature=0.3, max_tokens=1024)
+        if not reply:
+            reply = "I couldn't generate a response."
     except ValueError as e:
         reply = f"Chat not configured: {e}"
     except Exception as e:
-        logger.exception("Gemini API error")
+        logger.exception("LLM API error")
         reply = f"Error communicating with AI: {e}"
 
     # 6. Find referenced events

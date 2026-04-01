@@ -462,9 +462,13 @@ async def executive_summary(
         f"{data_summary}"
     )
 
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        # Fallback: return structured data without AI summary
+    try:
+        from cortex.llm import llm_complete
+        summary_text = llm_complete(prompt, temperature=0.4, max_tokens=2048)
+        if not summary_text:
+            summary_text = _generate_fallback_summary(demo, vehi, behav, "investment")
+    except ValueError:
+        # No API key
         return {
             "summary": _generate_fallback_summary(demo, vehi, behav, "investment"),
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -474,19 +478,8 @@ async def executive_summary(
             "vehicles": vehi,
             "behavioral": behav,
         }
-
-    try:
-        from google import genai
-
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config={"temperature": 0.4, "max_output_tokens": 2048},
-        )
-        summary_text = response.text or "Summary generation failed."
     except Exception as e:
-        logger.warning("Gemini executive summary failed: %s", e)
+        logger.warning("LLM executive summary failed: %s", e)
         summary_text = _generate_fallback_summary(demo, vehi, behav, "investment")
 
     return {
@@ -548,16 +541,6 @@ def _generate_fallback_summary(
     return " ".join(lines)
 
 
-# ── Gemini client (shared with chat.py pattern) ─────────────────────────────
-
-def _get_gemini_client():
-    """Get Gemini client (lazy init)."""
-    from google import genai
-
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY not set")
-    return genai.Client(api_key=api_key)
 
 
 # ── Auto-report helpers ──────────────────────────────────────────────────────
@@ -857,16 +840,13 @@ async def auto_report(
         },
     }
 
-    # Call Gemini
+    # Call LLM
     try:
-        client = _get_gemini_client()
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config={"temperature": 0.4, "max_output_tokens": 4096},
-        )
-        report_text = response.text or "Report generation failed."
-        model_used = GEMINI_MODEL
+        from cortex.llm import llm_complete, _get_model
+        report_text = llm_complete(prompt, temperature=0.4, max_tokens=4096)
+        if not report_text:
+            report_text = "Report generation failed."
+        model_used = _get_model()
     except ValueError:
         # No API key — return structured fallback
         report_text = _generate_fallback_summary(demo, vehi, data["behav"], report_type)
