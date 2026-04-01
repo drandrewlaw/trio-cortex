@@ -24,6 +24,13 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
 
+      - name: Write env file
+        run: |
+          echo "$DEPLOY_ENV" | ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
+            "cat > /etc/trio-cortex.env && chmod 600 /etc/trio-cortex.env"
+        env:
+          DEPLOY_ENV: ${{ secrets.DEPLOY_ENV }}
+
       - name: Deploy code
         run: |
           rsync -az \

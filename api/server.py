@@ -18,6 +18,13 @@ import logging
 import os
 import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+# Load .env from repo root (local dev); production uses /etc/trio-cortex.env via systemd
+_env_file = Path(__file__).resolve().parent.parent / ".env"
+if _env_file.exists():
+    from dotenv import load_dotenv
+    load_dotenv(_env_file)
 
 import uvicorn
 from fastapi import FastAPI
