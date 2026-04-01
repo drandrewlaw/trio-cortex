@@ -69,7 +69,8 @@ def test_finished_task_is_removed_and_calls_completion_callback(monkeypatch) -> 
 
     async def run():
         await bridge.attach(session, on_complete=completed.append)
-        await asyncio.sleep(0)
+        # Give the background task time to run _init_and_run → to_thread → done_immediately
+        await asyncio.sleep(0.1)
         assert bridge.is_attached("sess-finished") is False
 
     asyncio.run(run())

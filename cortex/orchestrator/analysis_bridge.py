@@ -99,8 +99,11 @@ class AnalysisBridge:
             if on_complete is not None:
                 on_complete(session.session_id)
             return session.session_id
-        pipeline = self._create_pipeline(pipeline_id)
-        task = asyncio.create_task(run_stream_session(pipeline, session))
+        async def _init_and_run():
+            pipeline = await asyncio.to_thread(self._create_pipeline, pipeline_id)
+            await run_stream_session(pipeline, session)
+
+        task = asyncio.create_task(_init_and_run())
         self._tasks[session.session_id] = task
         task.add_done_callback(
             lambda completed_task: self._handle_task_done(

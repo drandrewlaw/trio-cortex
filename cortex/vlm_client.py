@@ -110,24 +110,37 @@ def _describe_openai(image_b64: str, prompt: str, max_tokens: int = 512,
     ]
 
     try:
-        resp = httpx.post(
-            f"{VLM_API_BASE}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {VLM_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": VLM_MODEL,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-            },
-            timeout=120,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        # Auto-detect API format: OpenAI (/v1) vs trio-core (/api/inference)
+        if "/v1" in VLM_API_BASE:
+            # OpenAI-compatible (rapid-mlx, DashScope, etc.)
+            resp = httpx.post(
+                f"{VLM_API_BASE}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {VLM_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": VLM_MODEL,
+                    "messages": messages,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                },
+                timeout=120,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            text = data["choices"][0]["message"]["content"]
+        else:
+            # trio-core inference API (Vast.ai, local trio-core)
+            resp = httpx.post(
+                f"{VLM_API_BASE}/api/inference/describe",
+                json={"image_b64": image_b64, "prompt": prompt},
+                timeout=120,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            text = data.get("description", data.get("text", ""))
 
-        text = data["choices"][0]["message"]["content"]
         text = _strip_thinking(text)
 
         latency = (time.time() - t0) * 1000

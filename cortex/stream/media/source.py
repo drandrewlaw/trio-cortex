@@ -22,6 +22,7 @@ class MediaBuffer:
         *,
         session_id: str | None = None,
         provider_type: str | None = None,
+        input_format: str = "mpegts",
     ) -> None:
         self._ring = CompressedRingBuffer(max_seconds=max_seconds, max_bytes=max_bytes)
         self._consumer_count = 0
@@ -30,6 +31,7 @@ class MediaBuffer:
         self._frame_height = 720
         self._session_id = session_id
         self._provider_type = provider_type
+        self._input_format = input_format
 
     def append(self, payload: bytes, captured_at: float, is_keyframe: bool) -> None:
         self._ring.append(payload, captured_at=captured_at, is_keyframe=is_keyframe)
@@ -39,14 +41,33 @@ class MediaBuffer:
             total_bytes, _, _ = self._ring.snapshot()
             update_buffer_bytes(self._session_id, total_bytes)
 
+    # Minimum payload size for ffmpeg to probe MPEG-TS codec parameters.
+    _MIN_DECODABLE_BYTES = 32 * 1024
+
     def _current_payload(self, duration_seconds: float) -> bytes:
         gop = self._ring.slice_latest_gop()
         if gop:
-            return gop
-        return self._ring.slice_last_seconds(
+            if self._input_format == "h264":
+                # Raw H.264 (WebRTC): the GOP must start at a keyframe with
+                # SPS/PPS — return it directly; no fallback to time-based
+                # slicing which would give ffmpeg delta-only data it can't decode.
+                return gop
+            if len(gop) >= self._MIN_DECODABLE_BYTES:
+                return gop
+        if self._input_format == "h264":
+            # No keyframe-backed GOP yet — return empty so the caller
+            # back-pressures and waits for new data instead of sending
+            # un-decodable delta frames.
+            return b""
+        # MPEG-TS fallback: use a wider time window so ffmpeg gets enough
+        # PAT/PMT/SPS/PPS headers to probe codec parameters.
+        wider = self._ring.slice_last_seconds(
             duration_seconds=duration_seconds,
             align_to_keyframe=True,
         )
+        if len(wider) >= len(gop or b""):
+            return wider
+        return gop or b""
 
     async def get_frame(self, timeout_seconds: float = 10.0) -> tuple[np.ndarray, float] | None:
         deadline = time.monotonic() + timeout_seconds
@@ -71,6 +92,7 @@ class MediaBuffer:
                             timeout_seconds,
                             max(remaining_for_decode, 0.5),
                         ),
+                        input_format=self._input_format,
                     )
                     return frame, last_ts if last_ts is not None else time.monotonic()
                 except FrameCaptureError as exc:
