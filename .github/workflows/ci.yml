@@ -18,7 +18,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install -q ruff
+          pip install -q ruff pytest pytest-asyncio pytest-timeout
           pip install -q -r deploy/requirements-server.txt
 
       - name: Lint
@@ -26,3 +26,13 @@ jobs:
 
       - name: Import check
         run: python -c "from api.server import create_app; print('Import OK')"
+
+      - name: Tests
+        run: |
+          python -m pytest tests/ -x -q \
+            --ignore=tests/e2e_whip_test.py \
+            --timeout=30 \
+            -k "not whip_ingest and not whip_lifecycle and not whip_sdp and not whip_endpoint"
+        env:
+          TRIO_DB_PATH: /tmp/trio_test.db
+          TRIO_INFERENCE_URL: ""
