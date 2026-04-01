@@ -1189,6 +1189,78 @@ async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, in
         pipeline.finish()
 
 
+async def run_provider(pipeline: UnifiedPipeline, provider, buffer, hours: float, source_name: str = ""):
+    """Generic source adapter for new-style StreamProviders.
+
+    Works with RTSPProvider, FfmpegHttpIngest, YouTubeProvider — any provider
+    that pushes frames into a MediaBuffer.
+    """
+    end_time = time.time() + hours * 3600
+    logger.info("Provider source started: %s (%.1f hours)", source_name, hours)
+
+    await provider.start()
+    frame_count = 0
+
+    try:
+        while time.time() < end_time:
+            result = await buffer.get_frame(timeout_seconds=30)
+            if result is None:
+                if not provider.is_connected():
+                    logger.warning("Provider disconnected, waiting for reconnect...")
+                    await asyncio.sleep(5)
+                continue
+
+            frame_bgr, timestamp = result
+            _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            jpeg = jpeg_buf.tobytes()
+            frame_count += 1
+
+            await pipeline.process_frame(frame_bgr, jpeg)
+
+            if frame_count % 100 == 0:
+                logger.info("Provider %s: %d frames processed", source_name, frame_count)
+    except asyncio.CancelledError:
+        logger.info("Provider %s cancelled after %d frames", source_name, frame_count)
+    finally:
+        await provider.stop()
+        await buffer.release()
+        pipeline.finish()
+        logger.info("Provider %s finished: %d frames total", source_name, frame_count)
+
+
+def _make_buffer_and_settings():
+    """Create MediaBuffer + StreamSettings for new-style providers."""
+    from cortex.stream.config import StreamSettings
+    from cortex.stream.media.source import MediaBuffer
+    settings = StreamSettings()
+    buffer = MediaBuffer(max_seconds=15.0, max_bytes=8_000_000)
+    return buffer, settings
+
+
+async def run_youtube(pipeline: UnifiedPipeline, youtube_url: str, hours: float):
+    """YouTube Live source via new provider architecture."""
+    from cortex.stream.providers.youtube import YouTubeProvider
+    buffer, settings = _make_buffer_and_settings()
+    provider = YouTubeProvider(youtube_url, buffer, settings)
+    await run_provider(pipeline, provider, buffer, hours, source_name=f"youtube:{youtube_url[:50]}")
+
+
+async def run_rtsp_v2(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
+    """RTSP source via new provider architecture."""
+    from cortex.stream.providers.rtsp import RTSPProvider
+    buffer, settings = _make_buffer_and_settings()
+    provider = RTSPProvider(rtsp_url, buffer, settings)
+    await run_provider(pipeline, provider, buffer, hours, source_name=f"rtsp-v2:{rtsp_url[:50]}")
+
+
+async def run_hls(pipeline: UnifiedPipeline, hls_url: str, hours: float):
+    """HLS/HTTP source via new provider architecture."""
+    from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
+    buffer, _settings = _make_buffer_and_settings()
+    provider = FfmpegHttpIngest(hls_url, buffer)
+    await run_provider(pipeline, provider, buffer, hours, source_name=f"hls:{hls_url[:50]}")
+
+
 async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, interval: int):
     """Video file source: read frames from a local file."""
     cap = cv2.VideoCapture(file_path)
@@ -1220,7 +1292,8 @@ async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, inte
 
 async def main():
     parser = argparse.ArgumentParser(description="Trio Cortex Unified Pipeline")
-    parser.add_argument("--source", required=True, choices=["rtsp", "earthcam", "file"])
+    parser.add_argument("--source", required=True,
+                        choices=["rtsp", "earthcam", "file", "youtube", "rtsp-v2", "hls"])
     parser.add_argument("--camera-id", required=True)
     parser.add_argument("--camera-name", default="")
     parser.add_argument("--hours", type=float, default=4)
@@ -1230,6 +1303,8 @@ async def main():
     parser.add_argument("--rtsp-url", help="RTSP URL")
     parser.add_argument("--earthcam-id", help="EarthCam camera key")
     parser.add_argument("--file", help="Video file path")
+    parser.add_argument("--youtube-url", help="YouTube video/live URL")
+    parser.add_argument("--hls-url", help="HLS/HTTP stream URL")
 
     args = parser.parse_args()
 
@@ -1262,10 +1337,24 @@ async def main():
         if not args.rtsp_url:
             parser.error("--rtsp-url required for RTSP source")
         await run_rtsp(pipeline, args.rtsp_url, args.hours)
+    elif args.source == "rtsp-v2":
+        if not args.rtsp_url:
+            parser.error("--rtsp-url required for RTSP source")
+        await run_rtsp_v2(pipeline, args.rtsp_url, args.hours)
     elif args.source == "earthcam":
         if not args.earthcam_id:
             parser.error("--earthcam-id required for EarthCam source")
         await run_earthcam(pipeline, args.earthcam_id, args.hours, 0)
+    elif args.source == "youtube":
+        url = args.youtube_url
+        if not url:
+            parser.error("--youtube-url required for YouTube source")
+        await run_youtube(pipeline, url, args.hours)
+    elif args.source == "hls":
+        url = args.hls_url
+        if not url:
+            parser.error("--hls-url required for HLS source")
+        await run_hls(pipeline, url, args.hours)
     elif args.source == "file":
         if not args.file:
             parser.error("--file required for file source")
