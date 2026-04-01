@@ -110,7 +110,11 @@ class UnifiedPipeline:
             else:
                 _device = "cpu"
             self._vjepa_device = _device
-            encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', force_reload=False)
+            # Try local cache first (offline), fallback to GitHub download
+            try:
+                encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', source='local')
+            except Exception:
+                encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', force_reload=False)
             self.vjepa_encoder = encoder.to(_device).eval()
             # Predictor uses mask-based API (training objective), not suitable for direct temporal prediction.
             # Instead we use exponential moving average on encoder vectors for temporal prediction.
