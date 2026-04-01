@@ -102,8 +102,16 @@ class UnifiedPipeline:
         try:
             import torch
             from torchvision import transforms
+            # Auto-detect device: MPS (Apple) > CUDA (NVIDIA) > CPU
+            if torch.backends.mps.is_available():
+                _device = "mps"
+            elif torch.cuda.is_available():
+                _device = "cuda"
+            else:
+                _device = "cpu"
+            self._vjepa_device = _device
             encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', force_reload=False)
-            self.vjepa_encoder = encoder.to("mps").eval()
+            self.vjepa_encoder = encoder.to(_device).eval()
             # Predictor uses mask-based API (training objective), not suitable for direct temporal prediction.
             # Instead we use exponential moving average on encoder vectors for temporal prediction.
             # Higher resolution for high-res cameras (more spatial detail in V-JEPA vectors)
@@ -466,7 +474,7 @@ class UnifiedPipeline:
             return None
 
         # Stack 16 frames into video tensor: (1, 3, 16, 384, 384)
-        video = torch.stack(self.vjepa_frame_buffer, dim=1).unsqueeze(0).to("mps")
+        video = torch.stack(self.vjepa_frame_buffer, dim=1).unsqueeze(0).to(self._vjepa_device)
         with torch.no_grad():
             feat = self.vjepa_encoder(video)
         return feat.mean(dim=1).squeeze(0).cpu()  # 768-dim vector
