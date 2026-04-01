@@ -7,6 +7,9 @@ dist/
 build/
 *.egg
 
+# Environment (secrets)
+.env
+
 # Virtual environment
 .venv/
 venv/
