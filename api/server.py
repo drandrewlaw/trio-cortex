@@ -23,23 +23,98 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
 from api.store import EventStore
+from cortex.stream.exceptions import (
+    MaxSessionsReached,
+    SessionNotFound,
+    StreamError,
+    StreamResolutionError,
+    WHIPNegotiationError,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("trio.cortex")
 
 
+def register_stream_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(SessionNotFound)
+    async def session_not_found_handler(request: Request, exc: SessionNotFound) -> JSONResponse:
+        del request
+        return JSONResponse(status_code=404, content={"error": str(exc)})
+
+    @app.exception_handler(MaxSessionsReached)
+    async def max_sessions_handler(request: Request, exc: MaxSessionsReached) -> JSONResponse:
+        del request
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+
+    @app.exception_handler(WHIPNegotiationError)
+    async def whip_error_handler(request: Request, exc: WHIPNegotiationError) -> JSONResponse:
+        del request
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+    @app.exception_handler(StreamResolutionError)
+    async def resolution_error_handler(request: Request, exc: StreamResolutionError) -> JSONResponse:
+        del request
+        return JSONResponse(status_code=502, content={"error": str(exc)})
+
+    @app.exception_handler(StreamError)
+    async def stream_error_handler(request: Request, exc: StreamError) -> JSONResponse:
+        del request
+        return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize event store on startup, close on shutdown."""
+    """Initialize event store and stream subsystem on startup."""
     # DB path: use trio-core's data directory (shared with pipelines)
     db_path = os.environ.get("TRIO_DB_PATH",
         os.path.join(os.path.dirname(__file__), "..", "..", "trio-core", "data", "trio_console.db"))
     store = EventStore(db_path=db_path)
     await store.init()
     app.state.event_store = store
+
+    # ── Stream subsystem ─────────────────────────────────────────────────
+    try:
+        from cortex.db import TrioDB
+        from cortex.stream.config import StreamSettings
+        from cortex.stream.manager import StreamManager
+        from cortex.orchestrator.analysis_bridge import AnalysisBridge
+        from cortex.orchestrator.stream_orchestrator import StreamOrchestrator
+
+        stream_settings = StreamSettings()
+        trio_db = TrioDB(db_path)
+        stream_manager = StreamManager(stream_settings, db=trio_db)
+        bridge = AnalysisBridge()
+        orchestrator = StreamOrchestrator(stream_manager, bridge, stream_settings)
+
+        app.state.stream_settings = stream_settings
+        app.state.stream_manager = stream_manager
+        app.state.stream_orchestrator = orchestrator
+        app.state.trio_db = trio_db
+
+        await orchestrator.startup()
+        logger.info("Stream subsystem initialized")
+    except Exception:
+        logger.warning("Stream subsystem failed to initialize", exc_info=True)
+
     logger.info("Cortex application server ready — event store loaded")
     yield
+
+    # ── Shutdown ─────────────────────────────────────────────────────────
+    if hasattr(app.state, "stream_orchestrator"):
+        try:
+            await app.state.stream_orchestrator.shutdown()
+            await app.state.stream_manager.flush_persistence()
+        except Exception:
+            logger.warning("Stream shutdown error", exc_info=True)
+    if hasattr(app.state, "trio_db"):
+        try:
+            app.state.trio_db.close()
+        except Exception:
+            pass
     await store.close()
 
 
@@ -101,6 +176,8 @@ def create_app() -> FastAPI:
     app.include_router(system_metrics.router)
     app.include_router(ingest.router)
     app.include_router(stream.router)
+
+    register_stream_error_handlers(app)
 
     # ── Include trio-core inference router (legacy, optional) ──────────────
     # Only needed when trio-core is installed locally for backward compat.

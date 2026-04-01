@@ -5,51 +5,142 @@ All functions accept *args/*kwargs to tolerate caller signature variations.
 """
 
 try:
-    from prometheus_client import Counter, Gauge, Histogram
+    from prometheus_client import Counter, Gauge, Histogram, REGISTRY
 
-    frames_received = Counter("trio_stream_frames_received", "Frames received", ["camera_id"])
-    frames_dropped = Counter("trio_stream_frames_dropped", "Frames dropped", ["camera_id"])
-    buffer_bytes = Gauge("trio_stream_buffer_bytes", "Buffer size bytes", ["camera_id"])
-    frame_latency = Histogram("trio_stream_frame_latency", "Frame processing latency", ["camera_id"])
-    sessions_created = Counter("trio_stream_sessions_created", "Sessions created")
-    sessions_closed = Counter("trio_stream_sessions_closed", "Sessions closed")
-    sessions_failed = Counter("trio_stream_sessions_failed", "Sessions failed")
-    stream_errors = Counter("trio_stream_errors", "Stream errors", ["camera_id"])
-    session_state_gauge = Gauge("trio_stream_session_state", "Session state", ["camera_id", "state"])
+    frames_received = None
+    frames_dropped = None
+    buffer_bytes = None
+    frame_latency = None
+    sessions_total = None
+    sessions_active = None
+    session_duration = None
+    stream_errors = None
+    session_state_gauge = None
 
-    def record_frame_received(camera_id: str, *a, **kw):
-        frames_received.labels(camera_id=camera_id).inc()
+    def _normalize_label(value) -> str:
+        if hasattr(value, "value"):
+            return str(value.value)
+        return str(value)
 
-    def record_frame_dropped(camera_id: str, *a, **kw):
-        frames_dropped.labels(camera_id=camera_id).inc()
+    def _init_metrics() -> None:
+        global frames_received
+        global frames_dropped
+        global buffer_bytes
+        global frame_latency
+        global sessions_total
+        global sessions_active
+        global session_duration
+        global stream_errors
+        global session_state_gauge
 
-    def update_buffer_bytes(camera_id: str, nbytes: int, *a, **kw):
-        buffer_bytes.labels(camera_id=camera_id).set(nbytes)
+        frames_received = Counter(
+            "cortex_stream_frames_received",
+            "Frames received",
+            ["provider_type"],
+        )
+        frames_dropped = Counter(
+            "cortex_stream_frames_dropped",
+            "Frames dropped",
+            ["provider_type"],
+        )
+        buffer_bytes = Gauge(
+            "cortex_stream_buffer_bytes",
+            "Buffer size bytes",
+            ["session_id"],
+        )
+        frame_latency = Histogram(
+            "cortex_stream_frame_latency_seconds",
+            "Frame processing latency",
+            ["provider_type"],
+        )
+        sessions_total = Counter(
+            "cortex_stream_sessions_total",
+            "Stream sessions by outcome",
+            ["provider_type", "outcome"],
+        )
+        sessions_active = Gauge(
+            "cortex_stream_sessions_active",
+            "Active stream sessions",
+            ["provider_type"],
+        )
+        session_duration = Histogram(
+            "cortex_stream_session_duration_seconds",
+            "Stream session durations",
+            ["provider_type"],
+        )
+        stream_errors = Counter(
+            "cortex_stream_errors_total",
+            "Stream errors",
+            ["provider_type", "error_type"],
+        )
+        session_state_gauge = Gauge(
+            "cortex_stream_session_state",
+            "Session state",
+            ["provider_type", "state"],
+        )
 
-    def clear_buffer_bytes(camera_id: str, *a, **kw):
-        buffer_bytes.labels(camera_id=camera_id).set(0)
+    _init_metrics()
 
-    def observe_frame_latency(camera_id: str, seconds: float, *a, **kw):
-        frame_latency.labels(camera_id=camera_id).observe(seconds)
+    def record_frame_received(provider_type: str, *a, **kw):
+        frames_received.labels(provider_type=_normalize_label(provider_type)).inc()
 
-    def record_session_created(*a, **kw):
-        sessions_created.inc()
+    def record_frame_dropped(provider_type: str, *a, **kw):
+        frames_dropped.labels(provider_type=_normalize_label(provider_type)).inc()
 
-    def record_session_closed(*a, **kw):
-        sessions_closed.inc()
+    def update_buffer_bytes(session_id: str, nbytes: int, *a, **kw):
+        buffer_bytes.labels(session_id=str(session_id)).set(nbytes)
 
-    def record_session_failed(*a, **kw):
-        sessions_failed.inc()
+    def clear_buffer_bytes(session_id: str, *a, **kw):
+        buffer_bytes.labels(session_id=str(session_id)).set(0)
 
-    def record_stream_error(*a, **kw):
-        camera_id = a[0] if a else "unknown"
-        stream_errors.labels(camera_id=str(camera_id)).inc()
+    def observe_frame_latency(provider_type: str, seconds: float, *a, **kw):
+        frame_latency.labels(provider_type=_normalize_label(provider_type)).observe(seconds)
 
-    def update_stream_session_state(camera_id: str, state: str, *a, **kw):
-        session_state_gauge.labels(camera_id=camera_id, state=state).set(1)
+    def record_session_created(provider_type, *a, **kw):
+        provider_label = _normalize_label(provider_type)
+        sessions_total.labels(provider_type=provider_label, outcome="success").inc()
+        sessions_active.labels(provider_type=provider_label).inc()
 
-    def update_stream_session_state_sync(camera_id: str, state: str, *a, **kw):
-        update_stream_session_state(camera_id, state)
+    def record_session_closed(provider_type, duration: float | None = None, *a, **kw):
+        provider_label = _normalize_label(provider_type)
+        sessions_active.labels(provider_type=provider_label).dec()
+        if duration is not None:
+            session_duration.labels(provider_type=provider_label).observe(duration)
+
+    def record_session_failed(provider_type, *a, **kw):
+        provider_label = _normalize_label(provider_type)
+        sessions_total.labels(provider_type=provider_label, outcome="failed").inc()
+        stream_errors.labels(provider_type=provider_label, error_type="session_failed").inc()
+
+    def record_stream_error(provider_type, error_type="unknown", *a, **kw):
+        stream_errors.labels(
+            provider_type=_normalize_label(provider_type),
+            error_type=str(error_type),
+        ).inc()
+
+    def update_stream_session_state(provider_type: str, state: str, *a, **kw):
+        session_state_gauge.labels(
+            provider_type=_normalize_label(provider_type),
+            state=str(state),
+        ).set(1)
+
+    def update_stream_session_state_sync(provider_type: str, state: str, *a, **kw):
+        update_stream_session_state(provider_type, state)
+
+    def reset_stream_metrics_for_tests() -> None:
+        """Reset all metric collectors for test isolation."""
+        seen_collectors = set()
+        for collector_name, collector in list(REGISTRY._names_to_collectors.items()):
+            if not collector_name.startswith(("cortex_stream_", "trio_stream_")):
+                continue
+            if collector in seen_collectors:
+                continue
+            seen_collectors.add(collector)
+            try:
+                REGISTRY.unregister(collector)
+            except Exception:
+                pass
+        _init_metrics()
 
 except ImportError:
     def record_frame_received(*a, **kw): pass
@@ -63,3 +154,4 @@ except ImportError:
     def record_stream_error(*a, **kw): pass
     def update_stream_session_state(*a, **kw): pass
     def update_stream_session_state_sync(*a, **kw): pass
+    def reset_stream_metrics_for_tests(): pass

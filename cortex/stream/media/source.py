@@ -55,15 +55,22 @@ class MediaBuffer:
         while True:
             payload = self._current_payload(duration_seconds=3.0)
             if payload:
+                remaining_for_decode = deadline - time.monotonic()
+                if remaining_for_decode <= 0:
+                    if last_error is not None:
+                        raise last_error
+                    return None
                 _, _, last_ts = self._ring.snapshot()
-                remaining = max(deadline - time.monotonic(), 0.05)
                 try:
                     frame = await asyncio.to_thread(
                         decode_one_frame_blocking,
                         payload,
                         width=self._frame_width,
                         height=self._frame_height,
-                        timeout_seconds=remaining,
+                        timeout_seconds=min(
+                            timeout_seconds,
+                            max(remaining_for_decode, 0.5),
+                        ),
                     )
                     return frame, last_ts if last_ts is not None else time.monotonic()
                 except FrameCaptureError as exc:

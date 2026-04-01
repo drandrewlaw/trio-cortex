@@ -104,6 +104,11 @@ class TrioDB:
             self._conn.close()
             self._conn = None
 
+    def initialize(self):
+        """Eagerly open the connection and ensure stream session schema exists."""
+        self._get_conn()
+        self._ensure_stream_sessions_table()
+
     # ── Table creation ──
 
     def _ensure_tables_sqlite(self):
@@ -194,137 +199,140 @@ class TrioDB:
         """Ensure PG tables exist. init-db.sql handles this on first run,
         but we verify key tables exist for safety."""
         cur = self._conn.cursor()
-        cur.execute("""
-            SELECT EXISTS (
-                SELECT FROM information_schema.tables
-                WHERE table_name = 'observations'
-            )
-        """)
-        if cur.fetchone()[0]:
-            return  # init-db.sql already ran
-
-        logger.info("PostgreSQL tables not found — creating schema...")
         try:
             cur.execute("""
-            CREATE EXTENSION IF NOT EXISTS vector;
+                SELECT EXISTS (
+                    SELECT FROM information_schema.tables
+                    WHERE table_name = 'observations'
+                )
+            """)
+            observations_exist = cur.fetchone()[0]
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
 
-            CREATE TABLE IF NOT EXISTS observations (
-                id TEXT PRIMARY KEY,
-                timestamp TIMESTAMPTZ NOT NULL,
-                camera_id TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                scene_type TEXT DEFAULT '',
-                activity_level TEXT DEFAULT '',
-                people_count INTEGER DEFAULT 0,
-                vehicle_count INTEGER DEFAULT 0,
-                trigger_reason TEXT DEFAULT '',
-                vjepa_change_score REAL DEFAULT 0,
-                severity TEXT DEFAULT 'info',
-                frame_path TEXT DEFAULT '',
-                entities_json JSONB DEFAULT '{}',
-                context_json JSONB DEFAULT '{}',
-                hour INTEGER DEFAULT 0,
-                dow INTEGER DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_obs_camera_ts ON observations(camera_id, timestamp);
-            CREATE INDEX IF NOT EXISTS idx_obs_camera_hour ON observations(camera_id, hour, dow);
-            CREATE INDEX IF NOT EXISTS idx_obs_severity ON observations(severity, timestamp);
-            CREATE INDEX IF NOT EXISTS idx_obs_entities ON observations USING GIN (entities_json);
+            if not observations_exist:
+                logger.info("PostgreSQL tables not found — creating schema...")
+                cur.execute("""
+                CREATE TABLE IF NOT EXISTS observations (
+                    id TEXT PRIMARY KEY,
+                    timestamp TIMESTAMPTZ NOT NULL,
+                    camera_id TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    scene_type TEXT DEFAULT '',
+                    activity_level TEXT DEFAULT '',
+                    people_count INTEGER DEFAULT 0,
+                    vehicle_count INTEGER DEFAULT 0,
+                    trigger_reason TEXT DEFAULT '',
+                    vjepa_change_score REAL DEFAULT 0,
+                    severity TEXT DEFAULT 'info',
+                    frame_path TEXT DEFAULT '',
+                    entities_json JSONB DEFAULT '{}',
+                    context_json JSONB DEFAULT '{}',
+                    hour INTEGER DEFAULT 0,
+                    dow INTEGER DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_obs_camera_ts ON observations(camera_id, timestamp);
+                CREATE INDEX IF NOT EXISTS idx_obs_camera_hour ON observations(camera_id, hour, dow);
+                CREATE INDEX IF NOT EXISTS idx_obs_severity ON observations(severity, timestamp);
+                CREATE INDEX IF NOT EXISTS idx_obs_entities ON observations USING GIN (entities_json);
 
-            CREATE TABLE IF NOT EXISTS vjepa_vectors (
-                id SERIAL PRIMARY KEY,
-                camera_id TEXT NOT NULL,
-                timestamp TIMESTAMPTZ NOT NULL,
-                vector vector(768) NOT NULL,
-                anomaly_score REAL DEFAULT 0,
-                change_score REAL DEFAULT 0,
-                prediction_error REAL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_vjepa_camera_ts ON vjepa_vectors(camera_id, timestamp);
-            CREATE INDEX IF NOT EXISTS idx_vjepa_vector ON vjepa_vectors USING hnsw (vector vector_cosine_ops);
+                CREATE TABLE IF NOT EXISTS vjepa_vectors (
+                    id SERIAL PRIMARY KEY,
+                    camera_id TEXT NOT NULL,
+                    timestamp TIMESTAMPTZ NOT NULL,
+                    vector vector(768) NOT NULL,
+                    anomaly_score REAL DEFAULT 0,
+                    change_score REAL DEFAULT 0,
+                    prediction_error REAL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_vjepa_camera_ts ON vjepa_vectors(camera_id, timestamp);
+                CREATE INDEX IF NOT EXISTS idx_vjepa_vector ON vjepa_vectors USING hnsw (vector vector_cosine_ops);
 
-            CREATE TABLE IF NOT EXISTS tracked_entities (
-                entity_id TEXT PRIMARY KEY,
-                camera_id TEXT NOT NULL,
-                entity_type TEXT,
-                appearance_key TEXT,
-                display_name TEXT,
-                user_label TEXT,
-                times_seen INTEGER DEFAULT 0,
-                is_regular INTEGER DEFAULT 0,
-                confidence REAL DEFAULT 0,
-                first_seen TIMESTAMPTZ,
-                last_seen TIMESTAMPTZ,
-                spatial_cluster_json JSONB DEFAULT '[0,0]',
-                visit_timestamps_json JSONB DEFAULT '[]',
-                notes TEXT DEFAULT ''
-            );
-            CREATE INDEX IF NOT EXISTS idx_entity_camera ON tracked_entities(camera_id);
+                CREATE TABLE IF NOT EXISTS tracked_entities (
+                    entity_id TEXT PRIMARY KEY,
+                    camera_id TEXT NOT NULL,
+                    entity_type TEXT,
+                    appearance_key TEXT,
+                    display_name TEXT,
+                    user_label TEXT,
+                    times_seen INTEGER DEFAULT 0,
+                    is_regular INTEGER DEFAULT 0,
+                    confidence REAL DEFAULT 0,
+                    first_seen TIMESTAMPTZ,
+                    last_seen TIMESTAMPTZ,
+                    spatial_cluster_json JSONB DEFAULT '[0,0]',
+                    visit_timestamps_json JSONB DEFAULT '[]',
+                    notes TEXT DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_entity_camera ON tracked_entities(camera_id);
 
-            CREATE TABLE IF NOT EXISTS activity_patterns (
-                id SERIAL PRIMARY KEY,
-                camera_id TEXT NOT NULL,
-                activity TEXT NOT NULL,
-                times_observed INTEGER DEFAULT 1,
-                typical_hours_json JSONB DEFAULT '[]',
-                typical_days_json JSONB DEFAULT '[]',
-                first_seen TIMESTAMPTZ,
-                last_seen TIMESTAMPTZ,
-                UNIQUE(camera_id, activity)
-            );
+                CREATE TABLE IF NOT EXISTS activity_patterns (
+                    id SERIAL PRIMARY KEY,
+                    camera_id TEXT NOT NULL,
+                    activity TEXT NOT NULL,
+                    times_observed INTEGER DEFAULT 1,
+                    typical_hours_json JSONB DEFAULT '[]',
+                    typical_days_json JSONB DEFAULT '[]',
+                    first_seen TIMESTAMPTZ,
+                    last_seen TIMESTAMPTZ,
+                    UNIQUE(camera_id, activity)
+                );
 
-            CREATE TABLE IF NOT EXISTS scene_profiles (
-                camera_id TEXT PRIMARY KEY,
-                dominant_scene_type TEXT DEFAULT '',
-                entity_type_counts_json JSONB DEFAULT '{}',
-                behavior_counts_json JSONB DEFAULT '{}',
-                hourly_baselines_json JSONB DEFAULT '{}',
-                total_observations INTEGER DEFAULT 0
-            );
+                CREATE TABLE IF NOT EXISTS scene_profiles (
+                    camera_id TEXT PRIMARY KEY,
+                    dominant_scene_type TEXT DEFAULT '',
+                    entity_type_counts_json JSONB DEFAULT '{}',
+                    behavior_counts_json JSONB DEFAULT '{}',
+                    hourly_baselines_json JSONB DEFAULT '{}',
+                    total_observations INTEGER DEFAULT 0
+                );
 
-            CREATE TABLE IF NOT EXISTS pipeline_state (
-                camera_id TEXT NOT NULL,
-                key TEXT NOT NULL,
-                value_float REAL,
-                value_text TEXT,
-                updated_at TIMESTAMPTZ DEFAULT NOW(),
-                PRIMARY KEY (camera_id, key)
-            );
+                CREATE TABLE IF NOT EXISTS pipeline_state (
+                    camera_id TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    value_float REAL,
+                    value_text TEXT,
+                    updated_at TIMESTAMPTZ DEFAULT NOW(),
+                    PRIMARY KEY (camera_id, key)
+                );
 
-            CREATE TABLE IF NOT EXISTS scene_history (
-                id SERIAL PRIMARY KEY,
-                camera_id TEXT NOT NULL,
-                timestamp TIMESTAMPTZ NOT NULL,
-                hour INTEGER, dow INTEGER,
-                scene_type TEXT, activity_level TEXT, mood TEXT,
-                people_count INTEGER DEFAULT 0, vehicle_count INTEGER DEFAULT 0,
-                activities_json JSONB DEFAULT '[]',
-                weather TEXT, local_time TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_scene_camera_ts ON scene_history(camera_id, timestamp);
+                CREATE TABLE IF NOT EXISTS scene_history (
+                    id SERIAL PRIMARY KEY,
+                    camera_id TEXT NOT NULL,
+                    timestamp TIMESTAMPTZ NOT NULL,
+                    hour INTEGER, dow INTEGER,
+                    scene_type TEXT, activity_level TEXT, mood TEXT,
+                    people_count INTEGER DEFAULT 0, vehicle_count INTEGER DEFAULT 0,
+                    activities_json JSONB DEFAULT '[]',
+                    weather TEXT, local_time TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_scene_camera_ts ON scene_history(camera_id, timestamp);
 
-            CREATE TABLE IF NOT EXISTS external_context (
-                camera_id TEXT NOT NULL,
-                timestamp TIMESTAMPTZ NOT NULL,
-                context_type TEXT NOT NULL,
-                data_json JSONB NOT NULL,
-                PRIMARY KEY (camera_id, timestamp, context_type)
-            );
+                CREATE TABLE IF NOT EXISTS external_context (
+                    camera_id TEXT NOT NULL,
+                    timestamp TIMESTAMPTZ NOT NULL,
+                    context_type TEXT NOT NULL,
+                    data_json JSONB NOT NULL,
+                    PRIMARY KEY (camera_id, timestamp, context_type)
+                );
+                """)
 
-            CREATE TABLE IF NOT EXISTS stream_sessions (
-                session_id TEXT PRIMARY KEY,
-                provider_type TEXT NOT NULL,
-                source_url TEXT NOT NULL,
-                state TEXT NOT NULL,
-                created_at TIMESTAMPTZ NOT NULL,
-                activated_at TIMESTAMPTZ,
-                closed_at TIMESTAMPTZ,
-                metadata_json JSONB DEFAULT '{}',
-                error TEXT,
-                retry_count INTEGER DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_stream_sessions_state ON stream_sessions(state);
-        """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS stream_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    provider_type TEXT NOT NULL,
+                    source_url TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    activated_at TIMESTAMPTZ,
+                    closed_at TIMESTAMPTZ,
+                    metadata_json JSONB DEFAULT '{}',
+                    error TEXT,
+                    retry_count INTEGER DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_stream_sessions_state
+                    ON stream_sessions(state);
+            """)
+            cur.execute("ALTER TABLE observations ADD COLUMN IF NOT EXISTS session_id TEXT")
             self._conn.commit()
         except Exception:
             self._conn.rollback()
@@ -785,3 +793,162 @@ class TrioDB:
             return json.loads(val)
         except (json.JSONDecodeError, TypeError):
             return default
+
+    # ── Stream session persistence ────────────────────────────────────────
+
+    def _ensure_stream_sessions_table(self):
+        """Create stream_sessions table if it doesn't exist."""
+        if self._is_pg:
+            self._execute("""
+                CREATE TABLE IF NOT EXISTS stream_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    provider_type TEXT NOT NULL,
+                    source_url TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    activated_at TEXT,
+                    closed_at TEXT,
+                    metadata_json JSONB DEFAULT '{}',
+                    error TEXT,
+                    retry_count INTEGER DEFAULT 0
+                )
+            """)
+        else:
+            self._execute("""
+                CREATE TABLE IF NOT EXISTS stream_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    provider_type TEXT NOT NULL,
+                    source_url TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    activated_at TEXT,
+                    closed_at TEXT,
+                    metadata_json TEXT DEFAULT '{}',
+                    error TEXT,
+                    retry_count INTEGER DEFAULT 0
+                )
+            """)
+        self.commit()
+
+    async def save_stream_session(self, session) -> None:
+        """Persist a StreamSession to the database."""
+        self._ensure_stream_sessions_table()
+        self._upsert(
+            "stream_sessions",
+            ["session_id", "provider_type", "source_url", "state",
+             "created_at", "activated_at", "closed_at", "metadata_json",
+             "error", "retry_count"],
+            (
+                session.session_id,
+                session.provider_type.value if hasattr(session.provider_type, "value") else str(session.provider_type),
+                session.source_url,
+                session.state.value if hasattr(session.state, "value") else str(session.state),
+                self._ts(session.created_at),
+                self._ts(session.activated_at) or None,
+                self._ts(session.closed_at) or None,
+                json.dumps(session.metadata) if session.metadata else "{}",
+                session.error,
+                session.retry_count,
+            ),
+            conflict_cols=["session_id"],
+        )
+        self.commit()
+
+    def _save_stream_session_sync(self, session) -> None:
+        """Synchronous wrapper for save_stream_session."""
+        import asyncio
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(self.save_stream_session(session))
+        finally:
+            loop.close()
+
+    async def get_stream_session(self, session_id: str) -> dict | None:
+        """Get a single stream session record."""
+        self._ensure_stream_sessions_table()
+        rows = self._execute(
+            "SELECT * FROM stream_sessions WHERE session_id = ?",
+            (session_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        return self._stream_session_row(rows[0])
+
+    async def get_active_stream_sessions(self) -> list[dict]:
+        """Get all non-closed/non-draining sessions."""
+        self._ensure_stream_sessions_table()
+        rows = self._execute(
+            "SELECT * FROM stream_sessions WHERE state NOT IN (?, ?)",
+            ("closed", "draining"),
+        ).fetchall()
+        return [self._stream_session_row(r) for r in rows]
+
+    async def update_stream_session_state(
+        self,
+        session_id: str,
+        state: str,
+        error: str | None = None,
+        closed_at=None,
+    ) -> None:
+        """Update just the state of a session."""
+        self._ensure_stream_sessions_table()
+        if closed_at is not None:
+            self._execute(
+                "UPDATE stream_sessions SET state = ?, error = ?, closed_at = ? WHERE session_id = ?",
+                (state, error, self._ts(closed_at), session_id),
+            )
+        else:
+            self._execute(
+                "UPDATE stream_sessions SET state = ?, error = ? WHERE session_id = ?",
+                (state, error, session_id),
+            )
+        self.commit()
+
+    def _update_stream_session_state_sync(
+        self,
+        session_id: str,
+        state: str,
+        error: str | None = None,
+        closed_at=None,
+    ) -> None:
+        """Synchronous wrapper for update_stream_session_state."""
+        import asyncio
+
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(
+                self.update_stream_session_state(
+                    session_id,
+                    state,
+                    error=error,
+                    closed_at=closed_at,
+                )
+            )
+        finally:
+            loop.close()
+
+    async def delete_stream_session(self, session_id: str) -> None:
+        """Hard delete a session record."""
+        self._ensure_stream_sessions_table()
+        self._execute("DELETE FROM stream_sessions WHERE session_id = ?", (session_id,))
+        self.commit()
+
+    def _stream_session_row(self, row) -> dict:
+        """Convert a DB row to a dict."""
+        if isinstance(row, dict):
+            d = dict(row)
+        else:
+            d = {
+                "session_id": row[0],
+                "provider_type": row[1],
+                "source_url": row[2],
+                "state": row[3],
+                "created_at": row[4],
+                "activated_at": row[5],
+                "closed_at": row[6],
+                "metadata_json": row[7],
+                "error": row[8],
+                "retry_count": row[9],
+            }
+        d["metadata"] = self._json_load(d.get("metadata_json", "{}"), {})
+        return d

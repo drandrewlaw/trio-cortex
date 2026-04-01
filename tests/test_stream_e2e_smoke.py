@@ -86,5 +86,6 @@ def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> Non
         deleted = client.delete(f"/api/stream/sessions/{session_id}")
         assert deleted.status_code == 204
 
-        missing = client.get(f"/api/stream/sessions/{session_id}")
-        assert missing.status_code == 404
+        closed = client.get(f"/api/stream/sessions/{session_id}")
+        assert closed.status_code == 200
+        assert closed.json()["state"] == "closed"
