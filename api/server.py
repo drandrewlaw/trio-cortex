@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
         entities,
         events,
         ingest,
+        stream,
         insights,
         intelligence,
         metrics,
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(system_metrics.router)
     app.include_router(ingest.router)
+    app.include_router(stream.router)
 
     # ── Include trio-core inference router (legacy, optional) ──────────────
     # Only needed when trio-core is installed locally for backward compat.

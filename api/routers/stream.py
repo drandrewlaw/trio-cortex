@@ -33,7 +33,9 @@ def _orchestrator(request: Request):
 
 @router.get("/health")
 async def stream_health(req: Request) -> dict[str, object]:
-    manager = req.app.state.stream_manager
+    manager = getattr(req.app.state, "stream_manager", None)
+    if manager is None:
+        return {"status": "not_initialized", "active_sessions": 0}
     sessions = manager.list_sessions()
 
     providers: dict[str, dict[str, int]] = {}

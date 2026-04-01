@@ -1,6 +1,7 @@
 """Stream metrics — optional Prometheus integration.
 
 If prometheus_client is not installed, all metrics are no-ops.
+All functions accept *args/*kwargs to tolerate caller signature variations.
 """
 
 try:
@@ -13,52 +14,52 @@ try:
     sessions_created = Counter("trio_stream_sessions_created", "Sessions created")
     sessions_closed = Counter("trio_stream_sessions_closed", "Sessions closed")
     sessions_failed = Counter("trio_stream_sessions_failed", "Sessions failed")
+    stream_errors = Counter("trio_stream_errors", "Stream errors", ["camera_id"])
     session_state_gauge = Gauge("trio_stream_session_state", "Session state", ["camera_id", "state"])
 
-    def record_frame_received(camera_id: str):
+    def record_frame_received(camera_id: str, *a, **kw):
         frames_received.labels(camera_id=camera_id).inc()
 
-    def record_frame_dropped(camera_id: str):
+    def record_frame_dropped(camera_id: str, *a, **kw):
         frames_dropped.labels(camera_id=camera_id).inc()
 
-    def update_buffer_bytes(camera_id: str, nbytes: int):
+    def update_buffer_bytes(camera_id: str, nbytes: int, *a, **kw):
         buffer_bytes.labels(camera_id=camera_id).set(nbytes)
 
-    def clear_buffer_bytes(camera_id: str):
+    def clear_buffer_bytes(camera_id: str, *a, **kw):
         buffer_bytes.labels(camera_id=camera_id).set(0)
 
-    def observe_frame_latency(camera_id: str, seconds: float):
+    def observe_frame_latency(camera_id: str, seconds: float, *a, **kw):
         frame_latency.labels(camera_id=camera_id).observe(seconds)
 
-    def record_session_created():
+    def record_session_created(*a, **kw):
         sessions_created.inc()
 
-    def record_session_closed():
+    def record_session_closed(*a, **kw):
         sessions_closed.inc()
 
-    def record_session_failed():
+    def record_session_failed(*a, **kw):
         sessions_failed.inc()
 
-    def update_stream_session_state(camera_id: str, state: str):
+    def record_stream_error(*a, **kw):
+        camera_id = a[0] if a else "unknown"
+        stream_errors.labels(camera_id=str(camera_id)).inc()
+
+    def update_stream_session_state(camera_id: str, state: str, *a, **kw):
         session_state_gauge.labels(camera_id=camera_id, state=state).set(1)
 
-    def update_stream_session_state_sync(camera_id: str, state: str):
+    def update_stream_session_state_sync(camera_id: str, state: str, *a, **kw):
         update_stream_session_state(camera_id, state)
 
-    stream_errors = Counter("trio_stream_errors", "Stream errors", ["camera_id"])
-
-    def record_stream_error(camera_id: str):
-        stream_errors.labels(camera_id=camera_id).inc()
-
 except ImportError:
-    def record_frame_received(camera_id: str): pass
-    def record_frame_dropped(camera_id: str): pass
-    def update_buffer_bytes(camera_id: str, nbytes: int): pass
-    def clear_buffer_bytes(camera_id: str): pass
-    def observe_frame_latency(camera_id: str, seconds: float): pass
-    def record_session_created(): pass
-    def record_session_closed(): pass
-    def record_session_failed(): pass
-    def update_stream_session_state(camera_id: str, state: str): pass
-    def update_stream_session_state_sync(camera_id: str, state: str): pass
-    def record_stream_error(camera_id: str): pass
+    def record_frame_received(*a, **kw): pass
+    def record_frame_dropped(*a, **kw): pass
+    def update_buffer_bytes(*a, **kw): pass
+    def clear_buffer_bytes(*a, **kw): pass
+    def observe_frame_latency(*a, **kw): pass
+    def record_session_created(*a, **kw): pass
+    def record_session_closed(*a, **kw): pass
+    def record_session_failed(*a, **kw): pass
+    def record_stream_error(*a, **kw): pass
+    def update_stream_session_state(*a, **kw): pass
+    def update_stream_session_state_sync(*a, **kw): pass

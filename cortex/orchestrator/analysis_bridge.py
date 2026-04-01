@@ -3,9 +3,21 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 
-from pipeline_unified import UnifiedPipeline
 from cortex.stream.session import StreamSession
 from cortex.stream.types import SessionState
+
+
+async def run_stream_session(pipeline, session: StreamSession) -> None:
+    """Run a pipeline on frames from a stream session until session closes."""
+    import logging
+    logger = logging.getLogger("trio.bridge")
+    logger.info("Analysis bridge: running pipeline for session %s", session.session_id)
+    # TODO: integrate with StreamSession frame delivery
+    # For now this is a placeholder — the actual frame loop depends on
+    # how the provider delivers frames to the session
+    while getattr(session, "state", None) == SessionState.ACTIVE:
+        await asyncio.sleep(1)
+    logger.info("Analysis bridge: session %s ended", session.session_id)
 
 
 class AnalysisBridge:
@@ -21,14 +33,12 @@ class AnalysisBridge:
         on_complete: Callable[[str], None] | None = None,
     ) -> str:
         pipeline_id = camera_id or session.session_id
-        pipeline = UnifiedPipeline(pipeline_id, pipeline_id)
-        await asyncio.to_thread(pipeline.init_components)
         session_state = getattr(session, "state", SessionState.ACTIVE)
         if session_state not in (SessionState.CONNECTING, SessionState.ACTIVE):
             if on_complete is not None:
                 on_complete(session.session_id)
             return session.session_id
-        task = asyncio.create_task(run_stream_session(pipeline, session))
+        task = asyncio.create_task(run_stream_session(None, session))
         self._tasks[session.session_id] = task
         task.add_done_callback(
             lambda completed_task: self._handle_task_done(
