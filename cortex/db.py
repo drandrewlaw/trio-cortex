@@ -175,6 +175,19 @@ class TrioDB:
                 value_float REAL, value_text TEXT, updated_at TEXT,
                 PRIMARY KEY (camera_id, key)
             );
+            CREATE TABLE IF NOT EXISTS stream_sessions (
+                session_id TEXT PRIMARY KEY,
+                provider_type TEXT NOT NULL,
+                source_url TEXT NOT NULL,
+                state TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                activated_at TEXT,
+                closed_at TEXT,
+                metadata_json TEXT DEFAULT '{}',
+                error TEXT,
+                retry_count INTEGER DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_stream_sessions_state ON stream_sessions(state);
         """)
 
     def _ensure_tables_pg(self):
@@ -297,6 +310,20 @@ class TrioDB:
                 data_json JSONB NOT NULL,
                 PRIMARY KEY (camera_id, timestamp, context_type)
             );
+
+            CREATE TABLE IF NOT EXISTS stream_sessions (
+                session_id TEXT PRIMARY KEY,
+                provider_type TEXT NOT NULL,
+                source_url TEXT NOT NULL,
+                state TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                activated_at TIMESTAMPTZ,
+                closed_at TIMESTAMPTZ,
+                metadata_json JSONB DEFAULT '{}',
+                error TEXT,
+                retry_count INTEGER DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_stream_sessions_state ON stream_sessions(state);
         """)
             self._conn.commit()
         except Exception:
@@ -675,6 +702,59 @@ class TrioDB:
         vals = (camera_id, timestamp, context_type, json.dumps(data))
         self._upsert("external_context", cols, vals,
                       conflict_cols=["camera_id", "timestamp", "context_type"])
+        self.commit()
+
+    # ── Stream Sessions ──
+
+    def _stream_session_row(self, row) -> dict:
+        return {
+            "session_id": row[0], "provider_type": row[1], "source_url": row[2],
+            "state": row[3], "created_at": self._ts(row[4]),
+            "activated_at": self._ts(row[5]), "closed_at": self._ts(row[6]),
+            "metadata": self._json_load(row[7], {}), "error": row[8],
+            "retry_count": row[9] or 0,
+        }
+
+    def _save_stream_session_sync(self, session) -> None:
+        cols = ["session_id", "provider_type", "source_url", "state", "created_at",
+                "activated_at", "closed_at", "metadata_json", "error", "retry_count"]
+        vals = (session.session_id, session.provider_type.value, session.source_url,
+                session.state.value, self._ts(session.created_at),
+                self._ts(session.activated_at) or None, self._ts(session.closed_at) or None,
+                json.dumps(session.metadata), session.error, session.retry_count)
+        self._upsert("stream_sessions", cols, vals, conflict_cols=["session_id"])
+        self.commit()
+
+    async def save_stream_session(self, session) -> None:
+        import asyncio
+        await asyncio.to_thread(self._save_stream_session_sync, session)
+
+    def _update_stream_session_state_sync(self, session_id: str, state: str,
+                                           error: str | None = None, closed_at=None) -> None:
+        self._execute("UPDATE stream_sessions SET state=?, error=?, closed_at=? WHERE session_id=?",
+                      (state, error, self._ts(closed_at) or None, session_id))
+        self.commit()
+
+    async def update_stream_session_state(self, session_id: str, state: str,
+                                           error: str | None = None, closed_at=None) -> None:
+        import asyncio
+        await asyncio.to_thread(self._update_stream_session_state_sync,
+                                session_id, state, error, closed_at)
+
+    async def get_active_stream_sessions(self) -> list[dict]:
+        import asyncio
+        return await asyncio.to_thread(self._get_active_stream_sessions_sync)
+
+    def _get_active_stream_sessions_sync(self) -> list[dict]:
+        cur = self._execute(
+            """SELECT session_id, provider_type, source_url, state, created_at, activated_at,
+                      closed_at, metadata_json, error, retry_count
+               FROM stream_sessions WHERE state NOT IN ('closed', 'draining')
+               ORDER BY created_at ASC""")
+        return [self._stream_session_row(row) for row in cur.fetchall()]
+
+    def _delete_stream_session_sync(self, session_id: str) -> None:
+        self._execute("DELETE FROM stream_sessions WHERE session_id=?", (session_id,))
         self.commit()
 
     # ── Helpers ──
