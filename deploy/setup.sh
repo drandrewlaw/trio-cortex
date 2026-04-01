@@ -40,16 +40,32 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR/data"
 
 # Environment file
 if [ ! -f /etc/trio-cortex.env ]; then
-    cat > /etc/trio-cortex.env <<'ENVEOF'
-TRIO_INFERENCE_URL=http://70.69.192.6:11565
+    TOKEN_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+    cat > /etc/trio-cortex.env <<ENVEOF
 TRIO_HOST=0.0.0.0
 TRIO_PORT=8000
-GEMINI_API_KEY=
-TRIO_TOKEN_SECRET=CHANGE_ME
+TRIO_DB_PATH=/opt/trio-cortex/data/trio_console.db
+TRIO_TOKEN_SECRET=${TOKEN_SECRET}
 CORS_ORIGINS=*
+
+# PostgreSQL (Neon) — required for production
+DATABASE_URL=
+
+# LLM (IoTeX AI Gateway or any OpenAI-compatible)
+LLM_BASE_URL=https://gateway.iotex.ai/v1
+LLM_API_KEY=
+LLM_MODEL=gemini-2.5-flash
+
+# VLM (vision inference — OpenAI-compatible endpoint)
+VLM_API_BASE=
+VLM_API_KEY=
+VLM_MODEL=
+
+# Trio-core (local YOLO+VLM inference, optional)
+TRIO_INFERENCE_URL=
 ENVEOF
     chmod 600 /etc/trio-cortex.env
-    echo ">>> Edit /etc/trio-cortex.env to set GEMINI_API_KEY and TRIO_TOKEN_SECRET"
+    echo ">>> Edit /etc/trio-cortex.env to fill in secrets (DATABASE_URL, LLM_API_KEY, VLM_*)"
 fi
 
 # Systemd service
