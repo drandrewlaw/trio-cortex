@@ -1293,7 +1293,7 @@ async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, inte
 async def main():
     parser = argparse.ArgumentParser(description="Trio Cortex Unified Pipeline")
     parser.add_argument("--source", required=True,
-                        choices=["rtsp", "earthcam", "file", "youtube", "rtsp-v2", "hls"])
+                        choices=["rtsp", "earthcam", "file", "youtube", "rtsp-legacy", "hls"])
     parser.add_argument("--camera-id", required=True)
     parser.add_argument("--camera-name", default="")
     parser.add_argument("--hours", type=float, default=4)
@@ -1336,11 +1336,11 @@ async def main():
     if args.source == "rtsp":
         if not args.rtsp_url:
             parser.error("--rtsp-url required for RTSP source")
-        await run_rtsp(pipeline, args.rtsp_url, args.hours)
-    elif args.source == "rtsp-v2":
+        await run_rtsp_v2(pipeline, args.rtsp_url, args.hours)
+    elif args.source == "rtsp-legacy":
         if not args.rtsp_url:
             parser.error("--rtsp-url required for RTSP source")
-        await run_rtsp_v2(pipeline, args.rtsp_url, args.hours)
+        await run_rtsp(pipeline, args.rtsp_url, args.hours)
     elif args.source == "earthcam":
         if not args.earthcam_id:
             parser.error("--earthcam-id required for EarthCam source")
