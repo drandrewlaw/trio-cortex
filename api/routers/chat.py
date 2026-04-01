@@ -80,7 +80,7 @@ class ChatRequest(BaseModel):
     message: str
     camera_id: str | None = None
     hours: float = 24
-    max_events: int = 50
+    max_events: int = 25
     persona: str = "security"
 
 
@@ -197,7 +197,7 @@ def _build_event_context(events: list[dict], camera_filter: str | None) -> str:
             time_str = ts
 
         cam = e.get("camera_name") or e.get("camera_id", "Unknown")
-        desc = e.get("description", "")
+        desc = e.get("description", "")[:200]
         alert = " [ALERT]" if e.get("alert_triggered") else ""
         lines.append(f"[{time_str}] {cam}: {desc}{alert}")
 
@@ -312,7 +312,7 @@ async def chat(req: ChatRequest, request: Request):
     system_prompt = SYSTEM_PROMPTS.get(persona, SYSTEM_PROMPTS["security"])
     try:
         from cortex.llm import llm_complete
-        reply = llm_complete(prompt, system=system_prompt, temperature=0.3, max_tokens=1024)
+        reply = llm_complete(prompt, system=system_prompt, temperature=0.3, max_tokens=2048)
         if not reply:
             reply = "I couldn't generate a response."
     except ValueError as e:
