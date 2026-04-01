@@ -13,6 +13,7 @@ retail shows demographics/ASP, security shows incidents.
 from __future__ import annotations
 
 import json
+import os
 import logging
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -61,17 +62,45 @@ def _get_db_path() -> str:
         str(Path(__file__).resolve().parent.parent.parent.parent / "trio-core" / "data" / "trio_console.db"))
 
 
+_PG_URL = os.environ.get("DATABASE_URL", "")
+
 from contextlib import contextmanager
+
+
+class _PgWrapper:
+    """Wraps a psycopg connection to accept SQLite-style ? placeholders."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql: str, params=None):
+        # Replace SQLite ? placeholders with PG %s, but preserve literal %
+        # First escape any existing % (for LIKE patterns), then replace ?
+        sql = sql.replace("%", "%%").replace("?", "%s")
+        return self._conn.execute(sql, params)
+
+    def close(self):
+        self._conn.close()
+
 
 @contextmanager
 def _db_conn():
-    """SQLite connection context manager — auto-closes on exit."""
-    import sqlite3
-    conn = sqlite3.connect(_get_db_path())
-    try:
-        yield conn
-    finally:
-        conn.close()
+    """DB connection context manager — PG when DATABASE_URL is set, else SQLite."""
+    if _PG_URL:
+        import psycopg
+        raw = psycopg.connect(_PG_URL, autocommit=True)
+        conn = _PgWrapper(raw)
+        try:
+            yield conn
+        finally:
+            conn.close()
+    else:
+        import sqlite3
+        conn = sqlite3.connect(_get_db_path())
+        try:
+            yield conn
+        finally:
+            conn.close()
 
 
 def _load_json(filename: str) -> dict | list:
@@ -109,16 +138,12 @@ async def intelligence_digest(
         if allowed is not None and camera_id not in allowed:
             raise HTTPException(403, "Access denied")
 
-    import sqlite3, os
-    db_path = _get_db_path()
+    import os
 
     # Get camera name
-    conn = sqlite3.connect(db_path)
-    try:
+    with _db_conn() as conn:
         cam = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
         cam_name = cam[0] if cam else camera_id
-    finally:
-        conn.close()
 
     from cortex.digest import generate_digest
     inference_url = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
@@ -225,19 +250,17 @@ async def scene_summary(request: Request):
         # Fallback: filter by camera name keywords even without event_store
         cam_filter = get_camera_filter(request)
         if cam_filter is not None:
-            import sqlite3 as _sq
-            _conn = _sq.connect(_get_db_path())
-            all_cams = _conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
-            _conn.close()
+            with _db_conn() as _conn:
+                all_cams = _conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
             allowed_ids = [c[0] for c in all_cams if any(kw in c[1].lower() for kw in cam_filter)]
 
     # Read from DB
-    import sqlite3
-    conn = sqlite3.connect(_get_db_path())
+    conn_ctx = _db_conn()
+    conn = conn_ctx.__enter__()
     try:
         cam_rows = conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
     except Exception:
-        conn.close()
+        conn_ctx.__exit__(None, None, None)
         return {"cameras": []}
 
     cameras = []
@@ -352,9 +375,10 @@ async def scene_summary(request: Request):
             clean = _re.sub(r'<\d+\.?\d*\s*se\w*>?', '', clean)
             clean = clean.strip()[:200]
             if clean and "No change from normal state" not in clean:
+                ts_str = ts.isoformat() if hasattr(ts, 'isoformat') else str(ts)
                 notable_events.append({
-                    "timestamp": ts,
-                    "time": ts[11:16] if len(ts) > 16 else ts,
+                    "timestamp": ts_str,
+                    "time": ts.strftime("%H:%M") if hasattr(ts, 'strftime') else ts_str[11:16] if len(ts_str) > 16 else ts_str,
                     "description": clean,
                 })
 
@@ -383,7 +407,7 @@ async def scene_summary(request: Request):
         })
 
     finally:
-        conn.close()
+        conn_ctx.__exit__(None, None, None)
     return {"cameras": cameras}
 
 
@@ -400,9 +424,7 @@ async def known_entities(
         if allowed is not None and camera_id not in allowed:
             raise HTTPException(403, "Access denied")
 
-    import sqlite3
-    conn = sqlite3.connect(_get_db_path())
-    try:
+    with _db_conn() as conn:
         vehicles = []
         persons = []
         rows = conn.execute(
@@ -417,8 +439,7 @@ async def known_entities(
             else:
                 persons.append(entry)
         obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
-    finally:
-        conn.close()
+
 
     return {
         "camera_id": camera_id,
@@ -442,9 +463,7 @@ async def activity_timeline(
         if allowed is not None and camera_id not in allowed:
             raise HTTPException(403, "Access denied")
 
-    import sqlite3
-    conn = sqlite3.connect(_get_db_path())
-    try:
+    with _db_conn() as conn:
         rows = conn.execute(
             """SELECT timestamp, scene_type, activity_level, people_count, vehicle_count,
                       context_json, severity
@@ -458,8 +477,7 @@ async def activity_timeline(
             for r in rows
         ]
         total = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
-    finally:
-        conn.close()
+
 
     return {
         "camera_id": camera_id,
@@ -514,9 +532,7 @@ async def intelligence_brief(
             raise HTTPException(403, "Access denied")
 
     # Read from DB (observations + tracked_entities)
-    import sqlite3
-    conn = sqlite3.connect(_get_db_path())
-    try:
+    with _db_conn() as conn:
         # Camera name
         cam_row = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
         camera_name = cam_row[0] if cam_row else camera_id
@@ -559,8 +575,7 @@ async def intelligence_brief(
             (camera_id,)).fetchone()
         peak_hour = peak_row[0] if peak_row else None
 
-    finally:
-        conn.close()
+
 
     return {
         "camera_id": camera_id,
@@ -592,9 +607,7 @@ async def hourly_events(request: Request):
     if store:
         allowed_ids = await get_tenant_camera_ids(request, store)
 
-    import sqlite3
-    conn = sqlite3.connect(_get_db_path())
-    try:
+    with _db_conn() as conn:
         if allowed_ids:
             placeholders = ",".join("?" * len(allowed_ids))
             rows = conn.execute(f"""SELECT hour, COUNT(*)
@@ -603,6 +616,5 @@ async def hourly_events(request: Request):
         else:
             rows = conn.execute("""SELECT hour, COUNT(*)
                 FROM observations WHERE timestamp >= date('now') GROUP BY hour ORDER BY hour""").fetchall()
-    finally:
-        conn.close()
+
     return {"hours": {h: c for h, c in rows}}

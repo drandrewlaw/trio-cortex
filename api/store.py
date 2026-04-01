@@ -831,6 +831,95 @@ class EventStore:
 
     async def daily_report(self, date_str: str, camera_id: str | None = None) -> dict:
         """Generate a daily report with hourly breakdown and per-camera stats."""
+        if self._use_pg():
+            return await self._pg_daily_report(date_str, camera_id)
+        return await self._sqlite_daily_report(date_str, camera_id)
+
+    async def trend_report(
+        self, from_date: str, to_date: str, camera_id: str | None = None
+    ) -> dict:
+        """Generate a trend report over a date range."""
+        if self._use_pg():
+            return await self._pg_trend_report(from_date, to_date, camera_id)
+        return await self._sqlite_trend_report(from_date, to_date, camera_id)
+
+    # ── PG report readers ───────────────────────────────────────────────
+
+    async def _pg_daily_report(self, date_str: str, camera_id: str | None) -> dict:
+        where_clauses = ["timestamp >= %s::timestamptz", "timestamp <= %s::timestamptz"]
+        params: list = [f"{date_str}T00:00:00Z", f"{date_str}T23:59:59Z"]
+        if camera_id:
+            where_clauses.append("camera_id = %s")
+            params.append(camera_id)
+        where = "WHERE " + " AND ".join(where_clauses)
+
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                f"""SELECT COUNT(*),
+                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END)
+                    FROM observations {where}""", params)).fetchone()
+            total_events = row[0] or 0
+            total_alerts = int(row[1] or 0)
+
+            rows = await (await conn.execute(
+                f"""SELECT EXTRACT(HOUR FROM timestamp)::int AS hour,
+                           COUNT(*) AS events,
+                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
+                    FROM observations {where}
+                    GROUP BY EXTRACT(HOUR FROM timestamp)::int ORDER BY hour""", params)).fetchall()
+            hourly = [{"hour": r[0], "events": r[1], "alerts": int(r[2] or 0)} for r in rows]
+
+            rows = await (await conn.execute(
+                f"SELECT camera_id, COUNT(*) FROM observations {where} GROUP BY camera_id",
+                params)).fetchall()
+            cameras = [{"camera_id": r[0], "camera_name": r[0], "events": r[1], "alerts": 0} for r in rows]
+
+            rows = await (await conn.execute(
+                f"""SELECT id, timestamp, camera_id, description
+                    FROM observations {where} AND severity IN ('high','critical')
+                    ORDER BY timestamp DESC""", params)).fetchall()
+            anomalies = [{
+                "id": r[0], "timestamp": r[1].isoformat() if hasattr(r[1], 'isoformat') else r[1],
+                "camera_id": r[2], "camera_name": r[2], "description": (r[3] or "")[:200],
+            } for r in rows]
+
+        return {
+            "date": date_str,
+            "total_events": total_events,
+            "total_alerts": total_alerts,
+            "hourly": hourly,
+            "cameras": cameras,
+            "anomalies": anomalies,
+        }
+
+    async def _pg_trend_report(self, from_date: str, to_date: str, camera_id: str | None) -> dict:
+        where_clauses = ["timestamp >= %s::timestamptz", "timestamp <= %s::timestamptz"]
+        params: list = [f"{from_date}T00:00:00Z", f"{to_date}T23:59:59Z"]
+        if camera_id:
+            where_clauses.append("camera_id = %s")
+            params.append(camera_id)
+        where = "WHERE " + " AND ".join(where_clauses)
+
+        async with self._pg_pool.connection() as conn:
+            rows = await (await conn.execute(
+                f"""SELECT to_char(timestamp, 'YYYY-MM-DD') AS day,
+                           COUNT(*) AS events,
+                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
+                    FROM observations {where}
+                    GROUP BY to_char(timestamp, 'YYYY-MM-DD') ORDER BY day""", params)).fetchall()
+            days = [{"date": r[0], "events": r[1], "alerts": int(r[2] or 0)} for r in rows]
+
+        return {
+            "from_date": from_date,
+            "to_date": to_date,
+            "days": days,
+            "total_events": sum(d["events"] for d in days),
+            "total_alerts": sum(d["alerts"] for d in days),
+        }
+
+    # ── SQLite report readers ───────────────────────────────────────────
+
+    async def _sqlite_daily_report(self, date_str: str, camera_id: str | None) -> dict:
         assert self._db is not None
         day_start = f"{date_str}T00:00:00"
         day_end = f"{date_str}T23:59:59"
@@ -842,118 +931,57 @@ class EventStore:
             params.append(camera_id)
         where = "WHERE " + " AND ".join(where_clauses)
 
-        # Totals
         cursor = await self._db.execute(
-            f"SELECT COUNT(*), SUM(alert_triggered) FROM events {where}", params
-        )
+            f"SELECT COUNT(*), SUM(alert_triggered) FROM events {where}", params)
         row = await cursor.fetchone()
         total_events = row[0] if row else 0
         total_alerts = int(row[1] or 0) if row else 0
 
-        # Hourly breakdown
         cursor = await self._db.execute(
-            f"""
-            SELECT CAST(SUBSTR(timestamp, 12, 2) AS INTEGER) AS hour,
-                   COUNT(*) AS events,
-                   SUM(alert_triggered) AS alerts
-            FROM events {where}
-            GROUP BY hour ORDER BY hour
-            """,
-            params,
-        )
-        hourly = [
-            {"hour": r[0], "events": r[1], "alerts": int(r[2] or 0)}
-            for r in await cursor.fetchall()
-        ]
+            f"""SELECT CAST(SUBSTR(timestamp, 12, 2) AS INTEGER) AS hour,
+                       COUNT(*) AS events, SUM(alert_triggered) AS alerts
+                FROM events {where} GROUP BY hour ORDER BY hour""", params)
+        hourly = [{"hour": r[0], "events": r[1], "alerts": int(r[2] or 0)}
+                  for r in await cursor.fetchall()]
 
-        # Per-camera stats
         cursor = await self._db.execute(
-            f"""
-            SELECT camera_id, camera_name, COUNT(*) AS events, SUM(alert_triggered) AS alerts
-            FROM events {where}
-            GROUP BY camera_id
-            """,
-            params,
-        )
-        cameras = [
-            {
-                "camera_id": r[0],
-                "camera_name": r[1] or r[0],
-                "events": r[2],
-                "alerts": int(r[3] or 0),
-            }
-            for r in await cursor.fetchall()
-        ]
+            f"""SELECT camera_id, camera_name, COUNT(*) AS events, SUM(alert_triggered) AS alerts
+                FROM events {where} GROUP BY camera_id""", params)
+        cameras = [{"camera_id": r[0], "camera_name": r[1] or r[0], "events": r[2], "alerts": int(r[3] or 0)}
+                   for r in await cursor.fetchall()]
 
-        # Anomalies (alert events)
         cursor = await self._db.execute(
-            f"""
-            SELECT id, timestamp, camera_id, camera_name, description
-            FROM events {where} AND alert_triggered = 1
-            ORDER BY timestamp DESC
-            """,
-            params,
-        )
-        anomalies = [
-            {
-                "id": r[0],
-                "timestamp": r[1],
-                "camera_id": r[2],
-                "camera_name": r[3] or r[2],
-                "description": r[4] or "",
-            }
-            for r in await cursor.fetchall()
-        ]
+            f"""SELECT id, timestamp, camera_id, camera_name, description
+                FROM events {where} AND alert_triggered = 1 ORDER BY timestamp DESC""", params)
+        anomalies = [{"id": r[0], "timestamp": r[1], "camera_id": r[2],
+                      "camera_name": r[3] or r[2], "description": r[4] or ""}
+                     for r in await cursor.fetchall()]
 
         return {
-            "date": date_str,
-            "total_events": total_events,
-            "total_alerts": total_alerts,
-            "hourly": hourly,
-            "cameras": cameras,
-            "anomalies": anomalies,
+            "date": date_str, "total_events": total_events, "total_alerts": total_alerts,
+            "hourly": hourly, "cameras": cameras, "anomalies": anomalies,
         }
 
-    async def trend_report(
-        self, from_date: str, to_date: str, camera_id: str | None = None
-    ) -> dict:
-        """Generate a trend report over a date range."""
+    async def _sqlite_trend_report(self, from_date: str, to_date: str, camera_id: str | None) -> dict:
         assert self._db is not None
-        day_start = f"{from_date}T00:00:00"
-        day_end = f"{to_date}T23:59:59"
-
         where_clauses = ["timestamp >= ?", "timestamp <= ?"]
-        params: list[str] = [day_start, day_end]
+        params: list[str] = [f"{from_date}T00:00:00", f"{to_date}T23:59:59"]
         if camera_id:
             where_clauses.append("camera_id = ?")
             params.append(camera_id)
         where = "WHERE " + " AND ".join(where_clauses)
 
-        # Daily counts
         cursor = await self._db.execute(
-            f"""
-            SELECT SUBSTR(timestamp, 1, 10) AS day,
-                   COUNT(*) AS events,
-                   SUM(alert_triggered) AS alerts
-            FROM events {where}
-            GROUP BY day ORDER BY day
-            """,
-            params,
-        )
-        days = [
-            {"date": r[0], "events": r[1], "alerts": int(r[2] or 0)}
-            for r in await cursor.fetchall()
-        ]
-
-        total_events = sum(d["events"] for d in days)
-        total_alerts = sum(d["alerts"] for d in days)
+            f"""SELECT SUBSTR(timestamp, 1, 10) AS day, COUNT(*) AS events,
+                       SUM(alert_triggered) AS alerts
+                FROM events {where} GROUP BY day ORDER BY day""", params)
+        days = [{"date": r[0], "events": r[1], "alerts": int(r[2] or 0)}
+                for r in await cursor.fetchall()]
 
         return {
-            "from_date": from_date,
-            "to_date": to_date,
-            "days": days,
-            "total_events": total_events,
-            "total_alerts": total_alerts,
+            "from_date": from_date, "to_date": to_date, "days": days,
+            "total_events": sum(d["events"] for d in days),
+            "total_alerts": sum(d["alerts"] for d in days),
         }
 
 
