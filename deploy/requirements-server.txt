@@ -1,0 +1,18 @@
+# Trio Cortex server-only dependencies (no local ML inference)
+numpy
+opencv-python-headless
+aiosqlite
+httpx
+uvicorn
+fastapi
+Pillow
+pydantic
+pydantic-settings
+python-multipart
+google-genai
+yt-dlp
+supervision
+filterpy
+bcrypt
+psycopg[binary]
+psycopg-pool

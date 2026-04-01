@@ -1,106 +1,126 @@
-"""Authentication router for Trio Console (demo multi-tenant auth)."""
+"""Authentication router for Trio Console.
+
+Validates better-auth session tokens from the shared PostgreSQL database.
+Falls back to demo users for local development without a database.
+"""
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import json
 import logging
 import os
-from pathlib import Path
+import time
 
-import bcrypt
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-# Token signing secret — from env or random per server instance
-# Note: random secret means tokens invalidate on server restart (acceptable for MVP)
-_TOKEN_SECRET = os.environ.get("TRIO_TOKEN_SECRET", hashlib.sha256(os.urandom(32)).hexdigest())
+# ---------------------------------------------------------------------------
+# PostgreSQL session validation (better-auth)
+# ---------------------------------------------------------------------------
+
+_AUTH_DB_URL = os.environ.get("AUTH_DATABASE_URL") or os.environ.get("DATABASE_URL", "")
+
+_pg_pool = None
 
 
-def _sign_token(username: str, tenant: str) -> str:
-    """Create a signed token: base64(username:tenant) + HMAC signature."""
-    payload = f"{username}:{tenant}"
-    payload_b64 = base64.b64encode(payload.encode()).decode()
-    sig = hmac.new(_TOKEN_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{payload_b64}.{sig}"
+def _get_pg_pool():
+    """Lazy-init a psycopg connection pool for session validation."""
+    global _pg_pool
+    if _pg_pool is not None:
+        return _pg_pool
+    if not _AUTH_DB_URL:
+        return None
+    try:
+        import psycopg_pool
+        _pg_pool = psycopg_pool.ConnectionPool(
+            _AUTH_DB_URL,
+            min_size=1,
+            max_size=3,
+            open=True,
+        )
+        logger.info("Auth: PostgreSQL session pool opened")
+        return _pg_pool
+    except ImportError:
+        try:
+            import psycopg
+            # Fallback: single connection (no pool)
+            _pg_pool = psycopg.connect(_AUTH_DB_URL, autocommit=True)
+            logger.info("Auth: PostgreSQL session connection opened (no pool)")
+            return _pg_pool
+        except Exception as exc:
+            logger.warning("Auth: failed to connect to PostgreSQL: %s", exc)
+            return None
+    except Exception as exc:
+        logger.warning("Auth: failed to create PostgreSQL pool: %s", exc)
+        return None
 
 
-def _verify_token(token: str) -> tuple[str, str]:
-    """Verify and decode a signed token. Returns (username, tenant).
-    Raises HTTPException if invalid."""
-    parts = token.split(".", 1)
+# Simple in-memory cache: token -> (user_dict, expire_ts)
+_session_cache: dict[str, tuple[dict, float]] = {}
+_CACHE_TTL = 60  # seconds
 
-    if len(parts) != 2:
-        raise HTTPException(401, "Invalid token format")
 
-    payload_b64, sig = parts
-    expected_sig = hmac.new(_TOKEN_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:32]
-    if not hmac.compare_digest(sig, expected_sig):
-        raise HTTPException(401, "Invalid token signature")
+def _lookup_session(token: str) -> dict | None:
+    """Look up a better-auth session token in the PG session table.
+
+    Returns user dict with id, name, email, role, tenant, company or None.
+    """
+    # Check cache first
+    cached = _session_cache.get(token)
+    if cached and cached[1] > time.time():
+        return cached[0]
+
+    pool = _get_pg_pool()
+    if pool is None:
+        return None
 
     try:
-        decoded = base64.b64decode(payload_b64).decode("utf-8")
-        username, tenant = decoded.split(":", 1)
-        return username, tenant
-    except Exception:
-        raise HTTPException(401, "Invalid token")
+        import psycopg_pool as _  # noqa: F401
+        # Using connection pool
+        with pool.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT u.id, u.name, u.email, u.role, u.tenant, u.company
+                FROM session s
+                JOIN "user" u ON s."userId" = u.id
+                WHERE s.token = %s AND s."expiresAt" > NOW()
+                """,
+                (token,),
+            ).fetchone()
+    except ImportError:
+        # Using single connection fallback
+        row = pool.execute(
+            """
+            SELECT u.id, u.name, u.email, u.role, u.tenant, u.company
+            FROM session s
+            JOIN "user" u ON s."userId" = u.id
+            WHERE s.token = %s AND s."expiresAt" > NOW()
+            """,
+            (token,),
+        ).fetchone()
 
-router = APIRouter(tags=["console-auth"])
-
-# ---------------------------------------------------------------------------
-# DB-backed user storage
-# ---------------------------------------------------------------------------
-
-_DB_PATH = str(Path(__file__).resolve().parent.parent.parent.parent / "trio-core" / "data" / "trio_console.db")
-
-
-def _ensure_users_table():
-    """Create users table if not exists."""
-    import sqlite3
-    conn = sqlite3.connect(_DB_PATH)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id TEXT PRIMARY KEY,
-            username TEXT UNIQUE NOT NULL,
-            email TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            display_name TEXT NOT NULL,
-            company TEXT DEFAULT '',
-            tenant TEXT NOT NULL,
-            role TEXT DEFAULT 'owner',
-            camera_filter_json TEXT DEFAULT '[]',
-            created_at TEXT DEFAULT (datetime('now')),
-            enabled INTEGER DEFAULT 1
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-
-def _get_db_user(username: str) -> dict | None:
-    """Look up a user from the DB."""
-    import sqlite3
-    conn = sqlite3.connect(_DB_PATH)
-    row = conn.execute(
-        "SELECT id, username, email, password_hash, display_name, company, tenant, role, camera_filter_json FROM users WHERE username=? AND enabled=1",
-        (username,)).fetchone()
-    conn.close()
     if not row:
+        # Evict stale cache entry
+        _session_cache.pop(token, None)
         return None
-    return {
-        "id": row[0], "username": row[1], "email": row[2],
-        "password_hash": row[3], "display_name": row[4],
-        "company": row[5], "tenant": row[6], "role": row[7],
-        "camera_filter": json.loads(row[8] or "[]"),
+
+    user = {
+        "id": row[0],
+        "name": row[1],
+        "email": row[2],
+        "role": row[3] or "member",
+        "tenant": row[4] or "general",
+        "company": row[5] or "",
     }
 
+    _session_cache[token] = (user, time.time() + _CACHE_TTL)
+    return user
+
 
 # ---------------------------------------------------------------------------
-# Demo users (hardcoded — no database needed for demo)
+# Demo users (fallback for local dev without PG)
 # ---------------------------------------------------------------------------
 
 DEMO_USERS = {
@@ -115,12 +135,6 @@ DEMO_USERS = {
         "tenant": "security",
         "display_name": "Equinix Security",
         "role": "security_officer",
-    },
-    "mall": {
-        "password": "abcd",
-        "tenant": "benchmark",
-        "display_name": "Accuracy Benchmark",
-        "role": "benchmark_analyst",
     },
     "home": {
         "password": "xyzz",
@@ -144,12 +158,6 @@ DEMO_USERS = {
         "password": "1234",
         "tenant": "airport",
         "display_name": "Midway Aviation Ops",
-        "role": "operations_analyst",
-    },
-    "milan": {
-        "password": "1234",
-        "tenant": "milan",
-        "display_name": "Milan Demo",
         "role": "operations_analyst",
     },
 }
@@ -177,16 +185,6 @@ TENANT_CONFIG: dict[str, dict] = {
             "Were there any unauthorized access attempts overnight?",
             "Who entered the server room in the last hour?",
             "Summarize today's security incidents.",
-        ],
-    },
-    "benchmark": {
-        "dashboard_title": "Accuracy Benchmark",
-        "report_type": "investment",
-        "camera_filter": ["mall", "benchmark", "test"],
-        "suggested_questions": [
-            "What is the counting accuracy vs ground truth?",
-            "How many people were detected vs actual?",
-            "Show me the error distribution over time.",
         ],
     },
     "home": {
@@ -229,10 +227,10 @@ TENANT_CONFIG: dict[str, dict] = {
             "Any unusual activity on the runway or tarmac?",
         ],
     },
-    "milan": {
+    "general": {
         "dashboard_title": "Operations Center",
         "report_type": "operations",
-        "camera_filter": ["milan"],
+        "camera_filter": [],
         "suggested_questions": [
             "What's happening on camera right now?",
             "Who was at the location in the last hour?",
@@ -240,6 +238,110 @@ TENANT_CONFIG: dict[str, dict] = {
         ],
     },
 }
+
+router = APIRouter(tags=["console-auth"])
+
+
+# ---------------------------------------------------------------------------
+# Token verification (unified)
+# ---------------------------------------------------------------------------
+
+
+def _verify_token(token: str) -> tuple[str, str, dict]:
+    """Verify a Bearer token. Tries better-auth PG session first, then demo users.
+
+    Returns (username, tenant, user_dict).
+    """
+    # 1. Try better-auth session token (PG lookup)
+    pg_user = _lookup_session(token)
+    if pg_user:
+        username = pg_user["email"].split("@")[0] if pg_user["email"] else pg_user["name"]
+        return username, pg_user["tenant"], {
+            "id": pg_user["id"],
+            "password": "",
+            "tenant": pg_user["tenant"],
+            "display_name": pg_user["name"],
+            "role": pg_user["role"],
+            "company": pg_user["company"],
+        }
+
+    # 2. Legacy HMAC token fallback (demo users)
+    try:
+        import base64
+        import hashlib
+        import hmac as _hmac
+
+        _token_secret = os.environ.get("TRIO_TOKEN_SECRET", "")
+        if _token_secret:
+            parts = token.split(".", 1)
+            if len(parts) == 2:
+                payload_b64, sig = parts
+                expected_sig = _hmac.new(
+                    _token_secret.encode(), payload_b64.encode(), hashlib.sha256
+                ).hexdigest()[:32]
+                if _hmac.compare_digest(sig, expected_sig):
+                    decoded = base64.b64decode(payload_b64).decode("utf-8")
+                    username, tenant = decoded.split(":", 1)
+                    demo = DEMO_USERS.get(username)
+                    if demo:
+                        return username, tenant, demo
+    except Exception:
+        pass
+
+    raise HTTPException(401, "Invalid or expired session token")
+
+
+def _decode_token(authorization: str | None) -> tuple[str, dict]:
+    """Decode a Bearer token and return (username, user_record)."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing or invalid Authorization header")
+    token = authorization[len("Bearer "):]
+    username, _tenant, user = _verify_token(token)
+    return username, user
+
+
+def get_tenant_from_request(request) -> str | None:
+    """Extract tenant name from request Authorization header. Returns None if no auth."""
+    auth = request.headers.get("authorization", "")
+    if not auth.startswith("Bearer "):
+        return None
+    try:
+        _username, tenant, _user = _verify_token(auth[7:])
+        return tenant
+    except Exception:
+        return None
+
+
+def get_camera_filter(request) -> list[str] | None:
+    """Get the camera name filter keywords for the current tenant."""
+    tenant = get_tenant_from_request(request)
+    if tenant:
+        return TENANT_CONFIG.get(tenant, {}).get("camera_filter")
+    return None
+
+
+async def get_tenant_camera_ids(request, store) -> list[str] | None:
+    """Get the list of camera IDs this tenant is allowed to access.
+
+    Returns None if no auth (allow all — for internal API calls).
+    Returns list of allowed camera_ids for authenticated users.
+    """
+    camera_filter = get_camera_filter(request)
+    if camera_filter is None:
+        return None  # no auth = no filtering (internal)
+
+    # Empty filter list = allow all cameras for this tenant
+    if not camera_filter:
+        return None
+
+    all_cameras = await store.list_cameras()
+    allowed = []
+    for cam in all_cameras:
+        name = cam.get("name", "").lower()
+        if any(kw in name for kw in camera_filter):
+            allowed.append(cam["id"])
+    return allowed
+
 
 # ---------------------------------------------------------------------------
 # Request / Response models
@@ -249,14 +351,6 @@ TENANT_CONFIG: dict[str, dict] = {
 class LoginRequest(BaseModel):
     username: str
     password: str
-
-
-class RegisterRequest(BaseModel):
-    username: str
-    email: str
-    password: str
-    display_name: str
-    company: str = ""
 
 
 class LoginResponse(BaseModel):
@@ -274,188 +368,28 @@ class UserInfo(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _decode_token(authorization: str | None) -> tuple[str, dict]:
-    """Decode a Bearer token and return (username, user_record).
-
-    Token format: base64(username:tenant) — simple demo auth.
-    """
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(401, "Missing or invalid Authorization header")
-    token = authorization[len("Bearer "):]
-    username, _tenant = _verify_token(token)
-
-    # Try DB user first
-    db_user = _get_db_user(username)
-    if db_user:
-        return username, {
-            "password": "",  # not needed after auth
-            "tenant": db_user["tenant"],
-            "display_name": db_user["display_name"],
-            "role": db_user["role"],
-        }
-
-    # Fallback to demo users
-    user = DEMO_USERS.get(username)
-    if user is None:
-        raise HTTPException(401, "Invalid token — user not found")
-    return username, user
-
-
-def get_tenant_from_request(request) -> str | None:
-    """Extract tenant name from request Authorization header. Returns None if no auth."""
-    auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer "):
-        return None
-    try:
-        username, _tenant = _verify_token(auth[7:])
-
-        db_user = _get_db_user(username)
-        if db_user:
-            return db_user["tenant"]
-
-        user = DEMO_USERS.get(username)
-        if user:
-            return user["tenant"]
-    except Exception:
-        pass
-    return None
-
-
-def get_camera_filter(request) -> list[str] | None:
-    """Get the camera name filter keywords for the current tenant."""
-    auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
-        try:
-            username, _tenant = _verify_token(auth[7:])
-
-            # For DB users, return their camera_filter from DB
-            db_user = _get_db_user(username)
-            if db_user:
-                if db_user["camera_filter"]:
-                    return db_user["camera_filter"]
-                # Check TENANT_CONFIG by tenant
-                tc_filter = TENANT_CONFIG.get(db_user["tenant"], {}).get("camera_filter")
-                if tc_filter:
-                    return tc_filter
-                # DB user with no configured cameras — return their tenant name
-                # so they only see cameras named with their tenant
-                return [db_user["tenant"]]
-        except Exception:
-            pass
-
-    # Fallback: use tenant from request + TENANT_CONFIG
-    tenant = get_tenant_from_request(request)
-    if tenant:
-        return TENANT_CONFIG.get(tenant, {}).get("camera_filter")
-    return None
-
-
-async def get_tenant_camera_ids(request, store) -> list[str] | None:
-    """Get the list of camera IDs this tenant is allowed to access.
-
-    Returns None if no auth (allow all — for internal API calls).
-    Returns list of allowed camera_ids for authenticated users.
-    """
-    camera_filter = get_camera_filter(request)
-    if camera_filter is None:
-        return None  # no auth = no filtering (internal)
-
-    all_cameras = await store.list_cameras()
-    allowed = []
-    for cam in all_cameras:
-        name = cam.get("name", "").lower()
-        if any(kw in name for kw in camera_filter):
-            allowed.append(cam["id"])
-    return allowed
-
-
-# ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
 
 
-@router.post("/api/auth/register", response_model=LoginResponse)
-async def register(body: RegisterRequest):
-    """Register a new user account."""
-    import sqlite3
-    import uuid
-
-    _ensure_users_table()
-
-    # Validation
-    if len(body.username) < 3:
-        raise HTTPException(400, "Username must be at least 3 characters")
-    if len(body.password) < 6:
-        raise HTTPException(400, "Password must be at least 6 characters")
-    if "@" not in body.email:
-        raise HTTPException(400, "Invalid email address")
-
-    # Block registration of demo/reserved usernames
-    if body.username.lower() in DEMO_USERS or body.username.lower() in ("admin", "root", "system", "trio"):
-        raise HTTPException(409, "Username is reserved")
-
-    # Check if username or email already exists
-    existing = _get_db_user(body.username)
-    if existing:
-        raise HTTPException(409, "Username already taken")
-
-    # Hash password
-    pw_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
-
-    # Create user — tenant = username (each user gets their own tenant)
-    user_id = f"user_{uuid.uuid4().hex[:12]}"
-    tenant = body.username.lower().replace(" ", "_")
-
-    conn = sqlite3.connect(_DB_PATH)
-    try:
-        conn.execute(
-            """INSERT INTO users (id, username, email, password_hash, display_name, company, tenant, role)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (user_id, body.username, body.email, pw_hash,
-             body.display_name or body.username, body.company, tenant, "owner"))
-        conn.commit()
-    except sqlite3.IntegrityError:
-        raise HTTPException(409, "Username or email already taken")
-    finally:
-        conn.close()
-
-    token = _sign_token(body.username, tenant)
-    return LoginResponse(
-        token=token,
-        tenant=tenant,
-        display_name=body.display_name or body.username,
-        role="owner",
-    )
-
-
 @router.post("/api/auth/login", response_model=LoginResponse)
 async def login(body: LoginRequest):
-    """Authenticate user. Checks DB first, then demo users."""
-    _ensure_users_table()
-
-    # Try DB user first
-    db_user = _get_db_user(body.username)
-    if db_user:
-        if not bcrypt.checkpw(body.password.encode(), db_user["password_hash"].encode()):
-            raise HTTPException(401, "Invalid username or password")
-        token = _sign_token(body.username, db_user['tenant'])
-        return LoginResponse(
-            token=token,
-            tenant=db_user["tenant"],
-            display_name=db_user["display_name"],
-            role=db_user["role"],
-        )
-
-    # Fallback to demo users
+    """Demo user login (for local dev). Production auth uses better-auth on the frontend."""
     user = DEMO_USERS.get(body.username)
     if user is None or user["password"] != body.password:
         raise HTTPException(401, "Invalid username or password")
 
-    token = _sign_token(body.username, user['tenant'])
+    # Generate a simple demo token (not used in production)
+    import base64
+    import hashlib
+    import hmac as _hmac
+
+    _token_secret = os.environ.get("TRIO_TOKEN_SECRET", "dev-secret")
+    payload = f"{body.username}:{user['tenant']}"
+    payload_b64 = base64.b64encode(payload.encode()).decode()
+    sig = _hmac.new(_token_secret.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:32]
+    token = f"{payload_b64}.{sig}"
+
     return LoginResponse(
         token=token,
         tenant=user["tenant"],
@@ -478,7 +412,7 @@ async def get_me(authorization: str | None = Header(None)):
 
 @router.post("/api/auth/logout")
 async def logout():
-    """Logout (no-op for demo — client clears token)."""
+    """Logout (client clears token)."""
     return {"status": "ok"}
 
 
@@ -486,5 +420,5 @@ async def logout():
 async def get_tenant_config(authorization: str | None = Header(None)):
     """Return tenant-specific configuration for the current user."""
     _username, user = _decode_token(authorization)
-    config = TENANT_CONFIG.get(user["tenant"], TENANT_CONFIG["fund"])
+    config = TENANT_CONFIG.get(user["tenant"], TENANT_CONFIG["general"])
     return config
