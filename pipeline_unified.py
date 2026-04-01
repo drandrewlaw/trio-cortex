@@ -994,200 +994,9 @@ class UnifiedPipeline:
                      self.stats["insights_generated"])
 
 
-async def _vjepa_periodic_check(pipeline, stream, _last_vjepa_check: float) -> float:
-    """Shared V-JEPA periodic check — runs during idle periods.
 
-    Encodes the latest frame, checks for scene changes, triggers VLM only if changed.
-    Returns updated _last_vjepa_check timestamp.
-    """
-    import numpy as np
-
-    # Adaptive interval based on V-JEPA's own familiarity signal
-    _familiarity = getattr(pipeline, '_vjepa_familiarity', 0.0)
-    if _familiarity < 0.95:
-        _check_interval = 10
-    elif _familiarity < 0.99:
-        _check_interval = 30
-    elif _familiarity < 0.998:
-        _check_interval = 120
-    else:
-        _check_interval = 300
-
-    if pipeline.vjepa_encoder is None or time.time() - _last_vjepa_check <= _check_interval:
-        return _last_vjepa_check
-
-    latest = getattr(stream, '_last_frame', None)
-    if latest is None:
-        return _last_vjepa_check
-
-    _last_vjepa_check = time.time()
-
-    # Fill frame buffer if needed (idle scenes don't generate enough frames)
-    while len(pipeline.vjepa_frame_buffer) < 16:
-        import torch
-        t = pipeline.vjepa_transform(cv2.cvtColor(latest, cv2.COLOR_BGR2RGB))
-        pipeline.vjepa_frame_buffer.append(t)
-
-    vec = pipeline._vjepa_encode(latest)
-    if vec is None:
-        return _last_vjepa_check
-
-    curr = vec.numpy()
-    changed = False
-    score = 0.0
-
-    if pipeline.vjepa_last_vector is not None:
-        cos = np.dot(curr, pipeline.vjepa_last_vector) / (
-            np.linalg.norm(curr) * np.linalg.norm(pipeline.vjepa_last_vector) + 1e-8)
-        score = 1.0 - cos
-        if score > pipeline._vjepa_change_threshold:
-            changed = True
-        # Update familiarity (EMA of cosine similarity)
-        alpha = 0.2
-        old_fam = getattr(pipeline, '_vjepa_familiarity', 0.5)
-        pipeline._vjepa_familiarity = alpha * cos + (1 - alpha) * old_fam
-    else:
-        changed = True  # first check, need baseline
-        pipeline._vjepa_familiarity = 0.0
-
-    pipeline.vjepa_last_vector = curr
-
-    # Persist familiarity to DB
-    if pipeline.db:
-        try:
-            pipeline.db.save_state(pipeline.camera_id, "vjepa_familiarity", pipeline._vjepa_familiarity)
-        except Exception:
-            pass
-
-    # Training metrics
-    _total_checks = getattr(pipeline, '_vjepa_total_checks', 0) + 1
-    _total_triggers = getattr(pipeline, '_vjepa_total_triggers', 0) + (1 if changed else 0)
-    pipeline._vjepa_total_checks = _total_checks
-    pipeline._vjepa_total_triggers = _total_triggers
-    _fp_rate = _total_triggers / max(_total_checks, 1)
-    logger.info("V-JEPA [%s] score=%.4f fam=%.4f interval=%ds changed=%s | checks=%d triggers=%d trigger_rate=%.1f%%",
-                pipeline.camera_id, score, pipeline._vjepa_familiarity,
-                _check_interval, changed, _total_checks, _total_triggers, _fp_rate * 100)
-
-    if _total_checks % 30 == 0:
-        logger.info("=== V-JEPA TRAINING SUMMARY [%s] === fam=%.4f | %d checks, %d triggers (%.1f%%) | interval=%ds | vectors=%d",
-                    pipeline.camera_id, pipeline._vjepa_familiarity,
-                    _total_checks, _total_triggers, _fp_rate * 100,
-                    _check_interval, len(pipeline.vjepa_history))
-
-    if changed:
-        _, jbuf = cv2.imencode(".jpg", latest, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        logger.info("V-JEPA periodic: scene changed, triggering VLM")
-        await pipeline.process_frame(latest, jbuf.tobytes(), temporal_context="vjepa_periodic")
-    else:
-        # Store vector to DB even when no change (builds baseline)
-        if pipeline.db:
-            try:
-                pipeline.db.save_vjepa_vector(
-                    pipeline.camera_id, datetime.now(timezone.utc).isoformat(), curr)
-            except Exception:
-                pass
-        pipeline.vjepa_history.append((datetime.now(timezone.utc).isoformat(), curr.tolist()))
-        if len(pipeline.vjepa_history) > 500:
-            pipeline.vjepa_history = pipeline.vjepa_history[-500:]
-
-    return _last_vjepa_check
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Source adapters — different ways to get frames
-# ═══════════════════════════════════════════════════════════════════════════
-
-async def run_rtsp(pipeline: UnifiedPipeline, rtsp_url: str, hours: float):
-    """RTSP source: persistent ffmpeg stream + MOG2 motion detection."""
-    from cortex.stream import ContinuousStreamProcessor
-
-    stream = ContinuousStreamProcessor(rtsp_url, fps=2, min_contour_area=800)
-    event_queue = asyncio.Queue(maxsize=10)
-    await stream.start(event_queue)
-
-    end_time = time.time() + hours * 3600
-    logger.info("RTSP source started (%.1f hours)", hours)
-    _last_vjepa_check = time.time()
-
-    try:
-        while time.time() < end_time:
-            try:
-                event = await asyncio.wait_for(event_queue.get(), timeout=60)
-            except asyncio.TimeoutError:
-                logger.info("Idle 60s | stream: %d frames, %d motion, %d events",
-                             stream.stats["frames_processed"],
-                             stream.stats["motion_detected"],
-                             pipeline.stats["events_stored"])
-                _last_vjepa_check = await _vjepa_periodic_check(pipeline, stream, _last_vjepa_check)
-                continue
-
-            frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
-            frame_bgr = frame_rgb[:, :, ::-1].copy()
-            _last_vjepa_check = time.time()
-
-            await pipeline.process_frame(frame_bgr, event.jpeg,
-                                          temporal_context=getattr(event, 'temporal_context', ''))
-    finally:
-        stream.stop()
-        pipeline.finish()
-
-
-async def run_earthcam(pipeline: UnifiedPipeline, cam_key: str, hours: float, interval: int):
-    """EarthCam HLS source: continuous stream with MOG2 motion detection.
-
-    Internally refreshes HLS tokens every ~25 minutes (tokens expire at 30min).
-    Externally behaves like RTSP — persistent ffmpeg stream → MOG2 → YOLO → VLM.
-    """
-    from cortex.stream import ContinuousStreamProcessor
-    from earthcam_proxy import fetch_stream_url
-
-    # Get initial stream URL
-    initial_url = fetch_stream_url(cam_key)
-    if not initial_url:
-        logger.error("Cannot get initial stream URL for %s", cam_key)
-        return
-
-    # URL refresher — called by stream processor on reconnect (token expiry)
-    def refresh_url():
-        return fetch_stream_url(cam_key)
-
-    stream = ContinuousStreamProcessor(
-        initial_url,
-        fps=2,
-        min_contour_area=800,
-        url_refresher=refresh_url,
-        ffmpeg_headers="User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
-    )
-    event_queue = asyncio.Queue(maxsize=10)
-    await stream.start(event_queue)
-
-    end_time = time.time() + hours * 3600
-    logger.info("EarthCam continuous stream started: %s (%.1f hours)", cam_key, hours)
-    _last_vjepa_check = time.time()
-
-    try:
-        while time.time() < end_time:
-            try:
-                event = await asyncio.wait_for(event_queue.get(), timeout=60)
-            except asyncio.TimeoutError:
-                logger.info("Idle 60s | stream: %d frames, %d motion, %d events",
-                             stream.stats["frames_processed"],
-                             stream.stats["motion_detected"],
-                             pipeline.stats["events_stored"])
-                _last_vjepa_check = await _vjepa_periodic_check(pipeline, stream, _last_vjepa_check)
-                continue
-
-            frame_rgb = (event.frame_chw.transpose(1, 2, 0) * 255).astype(np.uint8)
-            frame_bgr = frame_rgb[:, :, ::-1].copy()
-            _last_vjepa_check = time.time()
-
-            await pipeline.process_frame(frame_bgr, event.jpeg,
-                                          temporal_context=getattr(event, 'temporal_context', ''))
-    finally:
-        stream.stop()
-        pipeline.finish()
-
+# Legacy removed: _vjepa_periodic_check, run_rtsp, run_earthcam (2026-04-01)
+# All sources now use run_provider() + new StreamProvider architecture
 
 async def run_provider(pipeline: UnifiedPipeline, provider, buffer, hours: float, source_name: str = ""):
     """Generic source adapter for new-style StreamProviders.
@@ -1339,7 +1148,7 @@ async def run_file(pipeline: UnifiedPipeline, file_path: str, hours: float, inte
 async def main():
     parser = argparse.ArgumentParser(description="Trio Cortex Unified Pipeline")
     parser.add_argument("--source", required=True,
-                        choices=["rtsp", "earthcam", "file", "youtube", "rtsp-legacy", "earthcam-legacy", "hls"])
+                        choices=["rtsp", "earthcam", "file", "youtube", "hls"])
     parser.add_argument("--camera-id", required=True)
     parser.add_argument("--camera-name", default="")
     parser.add_argument("--hours", type=float, default=4)
@@ -1383,18 +1192,10 @@ async def main():
         if not args.rtsp_url:
             parser.error("--rtsp-url required for RTSP source")
         await run_rtsp_v2(pipeline, args.rtsp_url, args.hours)
-    elif args.source == "rtsp-legacy":
-        if not args.rtsp_url:
-            parser.error("--rtsp-url required for RTSP source")
-        await run_rtsp(pipeline, args.rtsp_url, args.hours)
     elif args.source == "earthcam":
         if not args.earthcam_id:
             parser.error("--earthcam-id required for EarthCam source")
         await run_earthcam_v2(pipeline, args.earthcam_id, args.hours)
-    elif args.source == "earthcam-legacy":
-        if not args.earthcam_id:
-            parser.error("--earthcam-id required for EarthCam source")
-        await run_earthcam(pipeline, args.earthcam_id, args.hours, 0)
     elif args.source == "youtube":
         url = args.youtube_url
         if not url:
