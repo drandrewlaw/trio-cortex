@@ -1,44 +1,103 @@
 # Trio Cortex — Deployment & Architecture
 
-## Deployment
+## Quick Start
 
-**Droplet**: DO `s-2vcpu-2gb` ($18/mo) at `143.110.224.166`, SFO3, Ubuntu 24.04
+```bash
+# Local dev
+cp .env.example .env        # fill in LLM_API_KEY, DATABASE_URL, etc.
+python -m api.server         # auto-loads .env
+
+# Deploy to production
+git push origin main         # CI runs → deploy triggers automatically
+```
+
+## CI/CD Pipeline
+
+Every push to `main`:
+
+1. **CI** — lint (ruff), import check, 98 tests
+2. **Deploy** (only if CI passes) — rsync code, write env, restart service, health check
 
 ```
-/opt/trio-cortex/          — code (rsync from repo, private)
-/etc/trio-cortex.env       — all secrets and config
-/data/trio_console.db      — local SQLite (EventStore, cameras, alerts)
+push to main → CI (lint + tests) → Deploy (rsync + env + restart + health)
+                    ↓ fail              ↓ fail
+                  skip deploy        alert in GitHub Actions
 ```
 
-**Two systemd services:**
-- `trio-cortex.service` — FastAPI API server on port 8000 (nginx → 80)
-- `trio-pipeline-truckee.service` — HLS pipeline for one camera
-
-No Docker, no container orchestration. Python venv + systemd + nginx.
+Manual deploy: GitHub Actions → Deploy → "Run workflow" button.
 
 ## Environment Variables
 
-| Var | Value | Used by |
-|-----|-------|---------|
-| `TRIO_INFERENCE_URL` | `http://70.69.192.6:11565` | Pipeline → trio-core (YOLO + VLM) |
-| `DATABASE_URL` | Neon PG connection string | TrioDB (observations, entities, stream sessions) |
-| `LLM_BASE_URL` | `https://gateway.iotex.ai/v1` | Chat, reports, insights, entity extraction |
-| `LLM_API_KEY` | IoTeX gateway key | Same |
-| `LLM_MODEL` | `gemini-2.5-flash` | Same |
-| `VLM_API_BASE` / `VLM_API_KEY` | IoTeX (fallback, unused when trio-core is set) | Pipeline VLM fallback |
-| `TRIO_DB_PATH` | `/opt/trio-cortex/data/trio_console.db` | EventStore (SQLite) |
-| `TRIO_TOKEN_SECRET` | random hex | Legacy demo auth signing |
+Production env is stored as the `DEPLOY_ENV` GitHub secret. The deploy workflow writes it to `/etc/trio-cortex.env` on the droplet.
+
+### Updating env vars
+
+**Option A — via GitHub (recommended, persists across deploys):**
+```bash
+# Edit the secret in GitHub UI: Settings → Secrets → DEPLOY_ENV
+# Or from CLI:
+gh secret set DEPLOY_ENV --repo machinefi/trio-cortex < my-env-file
+# Then trigger a deploy (push or manual)
+```
+
+**Option B — quick edit on server (does NOT persist across deploys):**
+```bash
+ssh root@143.110.224.166 "nano /etc/trio-cortex.env"
+ssh root@143.110.224.166 "systemctl restart trio-cortex"
+# Remember to sync back to GitHub secret afterward
+```
+
+### Variable Reference
+
+| Var | Required | Description |
+|-----|----------|-------------|
+| `DATABASE_URL` | Yes (prod) | Neon PG connection string. Omit for SQLite (local dev) |
+| `LLM_API_KEY` | Yes | IoTeX AI Gateway key (or any OpenAI-compatible provider) |
+| `LLM_BASE_URL` | No | Default: `https://gateway.iotex.ai/v1` |
+| `LLM_MODEL` | No | Default: `gemini-2.5-flash` |
+| `VLM_API_BASE` | Yes (pipeline) | Vision LLM endpoint (OpenAI-compatible) |
+| `VLM_API_KEY` | Yes (pipeline) | Vision LLM key |
+| `VLM_MODEL` | Yes (pipeline) | e.g. `Qwen/Qwen2.5-VL-7B-Instruct` |
+| `TRIO_INFERENCE_URL` | No | Trio-core URL for YOLO+VLM. If set, overrides VLM_API_BASE for pipeline |
+| `TRIO_DB_PATH` | No | Default: `data/trio_console.db` (SQLite for cameras/alerts/chat) |
+| `TRIO_TOKEN_SECRET` | No | HMAC secret for demo auth tokens. Auto-generated if unset |
+| `TRIO_HOST` | No | Default: `0.0.0.0` |
+| `TRIO_PORT` | No | Default: `8000` |
+| `CORS_ORIGINS` | No | Default: `*` |
+
+### Local dev (.env)
+
+```bash
+cp .env.example .env
+# Fill in at minimum: LLM_API_KEY
+# Optional: DATABASE_URL (for PG instead of SQLite)
+```
+
+The server auto-loads `.env` from repo root via `python-dotenv`.
+
+## Infrastructure
+
+**Droplet**: DO `s-2vcpu-2gb` ($18/mo), SFO3, Ubuntu 24.04
+
+| Component | Location |
+|-----------|----------|
+| Code | `/opt/trio-cortex/` |
+| Env file | `/etc/trio-cortex.env` |
+| SQLite DB | `/opt/trio-cortex/data/trio_console.db` |
+| Frames | `/opt/trio-cortex/data/frames/` |
+
+**Two systemd services:**
+- `trio-cortex.service` — FastAPI API server (port 8000, nginx on 80)
+- `trio-pipeline-truckee.service` — HLS pipeline for truckee camera
 
 ## System Boundary
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  MAC MINI (70.69.192.6:11565)                               │
-│  trio-core: YOLO v10n + Qwen3.5-VL-4B (MPS)                │
-│  Owns: object detection, vision-language scene description   │
+│  VLM INFERENCE (Cloudflare tunnel / Vast.ai / trio-core)    │
+│  Qwen2.5-VL-7B or similar — vision scene description       │
 └──────────────────────┬──────────────────────────────────────┘
-                       │ HTTP (detect, describe)
-                       │ ~1s YOLO, ~83s VLM
+                       │ OpenAI-compatible API
                        │
 ┌──────────────────────▼──────────────────────────────────────┐
 │  DO DROPLET (143.110.224.166)                                │
@@ -52,8 +111,8 @@ No Docker, no container orchestration. Python venv + systemd + nginx.
 │                                                              │
 │  Pipeline process (per camera)                               │
 │  ├─ HLS/RTSP/YouTube ingest via ffmpeg                       │
-│  ├─ YOLO detect → trio-core                                  │
-│  ├─ VLM describe → trio-core                                 │
+│  ├─ YOLO detect → trio-core or disabled                      │
+│  ├─ VLM describe → VLM_API_BASE                              │
 │  ├─ Memory (semantic/episodic/procedural)                    │
 │  ├─ Synthesis (anomaly detection, pattern mining)            │
 │  └─ Store observations → Neon PG                             │
@@ -62,7 +121,7 @@ No Docker, no container orchestration. Python venv + systemd + nginx.
 ┌──────────────────────▼──────────────────────────────────────┐
 │  NEON PG (shared database)                                   │
 │  ├─ better-auth: user, session, account (frontend owns)      │
-│  ├─ cortex: observations, vjepa_vectors, tracked_entities,   │
+│  ├─ cortex: observations, tracked_entities, cameras,         │
 │  │   activity_patterns, scene_profiles, stream_sessions      │
 │  └─ billing: credit_accounts, credit_ledger, credit_topups   │
 └─────────────────────────────────────────────────────────────┘
@@ -92,44 +151,53 @@ No Docker, no container orchestration. Python venv + systemd + nginx.
 
 **Cortex does NOT own:**
 - User registration/OAuth (better-auth on frontend)
-- ML inference (trio-core on Mac Mini)
+- ML inference (external VLM provider)
 - Billing/credits (Polar on frontend)
 - Frontend rendering
 
-## Known Gaps
+## GitHub Secrets
 
-- **EventStore** (SQLite) and **TrioDB** (Neon PG) are split — API reads events from SQLite but pipeline writes observations to PG. Needs unification.
-- **VLM latency** — ~83s per call over internet to Mac Mini. Acceptable for now, would improve with a colocated inference server.
-- **V-JEPA disabled** on droplet (no torch/MPS GPU). Pipeline uses YOLO count changes as VLM trigger instead.
+| Secret | Purpose |
+|--------|---------|
+| `DEPLOY_SSH_KEY` | ED25519 private key for SSH to droplet |
+| `DEPLOY_HOST` | Droplet IP (`143.110.224.166`) |
+| `DEPLOY_USER` | SSH user (`root`) |
+| `DEPLOY_ENV` | Full `/etc/trio-cortex.env` contents |
 
-## Deploy Scripts
+## First-Time Server Setup
 
 ```bash
-# Fresh setup (run as root on Ubuntu 24.04)
-bash deploy/setup.sh
+# 1. Provision a DO droplet (Ubuntu 24.04, 2GB+)
+# 2. SSH in and run setup script:
+scp deploy/setup.sh root@<IP>:/tmp/
+ssh root@<IP> "bash /tmp/setup.sh"
 
-# Update code + restart
-bash deploy/update.sh
+# 3. Set env vars (or let CD handle it):
+ssh root@<IP> "nano /etc/trio-cortex.env"
 
-# Or manually:
-rsync -az --exclude='.git,.venv,__pycache__,data/' . root@143.110.224.166:/opt/trio-cortex/
-ssh root@143.110.224.166 "chown -R trio:trio /opt/trio-cortex && systemctl restart trio-cortex trio-pipeline-truckee"
+# 4. Add SSH keys for team members:
+ssh root@<IP> "echo 'ssh-ed25519 AAAA... user@host' >> /root/.ssh/authorized_keys"
 ```
 
 ## Useful Commands
 
 ```bash
 # Service status
-systemctl status trio-cortex
-systemctl status trio-pipeline-truckee
+ssh root@143.110.224.166 "systemctl status trio-cortex"
+ssh root@143.110.224.166 "systemctl status trio-pipeline-truckee"
 
 # Logs
-journalctl -u trio-cortex -f
-journalctl -u trio-pipeline-truckee -f
+ssh root@143.110.224.166 "journalctl -u trio-cortex -f"
+ssh root@143.110.224.166 "journalctl -u trio-pipeline-truckee -f"
 
-# Health check
+# Health
 curl http://143.110.224.166/health
 
 # Resource usage
-free -h && df -h / && ps aux --sort=-%mem | head -5
+ssh root@143.110.224.166 "free -h && df -h /"
+
+# Manual deploy (from repo root)
+bash deploy/deploy.sh          # code + restart API
+bash deploy/deploy.sh --all    # + restart pipeline
+bash deploy/deploy.sh --deps   # + install new pip deps
 ```
