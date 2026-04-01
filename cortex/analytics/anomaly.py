@@ -10,7 +10,7 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime
 
-from trio_core.analytics.aggregator import Bin
+from cortex.analytics.aggregator import Bin
 
 
 @dataclass
