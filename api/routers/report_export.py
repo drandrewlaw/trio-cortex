@@ -26,40 +26,32 @@ def _get_store(request: Request):
 
 
 def _generate_executive_summary(report: dict) -> str:
-    """Generate executive summary via Gemini or stats-based fallback."""
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if api_key:
-        try:
-            from google import genai
+    """Generate executive summary via LLM or stats-based fallback."""
+    try:
+        from cortex.llm import llm_complete
 
-            client = genai.Client(api_key=api_key)
-            prompt = (
-                "You are a senior intelligence analyst at a physical security firm. "
-                "Write a concise executive summary (3-4 sentences) for a client-facing daily "
-                "intelligence report based on the following data. Use professional, authoritative "
-                "language. Do not use bullet points.\n\n"
-                f"Date: {report['date']}\n"
-                f"Total events: {report['total_events']}\n"
-                f"Total alerts: {report['total_alerts']}\n"
-                f"Active cameras: {len(report['cameras'])}\n"
-            )
-            if report.get("anomalies"):
-                descs = [a["description"] for a in report["anomalies"][:10]]
-                prompt += "Alert descriptions:\n" + "\n".join(f"- {d}" for d in descs) + "\n"
-            if report.get("hourly"):
-                peak = max(report["hourly"], key=lambda h: h["events"])
-                prompt += f"Peak hour: {peak['hour']:02d}:00 with {peak['events']} events\n"
+        prompt = (
+            "You are a senior intelligence analyst at a physical security firm. "
+            "Write a concise executive summary (3-4 sentences) for a client-facing daily "
+            "intelligence report based on the following data. Use professional, authoritative "
+            "language. Do not use bullet points.\n\n"
+            f"Date: {report['date']}\n"
+            f"Total events: {report['total_events']}\n"
+            f"Total alerts: {report['total_alerts']}\n"
+            f"Active cameras: {len(report['cameras'])}\n"
+        )
+        if report.get("anomalies"):
+            descs = [a["description"] for a in report["anomalies"][:10]]
+            prompt += "Alert descriptions:\n" + "\n".join(f"- {d}" for d in descs) + "\n"
+        if report.get("hourly"):
+            peak = max(report["hourly"], key=lambda h: h["events"])
+            prompt += f"Peak hour: {peak['hour']:02d}:00 with {peak['events']} events\n"
 
-            response = client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=prompt,
-                config={"temperature": 0.3, "max_output_tokens": 300},
-            )
-            text = (response.text or "").strip()
-            if text:
-                return text
-        except Exception as e:
-            logger.warning("Gemini summary failed: %s", e)
+        text = llm_complete(prompt, temperature=0.3, max_tokens=300).strip()
+        if text:
+            return text
+    except Exception as e:
+        logger.warning("LLM summary failed: %s", e)
 
     # Stats-based fallback
     total = report["total_events"]

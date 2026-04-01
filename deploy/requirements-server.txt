@@ -9,7 +9,7 @@ Pillow
 pydantic
 pydantic-settings
 python-multipart
-google-genai
+# google-genai replaced by cortex.llm (OpenAI-compatible via httpx)
 yt-dlp
 supervision
 filterpy

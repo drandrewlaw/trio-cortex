@@ -55,28 +55,18 @@ Return ONLY valid JSON with this structure:
 
 
 async def extract_with_llm(event: dict) -> dict | None:
-    """Extract entities using Gemini. Returns structured dict or None on failure."""
-    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
-    if not api_key:
-        return None
-
+    """Extract entities using LLM. Returns structured dict or None on failure."""
     try:
-        from google import genai
+        from cortex.llm import allm_complete
 
-        client = genai.Client(api_key=api_key)
         prompt = EXTRACTION_PROMPT.format(
             description=event.get("description", ""),
             camera_name=event.get("camera_name", ""),
             timestamp=event.get("timestamp", ""),
         )
 
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt,
-            config={"temperature": 0.1, "max_output_tokens": 512},
-        )
-
-        text = (response.text or "").strip()
+        text = await allm_complete(prompt, temperature=0.1, max_tokens=512)
+        text = text.strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[1] if "\n" in text else text[3:]
         if text.endswith("```"):

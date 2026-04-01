@@ -57,44 +57,17 @@ def get_cloud_count(frame_bgr: np.ndarray, api_key: str | None = None) -> int | 
     Cost: ~$0.01 per call (Gemini Flash vision input pricing).
     Returns None if the API call fails.
     """
-    api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        logger.warning("GEMINI_API_KEY not set — cannot calibrate")
-        return None
-
     try:
-        from google import genai
-
-        client = genai.Client(api_key=api_key)
+        from cortex.llm import llm_complete_vision
 
         # Convert BGR frame to JPEG bytes
         _, jpeg = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
         image_bytes = jpeg.tobytes()
 
-        # Send to Gemini with image
-        import base64
-
-        b64_image = base64.b64encode(image_bytes).decode()
-
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=[
-                {
-                    "parts": [
-                        {"text": COUNT_PROMPT},
-                        {
-                            "inline_data": {
-                                "mime_type": "image/jpeg",
-                                "data": b64_image,
-                            }
-                        },
-                    ]
-                }
-            ],
-            config={"temperature": 0.1, "max_output_tokens": 10},
-        )
-
-        text = response.text.strip() if response.text else ""
+        text = llm_complete_vision(
+            COUNT_PROMPT, image_bytes,
+            temperature=0.1, max_tokens=10,
+        ).strip()
         nums = re.findall(r"\d+", text)
         if nums:
             count = int(nums[0])
