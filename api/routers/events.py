@@ -81,7 +81,7 @@ async def events_summary(
     # Generate AI summary from top insights
     ai_summary = ""
     try:
-        from trio_core.insights import InsightExtractor
+        from cortex.insights import InsightExtractor
         events_data = await store.list_events(
             camera_id=camera_id, start=start, end=end, limit=500,
         )

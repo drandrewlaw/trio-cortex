@@ -256,7 +256,7 @@ async def temporal_bins(
     Returns time-binned count data at 15-min, hourly, or daily granularity.
     Uses mean aggregation (optimal for Kalman-smoothed input).
     """
-    from trio_core.analytics.aggregator import Aggregator, Sample
+    from cortex.analytics.aggregator import Aggregator, Sample
 
     store = _get_store(request)
     db = store._db

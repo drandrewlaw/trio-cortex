@@ -380,7 +380,7 @@ async def actionable_insights(
     Returns typed, scored, deduplicated insights with evidence.
     Each insight implies a specific decision or action.
     """
-    from trio_core.insights import InsightExtractor
+    from cortex.insights import InsightExtractor
 
     events = await _fetch_descriptions(request, camera_id, start, end, hours)
     extractor = InsightExtractor()
@@ -573,7 +573,7 @@ async def _gather_report_data(
     behav = await behavioral(request, camera_id, None, None, hours)
 
     # K3: extract structured actionable insights
-    from trio_core.insights import InsightExtractor
+    from cortex.insights import InsightExtractor
     events_for_insights = await _fetch_descriptions(request, camera_id, None, None, hours)
     extractor = InsightExtractor()
     k3_insights = extractor.extract(events_for_insights)

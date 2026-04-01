@@ -152,17 +152,16 @@ class UnifiedPipeline:
             logger.warning("YOLO detect failed: %s", e)
             return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops_b64": []}
 
-    # ── Layer 2: Describe (VLM via trio-core API) ──
+    # ── Layer 2: Describe (VLM via OpenAI-compatible API) ──
 
     def describe(self, frame_bgr: np.ndarray, crops: list, context: str) -> tuple[str, dict]:
-        import httpx
+        from cortex.vlm_client import describe_frame
         _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
         b64 = base64.b64encode(jpeg_buf.tobytes()).decode()
 
         # Build scene prompt with context (known scene state, weather, time)
-        scene_prompt = ""
         if "KNOWN SCENE:" in context:
-            scene_prompt = (
+            prompt = (
                 "You are an experienced security guard who knows this location well. "
                 f"Context: {context}\n\n"
                 "Report ONLY what is NEW or DIFFERENT from the known state. "
@@ -172,19 +171,48 @@ class UnifiedPipeline:
                 "If nothing has changed, say 'No change from normal state.'\n\n"
                 "Format: EVENT: [what happened] | WHO: [description] | DETAIL: [specifics]"
             )
+        else:
+            prompt = (
+                "Analyze this security camera frame. "
+                "Identify all people (age, gender, clothing, items carried, action) "
+                "and vehicles (type, color, make/model). "
+                "Format: EVENT: [what happened] | WHO: [description] | DETAIL: [specifics]"
+            )
 
         try:
-            payload = {"image_b64": b64, "crops": crops, "max_crops": 3}
-            if scene_prompt:
-                payload["scene_prompt"] = scene_prompt
-            resp = httpx.post(f"{INFERENCE_URL}/api/inference/crop-describe",
-                              json=payload, timeout=120)
-            resp.raise_for_status()
-            data = resp.json()
-            return data.get("description", ""), data.get("entities") or {}
+            result = describe_frame(b64, prompt)
+            text = result.get("text", "")
+            if "ERROR" in text:
+                logger.warning("VLM describe error: %s", text)
+                return "", {}
+            # Parse entities from VLM text (best-effort JSON extraction)
+            entities = self._parse_vlm_entities(text)
+            return text, entities
         except Exception as e:
             logger.warning("VLM describe failed: %s", e)
             return "", {}
+
+    def _parse_vlm_entities(self, text: str) -> dict:
+        """Extract structured entities from VLM text output."""
+        import json as _json
+        import re
+        entities = {}
+        # Try JSON extraction
+        json_match = re.search(r'\{[^{}]*"people_count".*?\}', text, re.DOTALL)
+        if json_match:
+            try:
+                entities = _json.loads(json_match.group())
+            except _json.JSONDecodeError:
+                pass
+        # Fallback: extract counts from text
+        if "people_count" not in entities:
+            m = re.search(r'(\d+)\s*(?:people|person|pedestrian)', text, re.I)
+            if m:
+                entities["people_count"] = int(m.group(1))
+            m = re.search(r'(\d+)\s*(?:vehicle|car|truck|suv)', text, re.I)
+            if m:
+                entities["vehicle_count"] = int(m.group(1))
+        return entities
 
     # ── Layer 3: Remember (4-layer memory) ──
 

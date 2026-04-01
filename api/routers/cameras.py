@@ -139,7 +139,7 @@ async def _resolve_source_cached(source_url: str) -> str:
     if cached is not None:
         return cached
 
-    from trio_core.source_resolver import resolve_source
+    from cortex.source_resolver import resolve_source
 
     resolved = await asyncio.to_thread(resolve_source, source_url)
     _put_cached_resolved_url(source_url, resolved)
@@ -148,7 +148,7 @@ async def _resolve_source_cached(source_url: str) -> str:
 
 async def _capture_snapshot(source_url: str) -> bytes:
     """Capture a single JPEG frame from a source URL via ffmpeg."""
-    from trio_core.source_resolver import detect_source_type
+    from cortex.source_resolver import detect_source_type
 
     resolved = await _resolve_source_cached(source_url)
     source_type = detect_source_type(source_url)
@@ -486,7 +486,7 @@ async def calibrate_camera(request: Request, camera_id: str):
         raise HTTPException(502, f"Could only capture {len(frames)} frames (need ≥2)")
 
     # Run calibration
-    from trio_core.calibration import calibrate_counter
+    from cortex.calibration import calibrate_counter
     from trio_core.counter import PeopleCounter
 
     counter = PeopleCounter()
@@ -624,7 +624,7 @@ async def auto_setup_camera(request: Request, camera_id: str):
                 pass
 
         if len(frames) >= 2:
-            from trio_core.calibration import calibrate_counter
+            from cortex.calibration import calibrate_counter
             from trio_core.counter import PeopleCounter
             counter = PeopleCounter()
             cal = await asyncio.to_thread(calibrate_counter, counter, frames)

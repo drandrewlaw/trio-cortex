@@ -290,7 +290,7 @@ async def chat(req: ChatRequest, request: Request):
     insights_context = ""
     if persona == "investment" and events:
         try:
-            from trio_core.insights import InsightExtractor
+            from cortex.insights import InsightExtractor
             extractor = InsightExtractor()
             insights = extractor.extract(events)
             if insights:
