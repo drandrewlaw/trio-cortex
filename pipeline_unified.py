@@ -1203,7 +1203,7 @@ async def run_provider(pipeline: UnifiedPipeline, provider, buffer, hours: float
 
     try:
         while time.time() < end_time:
-            result = await buffer.get_frame(timeout_seconds=30)
+            result = await buffer.get_frame(timeout_seconds=60)
             if result is None:
                 if not provider.is_connected():
                     logger.warning("Provider disconnected, waiting for reconnect...")
