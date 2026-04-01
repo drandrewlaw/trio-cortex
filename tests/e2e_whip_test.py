@@ -190,6 +190,41 @@ async def run_whip_e2e(server: str, duration: int, video_path: str | None = None
         return False
 
 
+def _server_is_running(server: str) -> bool:
+    """Return True if a Cortex server is reachable at the given URL."""
+    try:
+        import urllib.request
+        urllib.request.urlopen(f"{server}/health", timeout=2)
+        return True
+    except Exception:
+        return False
+
+
+# ── pytest entry point ────────────────────────────────────────────────────────
+
+def test_whip_e2e(request) -> None:
+    """E2E test: publish a real video via WHIP and verify the buffer fills.
+
+    Skipped automatically when no Cortex server is running.
+
+    Run manually:
+        pytest tests/e2e_whip_test.py -v -s
+        pytest tests/e2e_whip_test.py -v -s --server http://myserver:8000
+        pytest tests/e2e_whip_test.py -v -s --e2e-duration 30 --e2e-video /path/to/video.mp4
+    """
+    import pytest
+
+    server = request.config.getoption("--server", default="http://localhost:8000")
+    duration = request.config.getoption("--e2e-duration", default=15)
+    video = request.config.getoption("--e2e-video", default=None)
+
+    if not _server_is_running(server):
+        pytest.skip(f"No Cortex server running at {server}")
+
+    success = asyncio.run(run_whip_e2e(server, duration, video))
+    assert success, "WHIP E2E test failed — buffer never received data"
+
+
 def main():
     parser = argparse.ArgumentParser(description="WHIP E2E test")
     parser.add_argument("--server", default="http://localhost:8000", help="Cortex server URL")

@@ -191,12 +191,6 @@ def create_app() -> FastAPI:
             "will not be available. Install trio-core to enable them."
         )
 
-    # ── Static files (WHIP test page) ───────────────────────────────────
-    from fastapi.staticfiles import StaticFiles
-    static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
-    if os.path.isdir(static_dir):
-        app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
-
     # ── Health endpoint ───────────────────────────────────────────────────
     @app.get("/health")
     async def health():

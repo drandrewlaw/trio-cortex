@@ -1,12 +1,28 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse
 
 from api.stream_models import AttachAnalysisRequest, CreateStreamSessionRequest, StreamSessionResponse
 from cortex.stream.exceptions import SessionNotFound
 from cortex.stream.types import ProviderType, SessionState
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
+
+# Resolve path to the WHIP test page bundled in the tests directory
+_TESTS_DIR = Path(__file__).parent.parent.parent / "tests"
+_WHIP_TEST_PAGE = _TESTS_DIR / "whip-test.html"
+
+
+@router.get("/test-page", response_class=HTMLResponse, include_in_schema=False)
+async def whip_test_page() -> HTMLResponse:
+    """Serve the browser-based WHIP test page. Development use only."""
+    if not _WHIP_TEST_PAGE.is_file():
+        raise HTTPException(status_code=404, detail="Test page not found")
+    return HTMLResponse(_WHIP_TEST_PAGE.read_text())
 
 
 def _session_response(session) -> StreamSessionResponse:
