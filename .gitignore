@@ -37,3 +37,10 @@ datasets/UCSD_Anomaly_Dataset.v1p2/
 data/*.db
 data/frames/
 autoresearch/eval/frames/
+
+# Generated
+.next/
+models/
+*.onnx
+experiments/vlm_compare/results_*.json
+memory_store/*.json
