@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """E2E test: WHIP ingest → buffer fills → session active.
 
+Uses a real video file from the Trio eval set for realistic H.264 testing.
+
 Requires a running Cortex server:
   TRIO_INFERENCE_URL=http://... python -m uvicorn "api.server:create_app" --factory --port 8000
 
 Usage:
   python tests/e2e_whip_test.py [--server http://localhost:8000] [--duration 10]
+  python tests/e2e_whip_test.py --video /path/to/video.mp4
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import logging
+import os
 import sys
 import time
 
@@ -20,8 +24,30 @@ import httpx
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("e2e.whip")
 
+# Default test video: real surveillance clip with people and objects
+_DEFAULT_VIDEO = os.path.join(
+    os.path.dirname(__file__), "..", "..", "trio", "eval", "videos", "real",
+    "ex000-abandon-package.mp4",
+)
 
-async def run_whip_e2e(server: str, duration: int) -> bool:
+
+def _find_test_video(video_path: str | None) -> str | None:
+    """Resolve a test video path, falling back to known locations."""
+    if video_path and os.path.isfile(video_path):
+        return video_path
+
+    candidates = [
+        os.path.normpath(_DEFAULT_VIDEO),
+        os.path.expanduser("~/iotex/trio/eval/videos/real/ex000-abandon-package.mp4"),
+        os.path.expanduser("~/iotex/trio/eval/videos/real/ex013-enter-vehicle.mp4"),
+    ]
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+async def run_whip_e2e(server: str, duration: int, video_path: str | None = None) -> bool:
     """Run a WHIP E2E test using aiortc as a client. Returns True on success."""
     try:
         from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack
@@ -43,35 +69,47 @@ async def run_whip_e2e(server: str, duration: int) -> bool:
         health = resp.json()
         logger.info("Stream health: %s", health)
 
-    # Step 2: Create a synthetic video source
-    # Use a test pattern generator via MediaPlayer if available,
-    # otherwise create a minimal VideoStreamTrack
+    # Step 2: Create video source — prefer real video, fall back to synthetic
+    resolved_video = _find_test_video(video_path)
+
     pc = RTCPeerConnection()
     pc.addTransceiver("video", direction="sendonly")
+    player = None
 
-    class ColorBarTrack(VideoStreamTrack):
-        """Generates simple test frames."""
-        kind = "video"
+    if resolved_video:
+        logger.info("Using real video: %s", resolved_video)
+        # MediaPlayer loops the video file, outputting H.264 frames
+        player = MediaPlayer(resolved_video, loop=True)
+        if player.video:
+            pc.addTrack(player.video)
+        else:
+            logger.warning("MediaPlayer has no video track, falling back to synthetic")
+            resolved_video = None
 
-        async def recv(self):
-            import numpy as np
-            from av import VideoFrame
+    if not resolved_video:
+        logger.info("Using synthetic color bar video (no real video found)")
 
-            pts, time_base = await self.next_timestamp()
-            frame_data = np.zeros((720, 1280, 3), dtype=np.uint8)
-            # Simple color pattern
-            frame_data[:, :427, 0] = 255  # Red band
-            frame_data[:, 427:854, 1] = 255  # Green band
-            frame_data[:, 854:, 2] = 255  # Blue band
-            frame = VideoFrame.from_ndarray(frame_data, format="bgr24")
-            frame.pts = pts
-            frame.time_base = time_base
-            return frame
+        class ColorBarTrack(VideoStreamTrack):
+            """Generates simple test frames."""
+            kind = "video"
 
-    video_track = ColorBarTrack()
-    pc.addTrack(video_track)
+            async def recv(self):
+                import numpy as np
+                from av import VideoFrame
 
-    logger.info("Created RTCPeerConnection with test video track")
+                pts, time_base = await self.next_timestamp()
+                frame_data = np.zeros((480, 640, 3), dtype=np.uint8)
+                frame_data[:, :213, 0] = 255
+                frame_data[:, 213:426, 1] = 255
+                frame_data[:, 426:, 2] = 255
+                frame = VideoFrame.from_ndarray(frame_data, format="bgr24")
+                frame.pts = pts
+                frame.time_base = time_base
+                return frame
+
+        pc.addTrack(ColorBarTrack())
+
+    logger.info("Created RTCPeerConnection with video track")
 
     # Step 3: Create SDP offer
     offer = await pc.createOffer()
@@ -155,10 +193,11 @@ async def run_whip_e2e(server: str, duration: int) -> bool:
 def main():
     parser = argparse.ArgumentParser(description="WHIP E2E test")
     parser.add_argument("--server", default="http://localhost:8000", help="Cortex server URL")
-    parser.add_argument("--duration", type=int, default=10, help="Streaming duration in seconds")
+    parser.add_argument("--duration", type=int, default=15, help="Streaming duration in seconds")
+    parser.add_argument("--video", default=None, help="Path to video file (default: auto-detect)")
     args = parser.parse_args()
 
-    success = asyncio.run(run_whip_e2e(args.server, args.duration))
+    success = asyncio.run(run_whip_e2e(args.server, args.duration, args.video))
     sys.exit(0 if success else 1)
 
 
