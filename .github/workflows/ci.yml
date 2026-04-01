@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -q ruff
+          pip install -q -r deploy/requirements-server.txt
+
+      - name: Lint
+        run: ruff check --select=E,F --ignore=E501,F401 api/ cortex/
+
+      - name: Import check
+        run: python -c "from api.server import create_app; print('Import OK')"

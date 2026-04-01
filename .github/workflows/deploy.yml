@@ -1,13 +1,19 @@
 name: Deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     steps:
       - uses: actions/checkout@v4
 
@@ -25,17 +31,17 @@ jobs:
             --exclude='*.pyc' --exclude='data/' --exclude='memory_store/' \
             --exclude='results/' --exclude='.env' \
             -e "ssh -i ~/.ssh/deploy_key" \
-            . root@${{ secrets.DEPLOY_HOST }}:/opt/trio-cortex/
+            . ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/trio-cortex/
 
       - name: Restart services
         run: |
-          ssh -i ~/.ssh/deploy_key root@${{ secrets.DEPLOY_HOST }} \
+          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
             "chown -R trio:trio /opt/trio-cortex && systemctl restart trio-cortex"
 
       - name: Health check
         run: |
           sleep 4
-          STATUS=$(ssh -i ~/.ssh/deploy_key root@${{ secrets.DEPLOY_HOST }} \
+          STATUS=$(ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
             "curl -sf http://127.0.0.1:8000/health" 2>/dev/null || echo "FAIL")
           echo "Health: $STATUS"
           echo "$STATUS" | grep -q '"status":"ok"' || exit 1
