@@ -25,7 +25,7 @@ def _sign_token(username: str, tenant: str) -> str:
     """Create a signed token: base64(username:tenant) + HMAC signature."""
     payload = f"{username}:{tenant}"
     payload_b64 = base64.b64encode(payload.encode()).decode()
-    sig = hmac.new(_TOKEN_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:16]
+    sig = hmac.new(_TOKEN_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:32]
     return f"{payload_b64}.{sig}"
 
 
@@ -38,7 +38,7 @@ def _verify_token(token: str) -> tuple[str, str]:
         raise HTTPException(401, "Invalid token format")
 
     payload_b64, sig = parts
-    expected_sig = hmac.new(_TOKEN_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:16]
+    expected_sig = hmac.new(_TOKEN_SECRET.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()[:32]
     if not hmac.compare_digest(sig, expected_sig):
         raise HTTPException(401, "Invalid token signature")
 

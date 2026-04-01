@@ -56,11 +56,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    allowed_origins = os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001").split(",")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        allow_credentials=True,
     )
 
     # ── Register all console routers ──────────────────────────────────────

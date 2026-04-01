@@ -79,8 +79,8 @@ class ContinuousStreamProcessor:
         self._last_event_time = 0.0  # cooldown: min 30s between events
         self._event_cooldown = 30.0
         self._last_hash = None  # perceptual hash for frame dedup
-        self._recent_frames: list[np.ndarray] = []  # temporal buffer (last 5 frames)
-        self._max_recent_frames = 5
+        from collections import deque
+        self._recent_frames: deque[np.ndarray] = deque(maxlen=5)  # temporal buffer
 
         # Stats
         self.stats = {
@@ -210,9 +210,7 @@ class ContinuousStreamProcessor:
                         self._frames_since_activity += 1
 
                     # ── Gap 3: Buffer recent frames for temporal context ──
-                    self._recent_frames.append(frame.copy())
-                    if len(self._recent_frames) > self._max_recent_frames:
-                        self._recent_frames.pop(0)  # O(1) amortized vs list slice copy
+                    self._recent_frames.append(frame.copy())  # deque auto-evicts oldest
 
                     # ── Motion confirmed? Run YOLO ──
                     if self._motion_count >= self.motion_frames_required:

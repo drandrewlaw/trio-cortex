@@ -322,14 +322,11 @@ async def _call_gemini(intent: str) -> dict:
         return dict(DEFAULT_INTENT_CONFIG)
 
     prompt = _GEMINI_SYSTEM_PROMPT.replace("{user_intent}", intent)
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.0-flash:generateContent?key={api_key}"
-    )
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
 
     async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(url, json=payload)
+        resp = await client.post(url, json=payload, headers={"x-goog-api-key": api_key})
         resp.raise_for_status()
 
     data = resp.json()

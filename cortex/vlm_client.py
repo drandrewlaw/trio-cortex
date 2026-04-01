@@ -103,10 +103,10 @@ def describe_frame(image_b64: str, prompt: str, max_tokens: int = 512,
         latency = (time.time() - t0) * 1000
         logger.error("VLM describe failed (%.0fms): %s", latency, e)
         return {
-            "text": f"ERROR: {e}",
+            "text": "ERROR: VLM inference failed",
             "latency_ms": latency,
             "model": VLM_MODEL,
-            "error": str(e),
+            "error": type(e).__name__,
         }
 
 
