@@ -95,6 +95,28 @@ class TrioDB:
         if self._conn:
             self._conn.commit()
 
+    def _finish_read(self, cur):
+        """Close read cursors and end PG read transactions promptly."""
+        try:
+            if self._is_pg and self._conn:
+                self._conn.rollback()
+        finally:
+            close = getattr(cur, "close", None)
+            if close is not None:
+                close()
+
+    def _fetchone(self, cur):
+        try:
+            return cur.fetchone()
+        finally:
+            self._finish_read(cur)
+
+    def _fetchall(self, cur):
+        try:
+            return cur.fetchall()
+        finally:
+            self._finish_read(cur)
+
     def close(self):
         if self._conn:
             try:
@@ -369,7 +391,7 @@ class TrioDB:
             cur.execute(
                 "SELECT timestamp, vector FROM vjepa_vectors WHERE camera_id=%s ORDER BY timestamp DESC LIMIT %s",
                 (camera_id, limit))
-            rows = cur.fetchall()
+            rows = self._fetchall(cur)
             result = []
             for ts, vec_str in rows:
                 ts_str = ts.isoformat() if hasattr(ts, 'isoformat') else str(ts)
@@ -440,7 +462,7 @@ class TrioDB:
             ORDER BY vector <=> %s::vector
             LIMIT %s
         """, (vec_str, camera_id, camera_id, exclude_recent, vec_str, top_k))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return [
             {"timestamp": r[0].isoformat() if hasattr(r[0], 'isoformat') else str(r[0]),
              "similarity": round(float(r[1]), 4)}
@@ -474,7 +496,7 @@ class TrioDB:
                       severity, frame_path, entities_json, context_json, hour, dow
                FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
             (camera_id, limit))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return [
             {"id": r[0], "timestamp": self._ts(r[1]), "camera_id": r[2], "description": r[3],
              "scene_type": r[4], "activity_level": r[5], "people_count": r[6],
@@ -493,7 +515,7 @@ class TrioDB:
                WHERE camera_id=? AND hour=? AND activity_level != ''
                GROUP BY activity_level ORDER BY cnt DESC LIMIT 1""",
             (camera_id, hour))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return rows[0][0] if rows else None
 
     # ── Scene History ──
@@ -519,7 +541,7 @@ class TrioDB:
                WHERE camera_id=? AND hour=? AND activity_level != ''
                GROUP BY activity_level ORDER BY cnt DESC LIMIT 1""",
             (camera_id, hour))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return rows[0][0] if rows else None
 
     def get_scene_history(self, camera_id: str, limit: int = 50) -> list[dict]:
@@ -529,7 +551,7 @@ class TrioDB:
                       people_count, vehicle_count, activities_json, weather, local_time
                FROM scene_history WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
             (camera_id, limit))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return [
             {"timestamp": self._ts(r[0]), "hour": r[1], "dow": r[2], "scene_type": r[3],
              "activity_level": r[4], "mood": r[5], "people_count": r[6],
@@ -546,7 +568,7 @@ class TrioDB:
         cur = self._execute(
             "SELECT times_observed, typical_hours_json, typical_days_json FROM activity_patterns WHERE camera_id=? AND activity=?",
             (camera_id, activity))
-        existing = cur.fetchone()
+        existing = self._fetchone(cur)
 
         if existing:
             count = existing[0] + 1
@@ -571,7 +593,7 @@ class TrioDB:
             """SELECT activity, times_observed, typical_hours_json, typical_days_json, first_seen, last_seen
                FROM activity_patterns WHERE camera_id=? ORDER BY times_observed DESC LIMIT ?""",
             (camera_id, limit))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return [
             {"activity": r[0], "times_observed": r[1],
              "typical_hours": self._json_load(r[2], []),
@@ -606,7 +628,7 @@ class TrioDB:
                       spatial_cluster_json, visit_timestamps_json
                FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
             (camera_id,))
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return [
             {"entity_id": r[0], "entity_type": r[1], "appearance_key": r[2],
              "display_name": r[3], "user_label": r[4], "times_seen": r[5],
@@ -624,7 +646,7 @@ class TrioDB:
                       times_seen, is_regular, confidence, first_seen, last_seen,
                       spatial_cluster_json, visit_timestamps_json, notes
                FROM tracked_entities ORDER BY times_seen DESC""")
-        rows = cur.fetchall()
+        rows = self._fetchall(cur)
         return [
             {"entity_id": r[0], "camera_id": r[1], "entity_type": r[2],
              "appearance_key": r[3], "display_name": r[4], "user_label": r[5],
@@ -689,7 +711,7 @@ class TrioDB:
         try:
             cur = self._execute("SELECT value_float, value_text FROM pipeline_state WHERE camera_id=? AND key=?",
                                 (camera_id, key))
-            row = cur.fetchone()
+            row = self._fetchone(cur)
             if row:
                 if row[0] is not None:
                     return float(row[0])
@@ -759,7 +781,7 @@ class TrioDB:
                       closed_at, metadata_json, error, retry_count
                FROM stream_sessions WHERE state NOT IN ('closed', 'draining')
                ORDER BY created_at ASC""")
-        return [self._stream_session_row(row) for row in cur.fetchall()]
+        return [self._stream_session_row(row) for row in self._fetchall(cur)]
 
     def _delete_stream_session_sync(self, session_id: str) -> None:
         self._execute("DELETE FROM stream_sessions WHERE session_id=?", (session_id,))
@@ -866,10 +888,11 @@ class TrioDB:
     async def get_stream_session(self, session_id: str) -> dict | None:
         """Get a single stream session record."""
         self._ensure_stream_sessions_table()
-        rows = self._execute(
+        cur = self._execute(
             "SELECT * FROM stream_sessions WHERE session_id = ?",
             (session_id,),
-        ).fetchall()
+        )
+        rows = self._fetchall(cur)
         if not rows:
             return None
         return self._stream_session_row(rows[0])
@@ -877,10 +900,11 @@ class TrioDB:
     async def get_active_stream_sessions(self) -> list[dict]:
         """Get all non-closed/non-draining sessions."""
         self._ensure_stream_sessions_table()
-        rows = self._execute(
+        cur = self._execute(
             "SELECT * FROM stream_sessions WHERE state NOT IN (?, ?)",
             ("closed", "draining"),
-        ).fetchall()
+        )
+        rows = self._fetchall(cur)
         return [self._stream_session_row(r) for r in rows]
 
     async def update_stream_session_state(

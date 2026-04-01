@@ -202,6 +202,56 @@ def test_pg_bootstrap_always_ensures_stream_session_schema(monkeypatch) -> None:
     assert db._conn.committed is True
 
 
+def test_pg_read_queries_rollback_after_fetch(monkeypatch) -> None:
+    class FakeCursor:
+        def __init__(self):
+            self.executed = []
+
+        def execute(self, sql, params=()):
+            self.executed.append((sql, params))
+
+        def fetchall(self):
+            return [
+                (
+                    "sess-1",
+                    "rtsp",
+                    "rtsp://camera",
+                    "active",
+                    "2026-04-01T19:31:00",
+                    None,
+                    None,
+                    {"camera_id": "cam-1"},
+                    None,
+                    0,
+                )
+            ]
+
+        def close(self):
+            return None
+
+    class FakeConn:
+        def __init__(self):
+            self.cursor_obj = FakeCursor()
+            self.rollback_calls = 0
+
+        def cursor(self):
+            return self.cursor_obj
+
+        def rollback(self):
+            self.rollback_calls += 1
+
+    db = TrioDB("ignored.db")
+    db._is_pg = True
+    db._conn = FakeConn()
+    monkeypatch.setattr(db, "_ensure_stream_sessions_table", lambda: None)
+
+    record = asyncio.run(db.get_stream_session("sess-1"))
+
+    assert record is not None
+    assert record["session_id"] == "sess-1"
+    assert db._conn.rollback_calls == 1
+
+
 def test_background_thread_persistence_uses_bound_runtime_loop(tmp_path) -> None:
     db = make_db(tmp_path)
     manager = StreamManager(StreamSettings(), db=db)
