@@ -1,0 +1,27 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class StreamSettings(BaseSettings):
+    stream_max_sessions: int = 10
+    stream_buffer_max_seconds: float = 15.0
+    stream_buffer_max_bytes: int = 8_000_000
+    stream_orphan_grace_seconds: int = 30
+    stream_retry_max_attempts: int = 3
+    stream_frame_read_timeout_seconds: float = 10.0
+    stream_provider_start_timeout_seconds: float = 15.0
+    stream_shutdown_timeout_seconds: float = 10.0
+    stream_closed_session_ttl_seconds: float = 300.0
+
+    webrtc_stun_server: str = "stun:stun.l.google.com:19302"
+    webrtc_max_sessions: int = 5
+
+    wireproxy_http_url: str | None = None
+    youtube_cookies_1: str | None = None
+    youtube_cookies_2: str | None = None
+    youtube_cookies_3: str | None = None
+    youtube_cookies_4: str | None = None
+    youtube_cookies_5: str | None = None
+    youtube_cookie_cooldown_seconds: int = 3600
+    stream_url_ttl_seconds: int = 7200
+
+    model_config = SettingsConfigDict(env_prefix="")
