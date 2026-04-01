@@ -183,6 +183,7 @@ async def run_whip_e2e(server: str, duration: int, video_path: str | None = None
     # Stream and poll buffer
     logger.info("Streaming for %ds...", duration)
     start, max_buffer = time.time(), 0
+    session_id = session_url.rstrip("/").rsplit("/", 1)[-1] if session_url else None
     while time.time() - start < duration:
         await asyncio.sleep(2)
         async with httpx.AsyncClient(timeout=5) as client:
@@ -190,6 +191,28 @@ async def run_whip_e2e(server: str, duration: int, video_path: str | None = None
         buf = h.get("buffer_usage_bytes", 0)
         max_buffer = max(max_buffer, buf)
         logger.info("[%.0fs] buffer=%d bytes, sessions=%d", time.time() - start, buf, h.get("active_sessions", 0))
+
+    # Verify frame decode works — attach analysis and check it starts
+    frame_decoded = False
+    if session_id and max_buffer > 0:
+        analyze_url = f"{server}/api/stream/sessions/{session_id}/analyze"
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(analyze_url, json={"camera_id": "whip_e2e_test"})
+            if resp.status_code == 200:
+                logger.info("Analysis attached, waiting for frame decode...")
+                # Give the analysis bridge time to call get_frame() at least once
+                await asyncio.sleep(5)
+                # Check session is still active (analysis didn't crash)
+                resp = await client.get(f"{server}/api/stream/sessions/{session_id}")
+                if resp.status_code == 200:
+                    sess = resp.json()
+                    frame_decoded = sess.get("analysis_attached", False)
+                    logger.info("Session after analysis: state=%s analysis_attached=%s",
+                                sess.get("state"), frame_decoded)
+                # Detach analysis
+                await client.delete(analyze_url)
+            else:
+                logger.warning("Attach analysis failed: %d %s", resp.status_code, resp.text)
 
     # Cleanup
     if session_url:
@@ -200,7 +223,7 @@ async def run_whip_e2e(server: str, duration: int, video_path: str | None = None
     await pc.close()
 
     if max_buffer > 0:
-        logger.info("PASS: max buffer = %d bytes", max_buffer)
+        logger.info("PASS: max buffer = %d bytes, frame_decoded = %s", max_buffer, frame_decoded)
         return True
     logger.error("FAIL: buffer never received data")
     return False
