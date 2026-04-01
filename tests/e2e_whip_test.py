@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """E2E test: WHIP ingest → buffer fills → session active.
 
-Uses a real video file from the Trio eval set for realistic H.264 testing.
-
-Requires a running Cortex server:
-  TRIO_INFERENCE_URL=http://... python -m uvicorn "api.server:create_app" --factory --port 8000
+The test fixture starts the Cortex app in a background thread and injects
+the /api/stream/test-page route (serves whip-test.html) for browser testing.
+Nothing from this file touches production code.
 
 Usage:
-  python tests/e2e_whip_test.py [--server http://localhost:8000] [--duration 10]
-  python tests/e2e_whip_test.py --video /path/to/video.mp4
+  # Pytest (auto-starts server):
+  pytest tests/e2e_whip_test.py -v -s
+
+  # Against already-running server (skips server startup):
+  pytest tests/e2e_whip_test.py -v -s --server http://myhost:8000 --no-start-server
+
+  # CLI (auto-starts server, exits):
+  python tests/e2e_whip_test.py [--port 8000] [--duration 15] [--video /path/to/video.mp4]
 """
 from __future__ import annotations
 
@@ -17,38 +22,78 @@ import asyncio
 import logging
 import os
 import sys
+import threading
 import time
+from pathlib import Path
 
 import httpx
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("e2e.whip")
 
-# Default test video: real surveillance clip with people and objects
-_DEFAULT_VIDEO = os.path.join(
-    os.path.dirname(__file__), "..", "..", "trio", "eval", "videos", "real",
-    "ex000-abandon-package.mp4",
-)
+_TESTS_DIR = Path(__file__).parent
+_WHIP_TEST_HTML = _TESTS_DIR / "whip-test.html"
 
+# Default test video: real surveillance clip with people and objects
+_DEFAULT_VIDEO = Path(__file__).parent.parent.parent / "trio" / "eval" / "videos" / "real" / "ex000-abandon-package.mp4"
+
+
+# ── App server fixture ────────────────────────────────────────────────────────
+
+def _build_app():
+    """Create the Cortex FastAPI app and inject the test-only /test-page route."""
+    from fastapi.responses import HTMLResponse
+    from api.server import create_app
+
+    app = create_app()
+
+    @app.get("/api/stream/test-page", response_class=HTMLResponse, include_in_schema=False)
+    async def _whip_test_page() -> HTMLResponse:
+        return HTMLResponse(_WHIP_TEST_HTML.read_text())
+
+    return app
+
+
+def _start_server_thread(port: int) -> threading.Thread:
+    """Start the Cortex app in a daemon thread. Returns after the server is accepting requests."""
+    import uvicorn
+
+    app = _build_app()
+    config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="warning")
+    server = uvicorn.Server(config)
+
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    # Wait until server is ready
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            import urllib.request
+            urllib.request.urlopen(f"http://localhost:{port}/health", timeout=1)
+            return thread
+        except Exception:
+            time.sleep(0.3)
+
+    raise RuntimeError(f"Server on port {port} did not start within 15s")
+
+
+# ── Video resolution ──────────────────────────────────────────────────────────
 
 def _find_test_video(video_path: str | None) -> str | None:
-    """Resolve a test video path, falling back to known locations."""
     if video_path and os.path.isfile(video_path):
         return video_path
-
     candidates = [
-        os.path.normpath(_DEFAULT_VIDEO),
+        str(_DEFAULT_VIDEO),
         os.path.expanduser("~/iotex/trio/eval/videos/real/ex000-abandon-package.mp4"),
         os.path.expanduser("~/iotex/trio/eval/videos/real/ex013-enter-vehicle.mp4"),
     ]
-    for c in candidates:
-        if os.path.isfile(c):
-            return c
-    return None
+    return next((c for c in candidates if os.path.isfile(c)), None)
 
+
+# ── Core E2E logic ────────────────────────────────────────────────────────────
 
 async def run_whip_e2e(server: str, duration: int, video_path: str | None = None) -> bool:
-    """Run a WHIP E2E test using aiortc as a client. Returns True on success."""
+    """Publish video via WHIP, verify buffer fills. Returns True on success."""
     try:
         from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack
         from aiortc.contrib.media import MediaPlayer
@@ -59,180 +104,157 @@ async def run_whip_e2e(server: str, duration: int, video_path: str | None = None
     whip_url = f"{server}/api/stream/whip"
     health_url = f"{server}/api/stream/health"
 
-    # Step 1: Check server is up
     async with httpx.AsyncClient(timeout=5) as client:
         resp = await client.get(f"{server}/health")
         assert resp.status_code == 200, f"Server not healthy: {resp.text}"
         logger.info("Server healthy")
-
-        resp = await client.get(health_url)
-        health = resp.json()
+        health = (await client.get(health_url)).json()
         logger.info("Stream health: %s", health)
 
-    # Step 2: Create video source — prefer real video, fall back to synthetic
+    # Video source
     resolved_video = _find_test_video(video_path)
-
     pc = RTCPeerConnection()
     pc.addTransceiver("video", direction="sendonly")
     player = None
 
     if resolved_video:
         logger.info("Using real video: %s", resolved_video)
-        # MediaPlayer loops the video file, outputting H.264 frames
         player = MediaPlayer(resolved_video, loop=True)
         if player.video:
             pc.addTrack(player.video)
         else:
-            logger.warning("MediaPlayer has no video track, falling back to synthetic")
             resolved_video = None
 
     if not resolved_video:
-        logger.info("Using synthetic color bar video (no real video found)")
+        logger.info("Using synthetic video (no real video found)")
 
-        class ColorBarTrack(VideoStreamTrack):
-            """Generates simple test frames."""
+        class _ColorBarTrack(VideoStreamTrack):
             kind = "video"
-
             async def recv(self):
                 import numpy as np
                 from av import VideoFrame
-
                 pts, time_base = await self.next_timestamp()
-                frame_data = np.zeros((480, 640, 3), dtype=np.uint8)
-                frame_data[:, :213, 0] = 255
-                frame_data[:, 213:426, 1] = 255
-                frame_data[:, 426:, 2] = 255
-                frame = VideoFrame.from_ndarray(frame_data, format="bgr24")
-                frame.pts = pts
-                frame.time_base = time_base
+                frame = VideoFrame.from_ndarray(
+                    np.full((480, 640, 3), [0, 128, 255], dtype="uint8"), format="bgr24"
+                )
+                frame.pts, frame.time_base = pts, time_base
                 return frame
 
-        pc.addTrack(ColorBarTrack())
+        pc.addTrack(_ColorBarTrack())
 
-    logger.info("Created RTCPeerConnection with video track")
-
-    # Step 3: Create SDP offer
+    # SDP offer
     offer = await pc.createOffer()
     await pc.setLocalDescription(offer)
-
-    # Wait for ICE gathering
     if pc.iceGatheringState != "complete":
-        gathering_done = asyncio.Event()
-        pc.on("icegatheringstatechange", lambda: gathering_done.set() if pc.iceGatheringState == "complete" else None)
+        done = asyncio.Event()
+        pc.on("icegatheringstatechange", lambda: done.set() if pc.iceGatheringState == "complete" else None)
         try:
-            await asyncio.wait_for(gathering_done.wait(), timeout=5.0)
+            await asyncio.wait_for(done.wait(), timeout=5.0)
         except asyncio.TimeoutError:
-            logger.warning("ICE gathering timed out, proceeding anyway")
+            logger.warning("ICE gathering timed out")
+    logger.info("SDP offer ready (%d bytes)", len(pc.localDescription.sdp))
 
-    sdp_offer = pc.localDescription.sdp
-    logger.info("SDP offer created (%d bytes)", len(sdp_offer))
-
-    # Step 4: POST WHIP offer
+    # POST WHIP offer
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(
             whip_url,
-            content=sdp_offer,
+            content=pc.localDescription.sdp,
             headers={"Content-Type": "application/sdp"},
         )
         if resp.status_code != 201:
             logger.error("WHIP POST failed: %d %s", resp.status_code, resp.text)
             await pc.close()
             return False
-
         session_url = resp.headers.get("location", "")
-        sdp_answer = resp.text
-        logger.info("WHIP session created: %s (%d byte answer)", session_url, len(sdp_answer))
+        logger.info("WHIP session: %s", session_url)
+        await pc.setRemoteDescription(
+            RTCSessionDescription(sdp=resp.text, type="answer")
+        )
 
-    # Step 5: Set remote description
-    await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp_answer, type="answer"))
-    logger.info("Remote description set, waiting for connection...")
-
-    # Step 6: Wait for ICE connection
+    # Wait for ICE
     connected = asyncio.Event()
     pc.on("iceconnectionstatechange", lambda: connected.set() if pc.iceConnectionState == "connected" else None)
     try:
         await asyncio.wait_for(connected.wait(), timeout=10.0)
-        logger.info("ICE connected!")
+        logger.info("ICE connected")
     except asyncio.TimeoutError:
-        logger.warning("ICE connection timed out (state: %s)", pc.iceConnectionState)
+        logger.warning("ICE timed out (state: %s)", pc.iceConnectionState)
 
-    # Step 7: Stream for requested duration, checking buffer fills
-    logger.info("Streaming for %d seconds...", duration)
-    start = time.time()
-    max_buffer = 0
+    # Stream and poll buffer
+    logger.info("Streaming for %ds...", duration)
+    start, max_buffer = time.time(), 0
     while time.time() - start < duration:
         await asyncio.sleep(2)
         async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.get(health_url)
-            health = resp.json()
-            buf = health.get("buffer_usage_bytes", 0)
-            active = health.get("active_sessions", 0)
-            max_buffer = max(max_buffer, buf)
-            elapsed = time.time() - start
-            logger.info("[%.0fs] buffer=%d bytes, active_sessions=%d", elapsed, buf, active)
+            h = (await client.get(health_url)).json()
+        buf = h.get("buffer_usage_bytes", 0)
+        max_buffer = max(max_buffer, buf)
+        logger.info("[%.0fs] buffer=%d bytes, sessions=%d", time.time() - start, buf, h.get("active_sessions", 0))
 
-    # Step 8: Cleanup — delete WHIP session
+    # Cleanup
     if session_url:
-        full_url = f"{server}{session_url}" if session_url.startswith("/") else session_url
+        full = f"{server}{session_url}" if session_url.startswith("/") else session_url
         async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.delete(full_url)
-            logger.info("DELETE %s → %d", full_url, resp.status_code)
-
+            r = await client.delete(full)
+            logger.info("DELETE → %d", r.status_code)
     await pc.close()
-    logger.info("PeerConnection closed")
 
-    # Step 9: Verdict
     if max_buffer > 0:
-        logger.info("PASS: buffer received %d bytes max", max_buffer)
+        logger.info("PASS: max buffer = %d bytes", max_buffer)
         return True
-    else:
-        logger.error("FAIL: buffer never received data (max_buffer=0)")
-        return False
-
-
-def _server_is_running(server: str) -> bool:
-    """Return True if a Cortex server is reachable at the given URL."""
-    try:
-        import urllib.request
-        urllib.request.urlopen(f"{server}/health", timeout=2)
-        return True
-    except Exception:
-        return False
+    logger.error("FAIL: buffer never received data")
+    return False
 
 
 # ── pytest entry point ────────────────────────────────────────────────────────
 
 def test_whip_e2e(request) -> None:
-    """E2E test: publish a real video via WHIP and verify the buffer fills.
+    """E2E test: publish real video via WHIP, verify buffer fills.
 
-    Skipped automatically when no Cortex server is running.
+    By default starts the Cortex app in-process on --port (default 8000).
+    Pass --no-start-server to test against an already-running server.
 
-    Run manually:
+    Examples:
         pytest tests/e2e_whip_test.py -v -s
-        pytest tests/e2e_whip_test.py -v -s --server http://myserver:8000
-        pytest tests/e2e_whip_test.py -v -s --e2e-duration 30 --e2e-video /path/to/video.mp4
+        pytest tests/e2e_whip_test.py -v -s --no-start-server --server http://host:8000
+        pytest tests/e2e_whip_test.py -v -s --e2e-video /path/to/video.mp4
     """
     import pytest
 
+    no_start = request.config.getoption("--no-start-server", default=False)
     server = request.config.getoption("--server", default="http://localhost:8000")
+    port = int(server.rstrip("/").rsplit(":", 1)[-1]) if ":" in server.rsplit("/", 1)[-1] else 8000
     duration = request.config.getoption("--e2e-duration", default=15)
     video = request.config.getoption("--e2e-video", default=None)
 
-    if not _server_is_running(server):
-        pytest.skip(f"No Cortex server running at {server}")
+    if no_start:
+        try:
+            import urllib.request
+            urllib.request.urlopen(f"{server}/health", timeout=2)
+        except Exception:
+            pytest.skip(f"--no-start-server set but no server at {server}")
+    else:
+        _start_server_thread(port)
+        logger.info("App started on port %d", port)
 
     success = asyncio.run(run_whip_e2e(server, duration, video))
-    assert success, "WHIP E2E test failed — buffer never received data"
+    assert success, "WHIP E2E failed — buffer never received data"
 
+
+# ── CLI entry point ───────────────────────────────────────────────────────────
 
 def main():
-    parser = argparse.ArgumentParser(description="WHIP E2E test")
-    parser.add_argument("--server", default="http://localhost:8000", help="Cortex server URL")
-    parser.add_argument("--duration", type=int, default=15, help="Streaming duration in seconds")
-    parser.add_argument("--video", default=None, help="Path to video file (default: auto-detect)")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    parser = argparse.ArgumentParser(description="WHIP E2E test (starts its own server)")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--duration", type=int, default=15)
+    parser.add_argument("--video", default=None)
     args = parser.parse_args()
 
-    success = asyncio.run(run_whip_e2e(args.server, args.duration, args.video))
+    _start_server_thread(args.port)
+    logger.info("App started on port %d — test page: http://localhost:%d/api/stream/test-page", args.port, args.port)
+
+    success = asyncio.run(run_whip_e2e(f"http://localhost:{args.port}", args.duration, args.video))
     sys.exit(0 if success else 1)
 
 
