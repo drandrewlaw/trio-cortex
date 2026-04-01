@@ -37,7 +37,8 @@ import numpy as np
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("trio.pipeline")
 
-DB_PATH = str(Path(__file__).parent.parent / "trio-core" / "data" / "trio_console.db")
+DB_PATH = os.environ.get("TRIO_DB_PATH",
+    str(Path(__file__).parent.parent / "trio-core" / "data" / "trio_console.db"))
 
 
 INFERENCE_URL = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
@@ -142,10 +143,29 @@ class UnifiedPipeline:
     _yolo = None
 
     def detect(self, frame_bgr: np.ndarray) -> dict:
+        # Try remote trio-core YOLO first, fall back to local model
+        if INFERENCE_URL and INFERENCE_URL != "http://localhost:8000":
+            try:
+                from cortex.vlm_client import detect_objects
+                _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                b64 = base64.b64encode(jpeg_buf.tobytes()).decode()
+                result = detect_objects(b64)
+                by_class = result.get("by_class", {})
+                people = result.get("people_count", by_class.get("person", 0))
+                vehicles = result.get("vehicle_count",
+                    sum(by_class.get(c, 0) for c in ("car", "truck", "bus", "motorcycle", "bicycle")))
+                return {
+                    "people_count": people,
+                    "vehicle_count": vehicles,
+                    "by_class": by_class,
+                    "crops_b64": result.get("crops_b64", result.get("crops", [])),
+                }
+            except Exception as e:
+                logger.warning("Remote YOLO failed, trying local: %s", e)
+
+        # Local YOLO fallback
         if UnifiedPipeline._yolo is None:
             from cortex.counter import PeopleCounter
-            import os
-            from pathlib import Path
             model_path = os.environ.get("TRIO_YOLO_MODEL")
             if not model_path:
                 for candidate in [
@@ -159,7 +179,8 @@ class UnifiedPipeline:
                 UnifiedPipeline._yolo = PeopleCounter(model_path=model_path, tiled=True, confidence=0.25, correction_factor=1.6)
                 logger.info("YOLO loaded: %s", model_path)
             else:
-                logger.warning("YOLO model not found, detection disabled")
+                if self.stats["frames"] <= 1:
+                    logger.warning("YOLO model not found and no remote inference — detection disabled")
                 return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops_b64": []}
         try:
             result = UnifiedPipeline._yolo.process(frame_bgr)

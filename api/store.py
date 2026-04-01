@@ -1,8 +1,9 @@
-"""SQLite event store for Trio Console."""
+"""Event store for Trio Console — SQLite + optional PG for observations."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import uuid
 from datetime import datetime
@@ -10,9 +11,14 @@ from pathlib import Path
 
 import aiosqlite
 
+logger = logging.getLogger("trio.store")
+
 
 class EventStore:
-    """Async SQLite event store for camera events and frames."""
+    """Event store: reads events from PG observations when available, SQLite otherwise.
+
+    Camera/alert/chat management always uses SQLite (lightweight, local).
+    """
 
     def __init__(
         self,
@@ -22,6 +28,8 @@ class EventStore:
         self.db_path = db_path
         self.frames_dir = frames_dir
         self._db: aiosqlite.Connection | None = None
+        self._pg_url: str = os.environ.get("DATABASE_URL", "")
+        self._pg_pool = None
 
     async def init(self) -> None:
         """Create tables and directories if they don't exist."""
@@ -131,13 +139,29 @@ class EventStore:
             except Exception:
                 pass  # column already exists
 
+        # PG connection for reading observations
+        if self._pg_url:
+            try:
+                from psycopg_pool import AsyncConnectionPool
+                self._pg_pool = AsyncConnectionPool(
+                    self._pg_url, min_size=1, max_size=3, open=False,
+                )
+                await self._pg_pool.open()
+                logger.info("EventStore: PG pool opened — events will read from observations table")
+            except Exception as e:
+                logger.warning("EventStore: PG not available, using SQLite for events: %s", e)
+                self._pg_pool = None
+
     async def close(self) -> None:
         """Close the database connection."""
         if self._db:
             await self._db.close()
             self._db = None
 
-    # ── Events ───────────────────────────────────────────────────────────────
+    # ── Events (PG observations or SQLite fallback) ───────────────────────
+
+    def _use_pg(self) -> bool:
+        return self._pg_pool is not None
 
     async def insert(self, event: dict) -> str:
         """Insert an event and return its ID."""
@@ -173,6 +197,132 @@ class EventStore:
         offset: int = 0,
     ) -> dict:
         """List events with filters. Returns {events, total}."""
+        if self._use_pg():
+            return await self._pg_list_events(camera_id, start, end, alert_only, q, limit, offset)
+        return await self._sqlite_list_events(camera_id, start, end, alert_only, q, limit, offset)
+
+    async def get_event(self, event_id: str) -> dict | None:
+        """Get a single event by ID."""
+        if self._use_pg():
+            return await self._pg_get_event(event_id)
+        assert self._db is not None
+        cursor = await self._db.execute("SELECT * FROM events WHERE id = ?", (event_id,))
+        row = await cursor.fetchone()
+        return _row_to_event(row) if row else None
+
+    async def summary(
+        self,
+        camera_id: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict:
+        """Aggregate event statistics."""
+        if self._use_pg():
+            return await self._pg_summary(camera_id, start, end)
+        return await self._sqlite_summary(camera_id, start, end)
+
+    # ── PG event readers (observations table) ───────────────────────────
+
+    async def _pg_list_events(self, camera_id, start, end, alert_only, q, limit, offset) -> dict:
+        where_clauses: list[str] = []
+        params: list = []
+
+        if camera_id:
+            where_clauses.append("camera_id = %s")
+            params.append(camera_id)
+        if start:
+            where_clauses.append("timestamp >= %s::timestamptz")
+            params.append(start)
+        if end:
+            where_clauses.append("timestamp <= %s::timestamptz")
+            params.append(end)
+        if alert_only:
+            where_clauses.append("severity IN ('high', 'critical')")
+        if q:
+            where_clauses.append("LOWER(description) LIKE %s")
+            params.append(f"%{q.lower()}%")
+
+        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+        async with self._pg_pool.connection() as conn:
+            row = await conn.execute(
+                f"SELECT COUNT(*) FROM observations {where}", params
+            )
+            total = (await row.fetchone())[0]
+
+            rows = await conn.execute(
+                f"""SELECT id, timestamp, camera_id, description, severity,
+                           people_count, vehicle_count, entities_json, frame_path
+                    FROM observations {where}
+                    ORDER BY timestamp DESC LIMIT %s OFFSET %s""",
+                [*params, limit, offset],
+            )
+            events = [_obs_to_event(r) for r in await rows.fetchall()]
+
+        return {"events": events, "total": total}
+
+    async def _pg_get_event(self, event_id: str) -> dict | None:
+        async with self._pg_pool.connection() as conn:
+            row = await conn.execute(
+                """SELECT id, timestamp, camera_id, description, severity,
+                          people_count, vehicle_count, entities_json, frame_path
+                   FROM observations WHERE id = %s""",
+                (event_id,),
+            )
+            r = await row.fetchone()
+            return _obs_to_event(r) if r else None
+
+    async def _pg_summary(self, camera_id, start, end) -> dict:
+        where_clauses: list[str] = []
+        params: list = []
+
+        if camera_id:
+            where_clauses.append("camera_id = %s")
+            params.append(camera_id)
+        if start:
+            where_clauses.append("timestamp >= %s::timestamptz")
+            params.append(start)
+        if end:
+            where_clauses.append("timestamp <= %s::timestamptz")
+            params.append(end)
+
+        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+        async with self._pg_pool.connection() as conn:
+            row = await conn.execute(
+                f"""SELECT COUNT(*),
+                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END)
+                    FROM observations {where}""",
+                params,
+            )
+            r = await row.fetchone()
+            total_events = r[0] or 0
+            total_alerts = int(r[1] or 0)
+
+            rows = await conn.execute(
+                f"""SELECT to_char(timestamp, 'YYYY-MM-DD"T"HH24') AS hour, COUNT(*)
+                    FROM observations {where}
+                    GROUP BY to_char(timestamp, 'YYYY-MM-DD"T"HH24') ORDER BY hour""",
+                params,
+            )
+            by_hour = {r[0]: r[1] for r in await rows.fetchall()}
+
+            rows = await conn.execute(
+                f"SELECT camera_id, COUNT(*) FROM observations {where} GROUP BY camera_id",
+                params,
+            )
+            by_camera = {r[0]: r[1] for r in await rows.fetchall()}
+
+        return {
+            "total_events": total_events,
+            "total_alerts": total_alerts,
+            "by_hour": by_hour,
+            "by_camera": by_camera,
+        }
+
+    # ── SQLite event readers (fallback) ─────────────────────────────────
+
+    async def _sqlite_list_events(self, camera_id, start, end, alert_only, q, limit, offset) -> dict:
         assert self._db is not None
         where_clauses: list[str] = []
         params: list[str | int] = []
@@ -189,18 +339,15 @@ class EventStore:
         if alert_only:
             where_clauses.append("alert_triggered = 1")
         if q:
-            # Case-insensitive substring search
             where_clauses.append("LOWER(description) LIKE ?")
             params.append(f"%{q.lower()}%")
 
         where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        # Total count
         cursor = await self._db.execute(f"SELECT COUNT(*) FROM events {where}", params)
         row = await cursor.fetchone()
         total = row[0] if row else 0
 
-        # Paginated results
         cursor = await self._db.execute(
             f"SELECT * FROM events {where} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
@@ -210,20 +357,7 @@ class EventStore:
 
         return {"events": events, "total": total}
 
-    async def get_event(self, event_id: str) -> dict | None:
-        """Get a single event by ID."""
-        assert self._db is not None
-        cursor = await self._db.execute("SELECT * FROM events WHERE id = ?", (event_id,))
-        row = await cursor.fetchone()
-        return _row_to_event(row) if row else None
-
-    async def summary(
-        self,
-        camera_id: str | None = None,
-        start: str | None = None,
-        end: str | None = None,
-    ) -> dict:
-        """Aggregate event statistics."""
+    async def _sqlite_summary(self, camera_id, start, end) -> dict:
         assert self._db is not None
         where_clauses: list[str] = []
         params: list[str] = []
@@ -240,7 +374,6 @@ class EventStore:
 
         where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        # Total events and alerts
         cursor = await self._db.execute(
             f"SELECT COUNT(*), SUM(alert_triggered) FROM events {where}", params
         )
@@ -248,18 +381,13 @@ class EventStore:
         total_events = row[0] if row else 0
         total_alerts = int(row[1] or 0) if row else 0
 
-        # By hour
         cursor = await self._db.execute(
-            f"""
-            SELECT SUBSTR(timestamp, 1, 13) AS hour, COUNT(*) AS cnt
-            FROM events {where}
-            GROUP BY hour ORDER BY hour
-            """,
+            f"""SELECT SUBSTR(timestamp, 1, 13) AS hour, COUNT(*) AS cnt
+                FROM events {where} GROUP BY hour ORDER BY hour""",
             params,
         )
         by_hour = {r[0]: r[1] for r in await cursor.fetchall()}
 
-        # By camera
         cursor = await self._db.execute(
             f"SELECT camera_id, COUNT(*) FROM events {where} GROUP BY camera_id",
             params,
@@ -856,7 +984,7 @@ def _row_to_alert_history(row: aiosqlite.Row) -> dict:
 
 
 def _row_to_event(row: aiosqlite.Row) -> dict:
-    """Convert a database row to an event dict."""
+    """Convert a SQLite row to an event dict."""
     return {
         "id": row["id"],
         "timestamp": row["timestamp"],
@@ -866,6 +994,30 @@ def _row_to_event(row: aiosqlite.Row) -> dict:
         "frame_path": row["frame_path"],
         "alert_triggered": bool(row["alert_triggered"]),
         "metadata": json.loads(row["metadata_json"] or "{}"),
+    }
+
+
+def _obs_to_event(row) -> dict:
+    """Convert a PG observations row to an event dict."""
+    # row: (id, timestamp, camera_id, description, severity, people_count, vehicle_count, entities_json, frame_path)
+    ts = row[1]
+    if hasattr(ts, "isoformat"):
+        ts = ts.isoformat()
+    severity = row[4] or "info"
+    entities = row[7] if isinstance(row[7], dict) else {}
+    return {
+        "id": row[0],
+        "timestamp": ts,
+        "camera_id": row[2],
+        "camera_name": entities.get("camera_name", row[2]),
+        "description": row[3] or "",
+        "frame_path": row[8] or "",
+        "alert_triggered": severity in ("high", "critical"),
+        "metadata": {
+            "severity": severity,
+            "people_count": row[5] or 0,
+            "vehicle_count": row[6] or 0,
+        },
     }
 
 

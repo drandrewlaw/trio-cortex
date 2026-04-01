@@ -1,15 +1,15 @@
-"""VLM Client — OpenAI-compatible API for vision inference.
+"""VLM Client — supports trio-core inference API and OpenAI-compatible APIs.
 
-Replaces the direct trio-core engine dependency. Works with:
-  - rapid-mlx (local dev, OpenAI-compatible)
-  - Alibaba Cloud DashScope (Qwen3-VL)
-  - Any OpenAI-compatible vision API
+Auto-detects which protocol to use based on VLM_API_BASE:
+  - If VLM_API_BASE contains '/api/inference' or TRIO_INFERENCE_URL is set,
+    uses trio-core's native /api/inference/describe endpoint.
+  - Otherwise uses OpenAI-compatible /v1/chat/completions.
 
 Config via env vars:
-  VLM_API_BASE=http://localhost:8899/v1     (rapid-mlx / local)
-  VLM_API_BASE=https://dashscope.aliyuncs.com/compatible-mode/v1  (Ali Cloud)
-  VLM_API_KEY=sk-xxx                        (API key)
-  VLM_MODEL=mlx-community/Qwen3-VL-8B-Instruct-4bit  (model ID)
+  TRIO_INFERENCE_URL=http://70.69.192.6:11565  (trio-core — preferred)
+  VLM_API_BASE=http://localhost:8899/v1        (OpenAI-compatible fallback)
+  VLM_API_KEY=sk-xxx                           (API key for OpenAI-compatible)
+  VLM_MODEL=gemini-2.5-flash                   (model ID for OpenAI-compatible)
 """
 
 from __future__ import annotations
@@ -25,9 +25,15 @@ import httpx
 logger = logging.getLogger("trio.vlm")
 
 # Config
+TRIO_INFERENCE_URL = os.environ.get("TRIO_INFERENCE_URL", "")
 VLM_API_BASE = os.environ.get("VLM_API_BASE", "http://localhost:8899/v1")
 VLM_API_KEY = os.environ.get("VLM_API_KEY", "not-needed")
 VLM_MODEL = os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-8B-Instruct-4bit")
+
+
+def _use_trio_core() -> bool:
+    """Return True if we should use trio-core's native inference API."""
+    return bool(TRIO_INFERENCE_URL)
 
 
 def _strip_thinking(text: str) -> str:
@@ -37,17 +43,52 @@ def _strip_thinking(text: str) -> str:
 
 def describe_frame(image_b64: str, prompt: str, max_tokens: int = 512,
                    temperature: float = 0.1) -> dict:
-    """Send image to VLM API and get description.
+    """Send image to VLM and get description.
 
-    Args:
-        image_b64: Base64-encoded JPEG image
-        prompt: Text prompt for the VLM
-        max_tokens: Max generation tokens
-        temperature: Sampling temperature
-
-    Returns:
-        {"text": "...", "latency_ms": N, "model": "..."}
+    Automatically routes to trio-core or OpenAI-compatible API.
     """
+    if _use_trio_core():
+        return _describe_trio_core(image_b64, prompt)
+    return _describe_openai(image_b64, prompt, max_tokens, temperature)
+
+
+def _describe_trio_core(image_b64: str, prompt: str) -> dict:
+    """Call trio-core's /api/inference/describe endpoint."""
+    t0 = time.time()
+    try:
+        resp = httpx.post(
+            f"{TRIO_INFERENCE_URL}/api/inference/describe",
+            json={"image_b64": image_b64, "prompt": prompt},
+            timeout=120,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+        text = data.get("text", data.get("description", ""))
+        text = _strip_thinking(text)
+        latency = (time.time() - t0) * 1000
+        logger.info("VLM describe (trio-core): %d chars, %.0fms", len(text), latency)
+
+        return {
+            "text": text,
+            "latency_ms": latency,
+            "model": data.get("model", "trio-core"),
+            "usage": data.get("usage", {}),
+        }
+    except Exception as e:
+        latency = (time.time() - t0) * 1000
+        logger.error("VLM describe failed (trio-core, %.0fms): %s", latency, e)
+        return {
+            "text": "ERROR: VLM inference failed",
+            "latency_ms": latency,
+            "model": "trio-core",
+            "error": type(e).__name__,
+        }
+
+
+def _describe_openai(image_b64: str, prompt: str, max_tokens: int = 512,
+                     temperature: float = 0.1) -> dict:
+    """Call OpenAI-compatible /v1/chat/completions endpoint."""
     t0 = time.time()
 
     messages = [
@@ -90,7 +131,7 @@ def describe_frame(image_b64: str, prompt: str, max_tokens: int = 512,
         text = _strip_thinking(text)
 
         latency = (time.time() - t0) * 1000
-        logger.info("VLM describe: %d chars, %.0fms, model=%s", len(text), latency, VLM_MODEL)
+        logger.info("VLM describe (openai): %d chars, %.0fms, model=%s", len(text), latency, VLM_MODEL)
 
         return {
             "text": text,
@@ -101,7 +142,7 @@ def describe_frame(image_b64: str, prompt: str, max_tokens: int = 512,
 
     except Exception as e:
         latency = (time.time() - t0) * 1000
-        logger.error("VLM describe failed (%.0fms): %s", latency, e)
+        logger.error("VLM describe failed (openai, %.0fms): %s", latency, e)
         return {
             "text": "ERROR: VLM inference failed",
             "latency_ms": latency,
@@ -111,12 +152,8 @@ def describe_frame(image_b64: str, prompt: str, max_tokens: int = 512,
 
 
 def detect_objects(image_b64: str) -> dict:
-    """YOLO detection via trio-core inference API (still needed for counting).
-
-    This calls the YOLO endpoint which remains in trio-core/edge.
-    In cloud mode, this could also be a separate YOLO microservice.
-    """
-    inference_url = os.environ.get("INFERENCE_URL", "http://localhost:8000")
+    """YOLO detection via trio-core /api/inference/detect endpoint."""
+    inference_url = TRIO_INFERENCE_URL or os.environ.get("INFERENCE_URL", "http://localhost:8000")
     try:
         resp = httpx.post(
             f"{inference_url}/api/inference/detect",
