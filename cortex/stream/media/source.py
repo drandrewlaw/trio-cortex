@@ -39,14 +39,24 @@ class MediaBuffer:
             total_bytes, _, _ = self._ring.snapshot()
             update_buffer_bytes(self._session_id, total_bytes)
 
+    # Minimum payload size for ffmpeg to probe codec parameters.
+    _MIN_DECODABLE_BYTES = 32 * 1024
+
     def _current_payload(self, duration_seconds: float) -> bytes:
         gop = self._ring.slice_latest_gop()
-        if gop:
+        if gop and len(gop) >= self._MIN_DECODABLE_BYTES:
             return gop
-        return self._ring.slice_last_seconds(
+        # GOP too small or missing — use a wider time window so ffmpeg gets
+        # enough MPEG-TS data (PAT/PMT/SPS/PPS) to probe codec parameters.
+        wider = self._ring.slice_last_seconds(
             duration_seconds=duration_seconds,
             align_to_keyframe=True,
         )
+        # Prefer the wider slice if it has more data; otherwise use whatever
+        # we have (even a small GOP is worth trying).
+        if len(wider) >= len(gop or b""):
+            return wider
+        return gop or b""
 
     async def get_frame(self, timeout_seconds: float = 10.0) -> tuple[np.ndarray, float] | None:
         deadline = time.monotonic() + timeout_seconds
