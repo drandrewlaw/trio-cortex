@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from api.server import create_app
+
+
+class FakeProvider:
+    def __init__(self, source_url, media_buffer, settings):
+        self.source_url = source_url
+        self.media_buffer = media_buffer
+        self.settings = settings
+        self.started = False
+        self.stopped = False
+
+    async def start(self) -> None:
+        self.started = True
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+    def is_connected(self) -> bool:
+        return self.started and not self.stopped
+
+
+class FakePipeline:
+    def __init__(self, camera_id: str, pipeline_id: str):
+        self.camera_id = camera_id
+        self.pipeline_id = pipeline_id
+        self.initialized = False
+
+    def init_components(self) -> None:
+        self.initialized = True
+
+
+async def fake_run_stream_session(pipeline, session) -> None:
+    del pipeline, session
+    await asyncio.sleep(60)
+
+
+def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("TRIO_DB_PATH", str(tmp_path / "trio_cortex_smoke.db"))
+    monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider)
+    monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider)
+    monkeypatch.setattr("cortex.orchestrator.analysis_bridge.UnifiedPipeline", FakePipeline)
+    monkeypatch.setattr("cortex.orchestrator.analysis_bridge.run_stream_session", fake_run_stream_session)
+
+    with TestClient(create_app()) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "ok"
+
+        created = client.post(
+            "/api/stream/sessions",
+            json={"source_url": "https://youtube.com/watch?v=abc", "camera_id": "cam-smoke"},
+        )
+        assert created.status_code == 201
+        created_body = created.json()
+        assert created_body["provider_type"] == "youtube"
+        assert created_body["state"] == "active"
+        session_id = created_body["session_id"]
+
+        listed = client.get("/api/stream/sessions")
+        assert listed.status_code == 200
+        assert [item["session_id"] for item in listed.json()] == [session_id]
+
+        detail = client.get(f"/api/stream/sessions/{session_id}")
+        assert detail.status_code == 200
+        assert detail.json()["session_id"] == session_id
+
+        attach = client.post(
+            f"/api/stream/sessions/{session_id}/analyze",
+            json={"camera_id": "cam-smoke"},
+        )
+        assert attach.status_code == 200
+        assert attach.json() == {"attached": True, "pipeline_task_id": session_id}
+        assert client.app.state.stream_orchestrator._bridge.is_attached(session_id) is True
+
+        detach = client.delete(f"/api/stream/sessions/{session_id}/analyze")
+        assert detach.status_code == 200
+        assert detach.json() == {"detached": True}
+        assert client.app.state.stream_orchestrator._bridge.is_attached(session_id) is False
+
+        deleted = client.delete(f"/api/stream/sessions/{session_id}")
+        assert deleted.status_code == 204
+
+        missing = client.get(f"/api/stream/sessions/{session_id}")
+        assert missing.status_code == 404
