@@ -1,5 +1,6 @@
 #!/bin/bash
 # Trio Cortex — start/restart on GPU server (Vast.ai)
+# Version: 2026-04-02
 #
 # Usage:
 #   bash deploy/start.sh          # start everything (trio-core + cortex + pipelines)
