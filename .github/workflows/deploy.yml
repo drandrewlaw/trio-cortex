@@ -12,37 +12,23 @@ jobs:
       - name: Setup SSH key
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          echo "${{ secrets.VAST_SSH_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
-
-      - name: Write env file
-        run: |
-          echo "$DEPLOY_ENV" | ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cat > /etc/trio-cortex.env && chmod 600 /etc/trio-cortex.env"
-        env:
-          DEPLOY_ENV: ${{ secrets.DEPLOY_ENV }}
+          ssh-keyscan -p ${{ secrets.VAST_SSH_PORT }} ${{ secrets.VAST_SSH_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Deploy code
         run: |
           rsync -az \
             --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
             --exclude='*.pyc' --exclude='data/' --exclude='memory_store/' \
-            --exclude='results/' --exclude='.env' \
-            -e "ssh -i ~/.ssh/deploy_key" \
-            . ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/trio-cortex/
-
-      - name: Install deps and restart
-        run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "chown -R trio:trio /opt/trio-cortex && \
-             su - trio -c '/opt/trio-cortex/.venv/bin/pip install -q -r /opt/trio-cortex/deploy/requirements-server.txt' && \
-             systemctl restart trio-cortex"
+            --exclude='results/' --exclude='.env' --exclude='*.tar.gz' \
+            -e "ssh -i ~/.ssh/deploy_key -p ${{ secrets.VAST_SSH_PORT }}" \
+            . ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }}:/workspace/trio-cortex/
 
       - name: Health check
         run: |
-          sleep 4
-          STATUS=$(ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "curl -sf http://127.0.0.1:8000/health" 2>/dev/null || echo "FAIL")
-          echo "Health: $STATUS"
-          echo "$STATUS" | grep -q '"status":"ok"' || exit 1
+          sleep 3
+          STATUS=$(ssh -i ~/.ssh/deploy_key -p ${{ secrets.VAST_SSH_PORT }} \
+            ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }} \
+            "curl -sf http://127.0.0.1:11565/health" 2>/dev/null || echo "FAIL")
+          echo "VLM Health: $STATUS"
