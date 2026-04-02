@@ -325,16 +325,26 @@ async def get_tenant_camera_ids(request, store) -> list[str] | None:
 
     Returns None if no auth (allow all — for internal API calls).
     Returns list of allowed camera_ids for authenticated users.
+
+    Uses DB-level tenant column on cameras table (better-auth).
+    Falls back to keyword matching (legacy demo users).
     """
-    camera_filter = get_camera_filter(request)
-    if camera_filter is None:
+    tenant = get_tenant_from_request(request)
+    if not tenant:
         return None  # no auth = no filtering (internal)
 
-    # Empty filter list = allow all cameras for this tenant
-    if not camera_filter:
-        return None
-
     all_cameras = await store.list_cameras()
+
+    # First try: DB tenant column match (better-auth users)
+    tenant_cameras = [c["id"] for c in all_cameras if c.get("tenant") == tenant]
+    if tenant_cameras:
+        return tenant_cameras
+
+    # Fallback: keyword matching (legacy demo users)
+    camera_filter = TENANT_CONFIG.get(tenant, {}).get("camera_filter")
+    if camera_filter is None or not camera_filter:
+        return None  # no filter = all cameras
+
     allowed = []
     for cam in all_cameras:
         name = cam.get("name", "").lower()
