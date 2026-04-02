@@ -521,6 +521,15 @@ class EventStore:
 
     async def list_cameras(self) -> list[dict]:
         """List all cameras."""
+        if self._use_pg():
+            async with self._pg_pool.connection() as conn:
+                rows = await (await conn.execute(
+                    "SELECT * FROM cameras ORDER BY created_at DESC"
+                )).fetchall()
+                # PG returns tuples; map by column name
+                cols = ["id", "name", "source_url", "watch_condition", "intent",
+                        "intent_config", "enabled", "created_at", "metadata_json"]
+                return [_row_to_camera_pg(dict(zip(cols, r))) for r in rows]
         assert self._db is not None
         cursor = await self._db.execute("SELECT * FROM cameras ORDER BY created_at DESC")
         rows = await cursor.fetchall()
@@ -1050,7 +1059,7 @@ def _obs_to_event(row) -> dict:
 
 
 def _row_to_camera(row: aiosqlite.Row) -> dict:
-    """Convert a database row to a camera dict."""
+    """Convert a SQLite database row to a camera dict."""
     return {
         "id": row["id"],
         "name": row["name"],
@@ -1062,3 +1071,29 @@ def _row_to_camera(row: aiosqlite.Row) -> dict:
         "created_at": row["created_at"],
         "metadata": json.loads(row["metadata_json"] or "{}"),
     }
+
+
+def _row_to_camera_pg(r: dict) -> dict:
+    """Convert a PG camera row dict to a camera dict."""
+    return {
+        "id": str(r.get("id", "")),
+        "name": str(r.get("name", "")),
+        "source_url": str(r.get("source_url", "")),
+        "watch_condition": str(r.get("watch_condition", "")),
+        "intent": str(r.get("intent", "") or ""),
+        "intent_config": safeJsonParse(r.get("intent_config")),
+        "enabled": bool(r.get("enabled")),
+        "created_at": str(r.get("created_at", "")),
+        "metadata": safeJsonParse(r.get("metadata_json")),
+    }
+
+
+def safeJsonParse(val) -> dict:
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, str):
+        try:
+            return json.loads(val)
+        except Exception:
+            return {}
+    return {}
