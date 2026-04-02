@@ -35,7 +35,9 @@ def _detect_source_type(source_url: str) -> tuple[str, dict]:
     """
     url = source_url.lower()
     if url.startswith("earthcam://"):
-        cam_key = source_url.split("://", 1)[1]
+        cam_key = source_url.split("://", 1)[1].strip()
+        if not cam_key:
+            raise ValueError("Empty EarthCam camera key in URL")
         return "earthcam", {"--earthcam-id": cam_key}
     elif "youtube.com/" in url or "youtu.be/" in url:
         return "youtube", {"--youtube-url": source_url}
@@ -56,6 +58,8 @@ def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str
 
     import re as _re
     safe_id = _re.sub(r'[^a-zA-Z0-9_-]', '_', camera_id)
+    # Sanitize camera_name to prevent argparse injection
+    safe_name = _re.sub(r'[^a-zA-Z0-9_ -]', '', camera_name)[:100] or safe_id
 
     # Don't start if already running
     if camera_id in _running_pipelines:
@@ -82,7 +86,7 @@ def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str
         python, pipeline_script,
         "--source", source_type,
         "--camera-id", camera_id,
-        "--camera-name", camera_name,
+        "--camera-name", safe_name,
         "--hours", "24",
     ]
     for k, v in extra_args.items():
@@ -275,10 +279,10 @@ async def create_camera(request: Request, body: CameraIn):
     from fastapi import BackgroundTasks
     source_url = body.source_url
     cam_name = body.name
-    if source_url and (source_url.startswith("rtsp://") or source_url.startswith("http")):
+    if source_url:
         try:
             _start_pipeline_background(cam_id, cam_name, source_url)
-            logger.info("Auto-started pipeline for camera %s", cam_id)
+            logger.info("Auto-started pipeline for camera %s [%s]", cam_id, source_url[:50])
         except Exception as e:
             logger.warning("Failed to auto-start pipeline for %s: %s", cam_id, e)
 

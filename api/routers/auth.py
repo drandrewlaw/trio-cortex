@@ -271,7 +271,7 @@ def _verify_token(token: str) -> tuple[str, str, dict]:
         import hashlib
         import hmac as _hmac
 
-        _token_secret = os.environ.get("TRIO_TOKEN_SECRET", "")
+        _token_secret = os.environ.get("TRIO_TOKEN_SECRET", "dev-secret")
         if _token_secret:
             parts = token.split(".", 1)
             if len(parts) == 2:

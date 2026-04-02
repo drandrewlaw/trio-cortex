@@ -109,8 +109,12 @@ async def lifespan(app: FastAPI):
 
     # ── Auto-start pipelines for all enabled cameras ─────────────────────
     try:
+        # Clear stale PID tracking from previous server run
+        from api.routers.cameras import _running_pipelines
+        _running_pipelines.clear()
+
         from api.routers.cameras import _start_pipeline_background
-        cameras = await store.get_cameras()
+        cameras = await store.list_cameras()
         started = 0
         for cam in cameras:
             if cam.get("enabled", True) and cam.get("source_url"):

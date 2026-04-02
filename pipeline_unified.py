@@ -137,8 +137,8 @@ class UnifiedPipeline:
                 if self.vjepa_history:
                     import numpy as np
                     self.vjepa_last_vector = np.array(self.vjepa_history[-1][1], dtype=np.float32)
-            logger.info("V-JEPA 2 encoder loaded (87M params, MPS) — %d vectors, familiarity=%.3f",
-                         len(self.vjepa_history), getattr(self, '_vjepa_familiarity', 0.0))
+            logger.info("V-JEPA 2 encoder loaded (87M params, %s) — %d vectors, familiarity=%.3f",
+                         _device, len(self.vjepa_history), getattr(self, '_vjepa_familiarity', 0.0))
         except Exception as e:
             logger.warning("V-JEPA 2 not available: %s", e)
             self.vjepa_encoder = None
