@@ -37,28 +37,8 @@ jobs:
         if: inputs.restart_api
         run: |
           ssh -i ~/.ssh/deploy_key -p ${{ secrets.VAST_SSH_PORT }} ${{ env.SSH_OPTS }} \
-            ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }} bash <<'REMOTE'
-          set -e
-
-          # Kill old cortex API (not trio-core VLM, not manual pipelines)
-          pkill -f "python3 -m api.server" 2>/dev/null || true
-          sleep 3
-
-          # Restart cortex API with same env as start_cortex.sh
-          cd /workspace/trio-cortex
-          export PYTHONPATH=/workspace/trio-core/src:/workspace/trio-cortex
-          export DATABASE_URL="${{ secrets.DATABASE_URL }}"
-          export VLM_API_BASE=http://localhost:11565/v1
-          export VLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
-          export CORS_ORIGINS="*"
-
-          nohup /opt/conda/bin/python3 -m api.server > /tmp/cortex.log 2>&1 &
-          echo "Cortex API restarted (PID $!)"
-
-          # Wait for startup + pipeline auto-start
-          sleep 10
-          curl -sf http://127.0.0.1:8000/health || echo "API not ready yet (pipelines loading)"
-          REMOTE
+            ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }} \
+            "DATABASE_URL='${{ secrets.DATABASE_URL }}' bash /workspace/trio-cortex/deploy/start.sh restart"
 
       - name: Health check
         run: |
