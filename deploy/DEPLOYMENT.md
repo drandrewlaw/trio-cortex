@@ -1,118 +1,50 @@
 # Trio Cortex — Deployment & Architecture
 
+## Overview
+
+Trio Cortex is the **pipeline runner** — it captures video, runs detection (YOLO) and vision-language analysis (VLM), and writes observations to the shared Neon PG database. It does not serve the frontend.
+
+```
+Cameras (HLS/RTSP/YouTube/EarthCam)
+       ↓
+Cortex Pipeline (GPU server)
+  ├─ ffmpeg ingest
+  ├─ YOLO detection → trio-core or remote
+  ├─ VLM description → OpenAI-compatible API
+  ├─ Memory + Synthesis (anomaly detection, patterns)
+  └─ Store → Neon PG (observations, entities, patterns)
+       ↓
+Frontend (Next.js, Northflank) reads PG directly
+```
+
+**Frontend and cortex never talk to each other.** Both are independent PG clients.
+
 ## Quick Start
 
 ```bash
 # Local dev
-cp .env.example .env        # fill in LLM_API_KEY, DATABASE_URL, etc.
-python -m api.server         # auto-loads .env
+cp .env.example .env        # fill in VLM_API_BASE, DATABASE_URL, etc.
+python -m api.server         # auto-loads .env, auto-starts pipelines
 
-# Deploy to production
-git push origin main         # CI runs → deploy triggers automatically
+# Deploy to GPU server
+gh workflow run deploy        # manual dispatch via GitHub Actions
 ```
 
-## CI/CD Pipeline
-
-Every push to `main`:
-
-1. **CI** — lint (ruff), import check, 98 tests
-2. **Deploy** (only if CI passes) — rsync code, write env, restart service, health check
-
-```
-push to main → CI (lint + tests) → Deploy (rsync + env + restart + health)
-                    ↓ fail              ↓ fail
-                  skip deploy        alert in GitHub Actions
-```
-
-Manual deploy: GitHub Actions → Deploy → "Run workflow" button.
-
-## Environment Variables
-
-Production env is stored as the `DEPLOY_ENV` GitHub secret. The deploy workflow writes it to `/etc/trio-cortex.env` on the droplet.
-
-### Updating env vars
-
-**Option A — via GitHub (recommended, persists across deploys):**
-```bash
-# Edit the secret in GitHub UI: Settings → Secrets → DEPLOY_ENV
-# Or from CLI:
-gh secret set DEPLOY_ENV --repo machinefi/trio-cortex < my-env-file
-# Then trigger a deploy (push or manual)
-```
-
-**Option B — quick edit on server (does NOT persist across deploys):**
-```bash
-ssh root@143.110.224.166 "nano /etc/trio-cortex.env"
-ssh root@143.110.224.166 "systemctl restart trio-cortex"
-# Remember to sync back to GitHub secret afterward
-```
-
-### Variable Reference
-
-| Var | Required | Description |
-|-----|----------|-------------|
-| `DATABASE_URL` | Yes (prod) | Neon PG connection string. Omit for SQLite (local dev) |
-| `LLM_API_KEY` | Yes | IoTeX AI Gateway key (or any OpenAI-compatible provider) |
-| `LLM_BASE_URL` | No | Default: `https://gateway.iotex.ai/v1` |
-| `LLM_MODEL` | No | Default: `gemini-2.5-flash` |
-| `VLM_API_BASE` | Yes (pipeline) | Vision LLM endpoint (OpenAI-compatible) |
-| `VLM_API_KEY` | Yes (pipeline) | Vision LLM key |
-| `VLM_MODEL` | Yes (pipeline) | e.g. `Qwen/Qwen2.5-VL-7B-Instruct` |
-| `TRIO_INFERENCE_URL` | No | Trio-core URL for YOLO+VLM. If set, overrides VLM_API_BASE for pipeline |
-| `TRIO_DB_PATH` | No | Default: `data/trio_console.db` (SQLite for cameras/alerts/chat) |
-| `TRIO_TOKEN_SECRET` | No | HMAC secret for demo auth tokens. Auto-generated if unset |
-| `TRIO_HOST` | No | Default: `0.0.0.0` |
-| `TRIO_PORT` | No | Default: `8000` |
-| `CORS_ORIGINS` | No | Default: `*` |
-
-### Local dev (.env)
-
-```bash
-cp .env.example .env
-# Fill in at minimum: LLM_API_KEY
-# Optional: DATABASE_URL (for PG instead of SQLite)
-```
-
-The server auto-loads `.env` from repo root via `python-dotenv`.
-
-## Infrastructure
-
-**Droplet**: DO `s-2vcpu-2gb` ($18/mo), SFO3, Ubuntu 24.04
-
-| Component | Location |
-|-----------|----------|
-| Code | `/opt/trio-cortex/` |
-| Env file | `/etc/trio-cortex.env` |
-| SQLite DB | `/opt/trio-cortex/data/trio_console.db` |
-| Frames | `/opt/trio-cortex/data/frames/` |
-
-**Two systemd services:**
-- `trio-cortex.service` — FastAPI API server (port 8000, nginx on 80)
-- `trio-pipeline-truckee.service` — HLS pipeline for truckee camera
-
-## System Boundary
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  VLM INFERENCE (Cloudflare tunnel / Vast.ai / trio-core)    │
-│  Qwen2.5-VL-7B or similar — vision scene description       │
-└──────────────────────┬──────────────────────────────────────┘
-                       │ OpenAI-compatible API
-                       │
-┌──────────────────────▼──────────────────────────────────────┐
-│  DO DROPLET (143.110.224.166)                                │
+│  GPU SERVER (Vast.ai)                                        │
 │                                                              │
-│  trio-cortex API server (port 8000)                          │
-│  ├─ Auth: validates better-auth sessions from Neon PG        │
-│  ├─ Console APIs: events, cameras, chat, alerts, reports,    │
-│  │   metrics, insights, intelligence                         │
-│  ├─ Chat/Reports/Insights → IoTeX AI Gateway (gemini-2.5)    │
-│  └─ Stream management (start/stop/list)                      │
+│  trio-cortex API server (port 11565)                         │
+│  ├─ Auto-starts pipelines for all enabled cameras on boot    │
+│  ├─ Auto-detects source type (HLS/RTSP/YouTube/EarthCam)    │
+│  └─ Health endpoint: /health                                 │
 │                                                              │
-│  Pipeline process (per camera)                               │
-│  ├─ HLS/RTSP/YouTube ingest via ffmpeg                       │
-│  ├─ YOLO detect → trio-core or disabled                      │
-│  ├─ VLM describe → VLM_API_BASE                              │
+│  Pipeline process (per camera, spawned as subprocess)        │
+│  ├─ ffmpeg ingest (HLS/RTSP/YouTube/EarthCam)               │
+│  ├─ YOLO detect → trio-core or remote inference              │
+│  ├─ VLM describe → VLM_API_BASE (OpenAI-compatible)         │
 │  ├─ Memory (semantic/episodic/procedural)                    │
 │  ├─ Synthesis (anomaly detection, pattern mining)            │
 │  └─ Store observations → Neon PG                             │
@@ -120,84 +52,180 @@ The server auto-loads `.env` from repo root via `python-dotenv`.
                        │
 ┌──────────────────────▼──────────────────────────────────────┐
 │  NEON PG (shared database)                                   │
-│  ├─ better-auth: user, session, account (frontend owns)      │
+│  ├─ better-auth: user, session, account                      │
 │  ├─ cortex: observations, tracked_entities, cameras,         │
 │  │   activity_patterns, scene_profiles, stream_sessions      │
+│  ├─ cameras.tenant — tenant-based ownership                  │
 │  └─ billing: credit_accounts, credit_ledger, credit_topups   │
-└─────────────────────────────────────────────────────────────┘
+└──────────────────────┬──────────────────────────────────────┘
                        │
 ┌──────────────────────▼──────────────────────────────────────┐
-│  IOTEX AI GATEWAY (gateway.iotex.ai)                         │
-│  gemini-2.5-flash — chat, reports, insights, entity extract  │
-│  OpenAI-compatible, pay-per-use                              │
-└─────────────────────────────────────────────────────────────┘
-                       │
-┌──────────────────────▼──────────────────────────────────────┐
-│  FRONTEND (trio-frontend, Northflank/Vercel)                 │
+│  FRONTEND (trio-frontend, Northflank)                        │
 │  Next.js + better-auth (GitHub/Google OAuth)                 │
-│  Proxies /api/* → cortex droplet via NEXT_PUBLIC_API_URL     │
-│  Stores session token → sends as Bearer to cortex            │
+│  ├─ Reads PG directly (no cortex proxy)                      │
+│  ├─ Calls IoTeX AI Gateway for LLM (chat, reports)           │
+│  ├─ Tenant isolation: user → tenant → cameras → data         │
+│  └─ Domain: https://trioai.machinefi.com                     │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-## What Cortex Owns vs Doesn't
+## What Cortex Owns
 
-**Cortex owns:**
 - Video pipeline (capture → detect → describe → memory → store)
-- Console APIs (all `/api/*` endpoints)
-- Session token validation (reads better-auth's PG tables, doesn't write)
-- LLM orchestration (chat, reports, insights via IoTeX gateway)
+- Pipeline auto-start on server boot (reads enabled cameras from PG)
+- Source type auto-detection (earthcam://, youtube, rtsp://, .m3u8)
 - Observation storage in Neon PG
+- Frame capture and serving
 
-**Cortex does NOT own:**
-- User registration/OAuth (better-auth on frontend)
-- ML inference (external VLM provider)
+## What Cortex Does NOT Own
+
+- User auth (better-auth on frontend)
+- Console APIs (events, insights, analytics — all on frontend)
+- LLM chat/reports (frontend calls IoTeX gateway directly)
 - Billing/credits (Polar on frontend)
-- Frontend rendering
+- Camera CRUD (frontend writes to PG, cortex reads)
 
-## GitHub Secrets
+## Data Flow
+
+1. **Frontend** creates camera in PG (`cameras` table with `tenant` ownership)
+2. **Cortex** auto-starts pipeline for enabled cameras on boot
+3. **Pipeline** captures frames, runs YOLO + VLM, writes observations to PG
+4. **Frontend** reads observations from PG, displays in UI
+5. **Camera management**: frontend sets `enabled=0` or deletes → cortex stops pipeline
+
+## CI/CD
+
+**CI** runs on every push to `main`:
+- Lint (ruff) + import check + ~98 tests
+
+**Deploy** is manual dispatch only (GitHub Actions → "Run workflow"):
+- Rsyncs code to Vast.ai GPU server via SSH
+- Health check on port 11565
+
+```
+push to main → CI (lint + tests)
+manual trigger → Deploy (rsync to Vast.ai + health check)
+```
+
+## Environment Variables
+
+### Server (.env)
+
+| Var | Required | Description |
+|-----|----------|-------------|
+| `DATABASE_URL` | Yes (prod) | Neon PG connection string |
+| `VLM_API_BASE` | Yes | Vision LLM endpoint (OpenAI-compatible) |
+| `VLM_API_KEY` | Yes | Vision LLM API key |
+| `VLM_MODEL` | Yes | e.g. `Qwen/Qwen2.5-VL-7B-Instruct` |
+| `TRIO_INFERENCE_URL` | No | Trio-core URL for YOLO+VLM. Overrides VLM_API_BASE |
+| `LLM_BASE_URL` | No | Default: `https://gateway.iotex.ai/v1` |
+| `LLM_API_KEY` | No | IoTeX gateway key (for cortex LLM features) |
+| `LLM_MODEL` | No | Default: `gemini-2.5-flash` |
+| `TRIO_DB_PATH` | No | Default: `data/trio_console.db` (SQLite fallback) |
+| `TRIO_TOKEN_SECRET` | No | HMAC secret for demo auth tokens |
+| `TRIO_HOST` | No | Default: `0.0.0.0` |
+| `TRIO_PORT` | No | Default: `8000` |
+| `CORS_ORIGINS` | No | Default: `*` |
+
+### Local dev
+
+```bash
+cp .env.example .env
+# Fill in: VLM_API_BASE, VLM_API_KEY, VLM_MODEL
+# Optional: DATABASE_URL (for PG instead of SQLite)
+python -m api.server   # auto-loads .env, auto-starts pipelines
+```
+
+## GitHub Secrets (Cortex repo)
 
 | Secret | Purpose |
 |--------|---------|
-| `DEPLOY_SSH_KEY` | ED25519 private key for SSH to droplet |
-| `DEPLOY_HOST` | Droplet IP (`143.110.224.166`) |
-| `DEPLOY_USER` | SSH user (`root`) |
-| `DEPLOY_ENV` | Full `/etc/trio-cortex.env` contents |
+| `VAST_SSH_KEY` | SSH private key for Vast.ai GPU server |
+| `VAST_SSH_HOST` | Vast.ai server hostname |
+| `VAST_SSH_PORT` | SSH port |
+| `VAST_SSH_USER` | SSH user |
 
-## First-Time Server Setup
+## Pipeline Auto-Start
 
-```bash
-# 1. Provision a DO droplet (Ubuntu 24.04, 2GB+)
-# 2. SSH in and run setup script:
-scp deploy/setup.sh root@<IP>:/tmp/
-ssh root@<IP> "bash /tmp/setup.sh"
+On server boot, cortex:
+1. Clears stale PID tracking from previous run
+2. Reads all cameras from PG (`SELECT * FROM cameras WHERE enabled=1`)
+3. Auto-detects source type from URL:
+   - `earthcam://key` → EarthCam with token refresh
+   - `youtube.com/...` → YouTube via yt-dlp
+   - `rtsp://...` → RTSP stream
+   - `*.m3u8` → HLS stream
+4. Spawns `pipeline_unified.py` subprocess per camera
+5. Logs: `/tmp/trio_pipe_{camera_id}.log`
 
-# 3. Set env vars (or let CD handle it):
-ssh root@<IP> "nano /etc/trio-cortex.env"
+## Camera Ownership (Tenant Model)
 
-# 4. Add SSH keys for team members:
-ssh root@<IP> "echo 'ssh-ed25519 AAAA... user@host' >> /root/.ssh/authorized_keys"
+```sql
+-- cameras table
+ALTER TABLE cameras ADD COLUMN tenant TEXT;
+CREATE INDEX idx_cameras_tenant ON cameras(tenant);
+
+-- users table (better-auth)
+-- user.tenant = 't_{user_id_prefix}' (auto-generated on sign-up)
 ```
+
+- Each user belongs to a tenant (auto-created, unique per user)
+- Each camera belongs to a tenant
+- Frontend scopes ALL queries by tenant
+- Cortex processes all enabled cameras regardless of tenant
 
 ## Useful Commands
 
 ```bash
-# Service status
-ssh root@143.110.224.166 "systemctl status trio-cortex"
-ssh root@143.110.224.166 "systemctl status trio-pipeline-truckee"
+# Deploy (manual)
+gh workflow run deploy --repo machinefi/trio-cortex
 
-# Logs
-ssh root@143.110.224.166 "journalctl -u trio-cortex -f"
-ssh root@143.110.224.166 "journalctl -u trio-pipeline-truckee -f"
+# Check GPU server health
+ssh -p <port> <user>@<host> "curl -sf http://127.0.0.1:11565/health"
 
-# Health
-curl http://143.110.224.166/health
+# View pipeline logs
+ssh -p <port> <user>@<host> "tail -f /tmp/trio_pipe_cam_*.log"
 
-# Resource usage
-ssh root@143.110.224.166 "free -h && df -h /"
+# Check running pipelines
+ssh -p <port> <user>@<host> "ps aux | grep pipeline_unified"
 
-# Manual deploy (from repo root)
-bash deploy/deploy.sh          # code + restart API
-bash deploy/deploy.sh --all    # + restart pipeline
-bash deploy/deploy.sh --deps   # + install new pip deps
+# Local dev
+python -m api.server          # starts server + auto-starts pipelines
 ```
+
+## Frontend Deployment (Northflank)
+
+Frontend is a separate repo (`machinefi/trio-frontend`) deployed on Northflank.
+
+- **Domain**: https://trioai.machinefi.com
+- **Auth**: GitHub + Google OAuth (machinefi org apps)
+- **Database**: Same Neon PG as cortex
+- **LLM**: IoTeX AI Gateway (gemini-2.5-flash)
+- **Build**: Docker (pnpm)
+- **CD**: Auto-deploy on push to main
+
+### Northflank env vars
+
+| Var | Value |
+|-----|-------|
+| `DATABASE_URL` | Neon PG connection string |
+| `BETTER_AUTH_SECRET` | Auth signing secret |
+| `BETTER_AUTH_URL` | `https://trioai.machinefi.com` |
+| `NEXT_PUBLIC_WEBSITE_URL` | `https://trioai.machinefi.com` |
+| `GITHUB_CLIENT_ID` | OAuth app (machinefi org) |
+| `GITHUB_CLIENT_SECRET` | OAuth secret |
+| `GOOGLE_CLIENT_ID` | Google OAuth |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth |
+| `LLM_BASE_URL` | `https://gateway.iotex.ai/v1` |
+| `LLM_API_KEY` | IoTeX gateway key |
+| `LLM_MODEL` | `gemini-2.5-flash` |
+| `POLAR_ACCESS_TOKEN` | Billing (Polar) |
+
+Manage via Northflank CLI:
+```bash
+northflank update service runtime-environment --projectId trio --serviceId trio-frontend -i '{"runtimeEnvironment": {...}}'
+```
+
+### DNS
+
+`trioai.machinefi.com` → CNAME → `trioai.machinefi.com.core-dhtz.dns.northflank.app` (Cloudflare DNS, no proxy)
