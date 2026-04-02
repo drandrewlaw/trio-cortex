@@ -45,9 +45,10 @@ uvicorn.run(create_app(), host='0.0.0.0', port=11565)
     echo "Trio-core PID: $!"
 fi
 
-# ── Cortex API (auto-starts pipelines from PG) ─────────────────────────
+# ── Kill old cortex API + its pipelines ─────────────────────────────────
+pkill -f "pipeline_unified" 2>/dev/null || true
 pkill -f "python3 -m api.server" 2>/dev/null || true
-sleep 2
+sleep 3
 
 cd /workspace/trio-cortex
 nohup $PY -m api.server > /tmp/cortex.log 2>&1 &
