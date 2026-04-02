@@ -322,14 +322,17 @@ class UnifiedPipeline:
         now_iso = now.isoformat()
         eid = f"obs_{uuid.uuid4().hex[:12]}"
 
-        # Save frame
-        frame_dir = str(Path(DB_PATH).parent / "frames" / self.camera_id)
+        # Save frame to local disk (relative to cortex dir, works on any machine)
+        frame_dir = os.path.join(os.path.dirname(__file__), "data", "frames", self.camera_id)
         os.makedirs(frame_dir, exist_ok=True)
         frame_path = os.path.join(frame_dir, f"{eid}.jpg")
-        with open(frame_path, "wb") as f:
-            f.write(jpeg)
-        with open(os.path.join(frame_dir, "latest.jpg"), "wb") as f:
-            f.write(jpeg)
+        try:
+            with open(frame_path, "wb") as f:
+                f.write(jpeg)
+            with open(os.path.join(frame_dir, "latest.jpg"), "wb") as f:
+                f.write(jpeg)
+        except OSError:
+            pass  # disk write optional
         frame_rel = f"{self.camera_id}/{eid}.jpg"
 
         # Build entities_json
