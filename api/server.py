@@ -107,6 +107,23 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("Stream subsystem failed to initialize", exc_info=True)
 
+    # ── Auto-start pipelines for all enabled cameras ─────────────────────
+    try:
+        from api.routers.cameras import _start_pipeline_background
+        cameras = await store.get_cameras()
+        started = 0
+        for cam in cameras:
+            if cam.get("enabled", True) and cam.get("source_url"):
+                try:
+                    _start_pipeline_background(cam["id"], cam.get("name", cam["id"]), cam["source_url"])
+                    started += 1
+                except Exception as e:
+                    logger.warning("Failed to auto-start pipeline for %s: %s", cam["id"], e)
+        if started:
+            logger.info("Auto-started %d pipeline(s) on server boot", started)
+    except Exception:
+        logger.warning("Pipeline auto-start failed", exc_info=True)
+
     logger.info("Cortex application server ready — event store loaded")
     yield
 

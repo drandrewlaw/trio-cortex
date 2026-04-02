@@ -28,13 +28,32 @@ router = APIRouter(tags=["console-cameras"])
 _running_pipelines: dict[str, int] = {}  # camera_id -> PID
 
 
+def _detect_source_type(source_url: str) -> tuple[str, dict]:
+    """Auto-detect pipeline source type and args from URL.
+
+    Returns (source_type, extra_args) for pipeline_unified.py CLI.
+    """
+    url = source_url.lower()
+    if url.startswith("earthcam://"):
+        cam_key = source_url.split("://", 1)[1]
+        return "earthcam", {"--earthcam-id": cam_key}
+    elif "youtube.com/" in url or "youtu.be/" in url:
+        return "youtube", {"--youtube-url": source_url}
+    elif url.startswith("rtsp://"):
+        return "rtsp", {"--rtsp-url": source_url}
+    elif url.endswith(".m3u8") or "playlist" in url:
+        return "hls", {"--hls-url": source_url}
+    else:
+        # Default: try as RTSP
+        return "rtsp", {"--rtsp-url": source_url}
+
+
 def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str):
     """Start a pipeline process for a camera in the background."""
     import subprocess
     import sys
     from pathlib import Path
 
-    # Sanitize camera_id for log file path
     import re as _re
     safe_id = _re.sub(r'[^a-zA-Z0-9_-]', '_', camera_id)
 
@@ -56,16 +75,18 @@ def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str
         logger.warning("Pipeline script not found: %s", pipeline_script)
         return
 
-    # Build command — RTSP cameras use --source rtsp --rtsp-url
-    # All other URLs also use --source rtsp --rtsp-url (ffmpeg handles both)
+    # Auto-detect source type from URL
+    source_type, extra_args = _detect_source_type(source_url)
+
     cmd = [
         python, pipeline_script,
-        "--source", "rtsp",
-        "--rtsp-url", source_url,
+        "--source", source_type,
         "--camera-id", camera_id,
         "--camera-name", camera_name,
         "--hours", "24",
     ]
+    for k, v in extra_args.items():
+        cmd.extend([k, v])
 
     log_file = f"/tmp/trio_pipe_{safe_id}.log"
     with open(log_file, "w") as log_f:
@@ -73,11 +94,13 @@ def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str
             cmd,
             stdout=log_f,
             stderr=subprocess.STDOUT,
+            env={**os.environ},
             start_new_session=True,
         )
 
     _running_pipelines[camera_id] = proc.pid
-    logger.info("Started pipeline for %s (PID %d, log: %s)", camera_id, proc.pid, log_file)
+    logger.info("Started pipeline for %s [%s] (PID %d, log: %s)",
+                camera_id, source_type, proc.pid, log_file)
 
 
 # ── In-memory caches ─────────────────────────────────────────────────────────

@@ -21,7 +21,10 @@ from collections import Counter
 from dataclasses import dataclass
 from threading import Thread, Event
 
-import cv2
+try:
+    import cv2
+except ImportError:
+    cv2 = None  # type: ignore  # Optional: only needed when ContinuousStreamProcessor is used
 import numpy as np
 
 logger = logging.getLogger("trio.stream")
