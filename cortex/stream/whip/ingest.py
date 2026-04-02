@@ -16,22 +16,34 @@ _WATCHDOG_INTERVAL_SECONDS = 10.0
 _PLI_INTERVAL_SECONDS = 60.0
 _DEGRADE_AFTER_SECONDS = 120.0
 _NAL_TYPE_IDR = 5
+_NAL_TYPE_SPS = 7
+_NAL_TYPE_PPS = 8
 
 
-def annexb_contains_idr(payload: bytes) -> bool:
+def annexb_contains_decodable_keyframe(payload: bytes) -> bool:
     if len(payload) < 4:
         return False
 
     size = len(payload)
     idx = 0
+    found_idr = False
+    found_sps = False
+    found_pps = False
     while True:
         start = payload.find(b"\x00\x00\x01", idx)
         if start == -1:
-            return False
+            return found_idr and found_sps and found_pps
         nal_start = start + 3
         if nal_start >= size:
-            return False
-        if payload[nal_start] & 0x1F == _NAL_TYPE_IDR:
+            return found_idr and found_sps and found_pps
+        nal_type = payload[nal_start] & 0x1F
+        if nal_type == _NAL_TYPE_IDR:
+            found_idr = True
+        elif nal_type == _NAL_TYPE_SPS:
+            found_sps = True
+        elif nal_type == _NAL_TYPE_PPS:
+            found_pps = True
+        if found_idr and found_sps and found_pps:
             return True
         idx = nal_start + 1
 
@@ -140,7 +152,7 @@ async def consume_video_track(
                 break
 
             captured_at = time.monotonic()
-            is_keyframe = annexb_contains_idr(jitter_frame.data)
+            is_keyframe = annexb_contains_decodable_keyframe(jitter_frame.data)
             if session.media_buffer is not None:
                 try:
                     session.media_buffer.append(

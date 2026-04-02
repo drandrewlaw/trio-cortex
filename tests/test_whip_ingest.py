@@ -10,7 +10,7 @@ import pytest
 from cortex.stream.config import StreamSettings
 from cortex.stream.manager import StreamManager
 from cortex.stream.types import ProviderType, SessionState
-from cortex.stream.whip.ingest import _request_pli
+from cortex.stream.whip.ingest import _request_pli, annexb_contains_decodable_keyframe
 from cortex.stream.whip.session import WhipPeerSession, _whip_sessions
 
 
@@ -28,6 +28,22 @@ def test_request_pli_swallows_send_failures() -> None:
         await _request_pli(FakeReceiver(), "sess-1")
 
     asyncio.run(run())
+
+
+def test_annexb_contains_decodable_keyframe_requires_sps_pps_and_idr() -> None:
+    payload = (
+        b"\x00\x00\x00\x01\x67\x64\x00\x1f"
+        b"\x00\x00\x00\x01\x68\xee\x3c\x80"
+        b"\x00\x00\x00\x01\x65\x88\x84"
+    )
+
+    assert annexb_contains_decodable_keyframe(payload) is True
+
+
+def test_annexb_contains_decodable_keyframe_rejects_idr_without_headers() -> None:
+    payload = b"\x00\x00\x00\x01\x65\x88\x84"
+
+    assert annexb_contains_decodable_keyframe(payload) is False
 
 
 class FakePeerConnection:
