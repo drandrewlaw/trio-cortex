@@ -1,7 +1,6 @@
 # Trio Cortex server-only dependencies (no local ML inference)
 numpy
 opencv-python-headless
-aiosqlite
 httpx
 uvicorn
 fastapi

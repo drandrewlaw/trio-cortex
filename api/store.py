@@ -1,4 +1,8 @@
-"""Event store for Trio Console — SQLite + optional PG for observations."""
+"""Event store for Trio Console — PostgreSQL only.
+
+All data lives in Neon PG (shared with frontend).
+Requires DATABASE_URL environment variable.
+"""
 
 from __future__ import annotations
 
@@ -7,184 +11,105 @@ import logging
 import os
 import uuid
 from datetime import datetime
-from pathlib import Path
-
-import aiosqlite
 
 logger = logging.getLogger("trio.store")
 
 
 class EventStore:
-    """Event store: reads events from PG observations when available, SQLite otherwise.
+    """Async PG event store for camera events, alerts, chat, and metrics."""
 
-    Camera/alert/chat management always uses SQLite (lightweight, local).
-    """
-
-    def __init__(
-        self,
-        db_path: str = "data/trio_console.db",
-        frames_dir: str = "data/frames",
-    ) -> None:
-        self.db_path = db_path
+    def __init__(self, frames_dir: str = "data/frames") -> None:
         self.frames_dir = frames_dir
-        self._db: aiosqlite.Connection | None = None
         self._pg_url: str = os.environ.get("DATABASE_URL", "")
         self._pg_pool = None
+        self._db = None  # Set to _AsyncPgShim after init for legacy compat
 
     async def init(self) -> None:
-        """Create tables and directories if they don't exist."""
-        os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
+        """Open PG connection pool and ensure tables exist."""
         os.makedirs(self.frames_dir, exist_ok=True)
 
-        self._db = await aiosqlite.connect(self.db_path)
-        self._db.row_factory = aiosqlite.Row
+        if not self._pg_url:
+            logger.error("DATABASE_URL not set — EventStore requires PostgreSQL")
+            return
 
-        await self._db.executescript(
-            """
-            -- events table is now a VIEW over observations (created by TrioDB/migration)
-            -- Only create as table if neither table nor view exists
-            CREATE TABLE IF NOT EXISTS events (
-                id TEXT PRIMARY KEY,
-                timestamp TEXT NOT NULL,
-                camera_id TEXT NOT NULL,
-                camera_name TEXT NOT NULL DEFAULT '',
-                description TEXT NOT NULL DEFAULT '',
-                frame_path TEXT,
-                alert_triggered INTEGER NOT NULL DEFAULT 0,
-                metadata_json TEXT DEFAULT '{}'
-            );
-
-            CREATE TABLE IF NOT EXISTS cameras (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                source_url TEXT NOT NULL,
-                watch_condition TEXT DEFAULT '',
-                intent TEXT DEFAULT '',
-                intent_config TEXT DEFAULT '{}',
-                enabled INTEGER DEFAULT 1,
-                created_at TEXT NOT NULL,
-                metadata_json TEXT DEFAULT '{}'
-            );
-
-            CREATE TABLE IF NOT EXISTS alert_rules (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                camera_id TEXT,
-                condition TEXT NOT NULL,
-                channels TEXT DEFAULT '[]',
-                cooldown_s INTEGER DEFAULT 60,
-                enabled INTEGER DEFAULT 1,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS alert_history (
-                id TEXT PRIMARY KEY,
-                rule_id TEXT NOT NULL,
-                event_id TEXT NOT NULL,
-                triggered_at TEXT NOT NULL,
-                channel TEXT NOT NULL,
-                status TEXT DEFAULT 'sent'
-            );
-            CREATE INDEX IF NOT EXISTS idx_alert_history_rule ON alert_history(rule_id);
-            CREATE INDEX IF NOT EXISTS idx_alert_history_ts ON alert_history(triggered_at);
-
-            -- metrics table is now a VIEW over observations (created by TrioDB/migration)
-            CREATE TABLE IF NOT EXISTS metrics (
-                id TEXT PRIMARY KEY,
-                timestamp TEXT NOT NULL,
-                camera_id TEXT NOT NULL,
-                metric_type TEXT NOT NULL,
-                value REAL NOT NULL,
-                confidence REAL DEFAULT 1.0,
-                event_id TEXT,
-                metadata_json TEXT DEFAULT '{}'
-            );
-
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                id TEXT PRIMARY KEY,
-                tenant TEXT NOT NULL,
-                username TEXT NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                timestamp TEXT NOT NULL,
-                camera_id TEXT,
-                metadata_json TEXT DEFAULT '{}'
-            );
-            CREATE INDEX IF NOT EXISTS idx_chat_tenant_ts ON chat_messages(tenant, timestamp);
-            """
+        from psycopg_pool import AsyncConnectionPool
+        self._pg_pool = AsyncConnectionPool(
+            self._pg_url, min_size=1, max_size=5, open=False,
         )
-        await self._db.commit()
+        await self._pg_pool.open()
+        self._db = _AsyncPgShim(self._pg_pool)
+        logger.info("EventStore: PG pool opened")
 
-        # Cached reports table
-        await self._db.execute("""
-            CREATE TABLE IF NOT EXISTS cached_reports (
-                id TEXT PRIMARY KEY,
-                report_type TEXT NOT NULL,
-                camera_id TEXT DEFAULT '',
-                date TEXT NOT NULL,
-                report_text TEXT NOT NULL,
-                metrics_json TEXT DEFAULT '{}',
-                generated_at TEXT NOT NULL
-            )
-        """)
-        await self._db.commit()
+        # Ensure tables exist (cameras, observations created by cortex/db.py;
+        # chat_messages, alert_rules, alert_history may not exist yet)
+        async with self._pg_pool.connection() as conn:
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id TEXT PRIMARY KEY,
+                    tenant TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    camera_id TEXT,
+                    metadata_json JSONB DEFAULT '{}'
+                );
+                CREATE TABLE IF NOT EXISTS alert_rules (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    camera_id TEXT,
+                    condition TEXT NOT NULL,
+                    channels JSONB DEFAULT '[]',
+                    cooldown_s INTEGER DEFAULT 60,
+                    enabled INTEGER DEFAULT 1,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                CREATE TABLE IF NOT EXISTS alert_history (
+                    id TEXT PRIMARY KEY,
+                    rule_id TEXT NOT NULL,
+                    event_id TEXT NOT NULL,
+                    triggered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    channel TEXT NOT NULL,
+                    status TEXT DEFAULT 'sent'
+                );
+                CREATE TABLE IF NOT EXISTS cached_reports (
+                    id TEXT PRIMARY KEY,
+                    report_type TEXT NOT NULL,
+                    camera_id TEXT DEFAULT '',
+                    date TEXT NOT NULL,
+                    report_text TEXT NOT NULL,
+                    metrics_json JSONB DEFAULT '{}',
+                    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
 
-        # Migrations: add columns to existing databases
-        for col, default in [("intent", "''"), ("intent_config", "'{}'")]:
-            try:
-                await self._db.execute(
-                    f"ALTER TABLE cameras ADD COLUMN {col} TEXT DEFAULT {default}"
-                )
-                await self._db.commit()
-            except Exception:
-                pass  # column already exists
+                -- Compatibility views for legacy routers that query events/metrics
+                CREATE OR REPLACE VIEW events AS
+                    SELECT id, timestamp, camera_id, camera_id AS camera_name,
+                           description, frame_path,
+                           CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END AS alert_triggered,
+                           entities_json::text AS metadata_json
+                    FROM observations;
 
-        # PG connection for reading observations
-        if self._pg_url:
-            try:
-                from psycopg_pool import AsyncConnectionPool
-                self._pg_pool = AsyncConnectionPool(
-                    self._pg_url, min_size=1, max_size=3, open=False,
-                )
-                await self._pg_pool.open()
-                logger.info("EventStore: PG pool opened — events will read from observations table")
-            except Exception as e:
-                logger.warning("EventStore: PG not available, using SQLite for events: %s", e)
-                self._pg_pool = None
+                CREATE OR REPLACE VIEW metrics AS
+                    SELECT id, timestamp, camera_id,
+                           'people_count' AS metric_type,
+                           people_count::real AS value,
+                           1.0::real AS confidence,
+                           id AS event_id,
+                           '{}'::text AS metadata_json
+                    FROM observations WHERE people_count > 0;
+            """)
 
     async def close(self) -> None:
-        """Close the database connection."""
-        if self._db:
-            await self._db.close()
-            self._db = None
+        if self._pg_pool:
+            await self._pg_pool.close()
+            self._pg_pool = None
 
-    # ── Events (PG observations or SQLite fallback) ───────────────────────
+    def _ensure_pool(self):
+        if not self._pg_pool:
+            raise RuntimeError("EventStore not initialized — DATABASE_URL required")
 
-    def _use_pg(self) -> bool:
-        return self._pg_pool is not None
-
-    async def insert(self, event: dict) -> str:
-        """Insert an event and return its ID."""
-        assert self._db is not None
-        event_id = event.get("id") or f"evt_{uuid.uuid4().hex[:12]}"
-        ts = event.get("timestamp") or datetime.utcnow().isoformat() + "Z"
-        camera_id = event.get("camera_id", "")
-        camera_name = event.get("camera_name", "")
-        description = event.get("description", "")
-        frame_path = event.get("frame_path")
-        alert_triggered = 1 if event.get("alert_triggered") else 0
-        metadata = json.dumps(event.get("metadata", {}))
-
-        await self._db.execute(
-            """
-            INSERT INTO events (id, timestamp, camera_id, camera_name, description,
-                                frame_path, alert_triggered, metadata_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (event_id, ts, camera_id, camera_name, description, frame_path, alert_triggered, metadata),
-        )
-        await self._db.commit()
-        return event_id
+    # ── Events (from observations table) ────────────────────────────────
 
     async def list_events(
         self,
@@ -196,19 +121,74 @@ class EventStore:
         limit: int = 50,
         offset: int = 0,
     ) -> dict:
-        """List events with filters. Returns {events, total}."""
-        if self._use_pg():
-            return await self._pg_list_events(camera_id, start, end, alert_only, q, limit, offset)
-        return await self._sqlite_list_events(camera_id, start, end, alert_only, q, limit, offset)
+        self._ensure_pool()
+        where: list[str] = []
+        params: list = []
+
+        if camera_id:
+            where.append("camera_id = %s")
+            params.append(camera_id)
+        if start:
+            where.append("timestamp >= %s::timestamptz")
+            params.append(start)
+        if end:
+            where.append("timestamp <= %s::timestamptz")
+            params.append(end)
+        if alert_only:
+            where.append("severity IN ('high', 'critical')")
+        if q:
+            where.append("LOWER(description) LIKE %s")
+            params.append(f"%{q.lower()}%")
+
+        w = f"WHERE {' AND '.join(where)}" if where else ""
+
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                f"SELECT COUNT(*) FROM observations {w}", params
+            )).fetchone()
+            total = row[0] if row else 0
+
+            rows = await (await conn.execute(
+                f"""SELECT o.id, o.timestamp, o.camera_id, o.description, o.severity,
+                           o.people_count, o.vehicle_count, o.entities_json, o.frame_path,
+                           COALESCE(c.name, o.camera_id) AS camera_name
+                    FROM observations o LEFT JOIN cameras c ON o.camera_id = c.id
+                    {w}
+                    ORDER BY o.timestamp DESC LIMIT %s OFFSET %s""",
+                [*params, limit, offset],
+            )).fetchall()
+
+        events = [_obs_to_event(r) for r in rows]
+        return {"events": events, "total": total}
 
     async def get_event(self, event_id: str) -> dict | None:
-        """Get a single event by ID."""
-        if self._use_pg():
-            return await self._pg_get_event(event_id)
-        assert self._db is not None
-        cursor = await self._db.execute("SELECT * FROM events WHERE id = ?", (event_id,))
-        row = await cursor.fetchone()
-        return _row_to_event(row) if row else None
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                """SELECT o.id, o.timestamp, o.camera_id, o.description, o.severity,
+                          o.people_count, o.vehicle_count, o.entities_json, o.frame_path,
+                          COALESCE(c.name, o.camera_id) AS camera_name
+                   FROM observations o LEFT JOIN cameras c ON o.camera_id = c.id
+                   WHERE o.id = %s""",
+                [event_id],
+            )).fetchone()
+        return _obs_to_event(row) if row else None
+
+    async def insert(self, event: dict) -> str:
+        """Insert an observation. Used by pipeline for backward compat."""
+        self._ensure_pool()
+        event_id = event.get("id") or f"obs_{uuid.uuid4().hex[:12]}"
+        ts = event.get("timestamp") or datetime.utcnow().isoformat() + "Z"
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO observations (id, timestamp, camera_id, description, severity, frame_path)
+                   VALUES (%s, %s::timestamptz, %s, %s, %s, %s)
+                   ON CONFLICT (id) DO NOTHING""",
+                [event_id, ts, event.get("camera_id", ""),
+                 event.get("description", ""), event.get("severity", "info"),
+                 event.get("frame_path", "")],
+            )
+        return event_id
 
     async def summary(
         self,
@@ -216,102 +196,42 @@ class EventStore:
         start: str | None = None,
         end: str | None = None,
     ) -> dict:
-        """Aggregate event statistics."""
-        if self._use_pg():
-            return await self._pg_summary(camera_id, start, end)
-        return await self._sqlite_summary(camera_id, start, end)
-
-    # ── PG event readers (observations table) ───────────────────────────
-
-    async def _pg_list_events(self, camera_id, start, end, alert_only, q, limit, offset) -> dict:
-        where_clauses: list[str] = []
+        self._ensure_pool()
+        where: list[str] = []
         params: list = []
 
         if camera_id:
-            where_clauses.append("camera_id = %s")
+            where.append("camera_id = %s")
             params.append(camera_id)
         if start:
-            where_clauses.append("timestamp >= %s::timestamptz")
+            where.append("timestamp >= %s::timestamptz")
             params.append(start)
         if end:
-            where_clauses.append("timestamp <= %s::timestamptz")
-            params.append(end)
-        if alert_only:
-            where_clauses.append("severity IN ('high', 'critical')")
-        if q:
-            where_clauses.append("LOWER(description) LIKE %s")
-            params.append(f"%{q.lower()}%")
-
-        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-
-        async with self._pg_pool.connection() as conn:
-            row = await conn.execute(
-                f"SELECT COUNT(*) FROM observations {where}", params
-            )
-            total = (await row.fetchone())[0]
-
-            rows = await conn.execute(
-                f"""SELECT id, timestamp, camera_id, description, severity,
-                           people_count, vehicle_count, entities_json, frame_path
-                    FROM observations {where}
-                    ORDER BY timestamp DESC LIMIT %s OFFSET %s""",
-                [*params, limit, offset],
-            )
-            events = [_obs_to_event(r) for r in await rows.fetchall()]
-
-        return {"events": events, "total": total}
-
-    async def _pg_get_event(self, event_id: str) -> dict | None:
-        async with self._pg_pool.connection() as conn:
-            row = await conn.execute(
-                """SELECT id, timestamp, camera_id, description, severity,
-                          people_count, vehicle_count, entities_json, frame_path
-                   FROM observations WHERE id = %s""",
-                (event_id,),
-            )
-            r = await row.fetchone()
-            return _obs_to_event(r) if r else None
-
-    async def _pg_summary(self, camera_id, start, end) -> dict:
-        where_clauses: list[str] = []
-        params: list = []
-
-        if camera_id:
-            where_clauses.append("camera_id = %s")
-            params.append(camera_id)
-        if start:
-            where_clauses.append("timestamp >= %s::timestamptz")
-            params.append(start)
-        if end:
-            where_clauses.append("timestamp <= %s::timestamptz")
+            where.append("timestamp <= %s::timestamptz")
             params.append(end)
 
-        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+        w = f"WHERE {' AND '.join(where)}" if where else ""
 
         async with self._pg_pool.connection() as conn:
-            row = await conn.execute(
-                f"""SELECT COUNT(*),
-                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END)
-                    FROM observations {where}""",
-                params,
-            )
-            r = await row.fetchone()
-            total_events = r[0] or 0
-            total_alerts = int(r[1] or 0)
+            row = await (await conn.execute(
+                f"""SELECT COUNT(*) as total,
+                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) as alerts
+                    FROM observations {w}""", params
+            )).fetchone()
+            total_events = row[0] or 0
+            total_alerts = int(row[1] or 0)
 
-            rows = await conn.execute(
-                f"""SELECT to_char(timestamp, 'YYYY-MM-DD"T"HH24') AS hour, COUNT(*)
-                    FROM observations {where}
-                    GROUP BY to_char(timestamp, 'YYYY-MM-DD"T"HH24') ORDER BY hour""",
-                params,
-            )
-            by_hour = {r[0]: r[1] for r in await rows.fetchall()}
+            rows = await (await conn.execute(
+                f"""SELECT to_char(timestamp, 'YYYY-MM-DD"T"HH24') AS hour, COUNT(*) as cnt
+                    FROM observations {w}
+                    GROUP BY to_char(timestamp, 'YYYY-MM-DD"T"HH24') ORDER BY hour""", params
+            )).fetchall()
+            by_hour = {r[0]: r[1] for r in rows}
 
-            rows = await conn.execute(
-                f"SELECT camera_id, COUNT(*) FROM observations {where} GROUP BY camera_id",
-                params,
-            )
-            by_camera = {r[0]: r[1] for r in await rows.fetchall()}
+            rows = await (await conn.execute(
+                f"SELECT camera_id, COUNT(*) FROM observations {w} GROUP BY camera_id", params
+            )).fetchall()
+            by_camera = {r[0]: r[1] for r in rows}
 
         return {
             "total_events": total_events,
@@ -320,155 +240,34 @@ class EventStore:
             "by_camera": by_camera,
         }
 
-    # ── SQLite event readers (fallback) ─────────────────────────────────
-
-    async def _sqlite_list_events(self, camera_id, start, end, alert_only, q, limit, offset) -> dict:
-        assert self._db is not None
-        where_clauses: list[str] = []
-        params: list[str | int] = []
-
-        if camera_id:
-            where_clauses.append("camera_id = ?")
-            params.append(camera_id)
-        if start:
-            where_clauses.append("timestamp >= ?")
-            params.append(start)
-        if end:
-            where_clauses.append("timestamp <= ?")
-            params.append(end)
-        if alert_only:
-            where_clauses.append("alert_triggered = 1")
-        if q:
-            where_clauses.append("LOWER(description) LIKE ?")
-            params.append(f"%{q.lower()}%")
-
-        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-
-        cursor = await self._db.execute(f"SELECT COUNT(*) FROM events {where}", params)
-        row = await cursor.fetchone()
-        total = row[0] if row else 0
-
-        cursor = await self._db.execute(
-            f"SELECT * FROM events {where} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
-            [*params, limit, offset],
-        )
-        rows = await cursor.fetchall()
-        events = [_row_to_event(r) for r in rows]
-
-        return {"events": events, "total": total}
-
-    async def _sqlite_summary(self, camera_id, start, end) -> dict:
-        assert self._db is not None
-        where_clauses: list[str] = []
-        params: list[str] = []
-
-        if camera_id:
-            where_clauses.append("camera_id = ?")
-            params.append(camera_id)
-        if start:
-            where_clauses.append("timestamp >= ?")
-            params.append(start)
-        if end:
-            where_clauses.append("timestamp <= ?")
-            params.append(end)
-
-        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-
-        cursor = await self._db.execute(
-            f"SELECT COUNT(*), SUM(alert_triggered) FROM events {where}", params
-        )
-        row = await cursor.fetchone()
-        total_events = row[0] if row else 0
-        total_alerts = int(row[1] or 0) if row else 0
-
-        cursor = await self._db.execute(
-            f"""SELECT SUBSTR(timestamp, 1, 13) AS hour, COUNT(*) AS cnt
-                FROM events {where} GROUP BY hour ORDER BY hour""",
-            params,
-        )
-        by_hour = {r[0]: r[1] for r in await cursor.fetchall()}
-
-        cursor = await self._db.execute(
-            f"SELECT camera_id, COUNT(*) FROM events {where} GROUP BY camera_id",
-            params,
-        )
-        by_camera = {r[0]: r[1] for r in await cursor.fetchall()}
-
-        return {
-            "total_events": total_events,
-            "total_alerts": total_alerts,
-            "by_hour": by_hour,
-            "by_camera": by_camera,
-        }
-
-    # ── Frames ───────────────────────────────────────────────────────────────
+    # ── Frames ──────────────────────────────────────────────────────────
 
     async def save_frame(self, event_id: str, camera_id: str, frame_bytes: bytes) -> str:
-        """Save a JPEG frame and return the relative path."""
-        assert self._db is not None
         cam_dir = os.path.join(self.frames_dir, camera_id)
         os.makedirs(cam_dir, exist_ok=True)
-
-        filename = f"{event_id}.jpg"
-        rel_path = os.path.join(camera_id, filename)
+        rel_path = os.path.join(camera_id, f"{event_id}.jpg")
         abs_path = os.path.join(self.frames_dir, rel_path)
-
         with open(abs_path, "wb") as f:
             f.write(frame_bytes)
-
-        # Update event with frame path
-        await self._db.execute(
-            "UPDATE events SET frame_path = ? WHERE id = ?", (rel_path, event_id)
-        )
-        await self._db.commit()
+        if self._pg_pool:
+            async with self._pg_pool.connection() as conn:
+                await conn.execute(
+                    "UPDATE observations SET frame_path = %s WHERE id = %s",
+                    [rel_path, event_id],
+                )
         return rel_path
 
     async def get_frame_path(self, event_id: str) -> str | None:
-        """Return absolute path to frame file, or None."""
-        assert self._db is not None
-        cursor = await self._db.execute(
-            "SELECT frame_path FROM events WHERE id = ?", (event_id,)
-        )
-        row = await cursor.fetchone()
-        if not row or not row[0]:
-            return None
-        return os.path.abspath(os.path.join(self.frames_dir, row[0]))
-
-    # ── Chat Messages ────────────────────────────────────────────────────────
-
-    async def save_chat_message(self, tenant: str, username: str, role: str,
-                                 content: str, camera_id: str | None = None,
-                                 metadata: dict | None = None) -> str:
-        assert self._db is not None
-        msg_id = f"msg_{uuid.uuid4().hex[:12]}"
-        now = datetime.utcnow().isoformat() + "Z"
-        await self._db.execute(
-            "INSERT INTO chat_messages (id, tenant, username, role, content, timestamp, camera_id, metadata_json) VALUES (?,?,?,?,?,?,?,?)",
-            (msg_id, tenant, username, role, content, now, camera_id, json.dumps(metadata or {})),
-        )
-        await self._db.commit()
-        return msg_id
-
-    async def list_chat_messages(self, tenant: str, limit: int = 50) -> list[dict]:
-        assert self._db is not None
-        cursor = await self._db.execute(
-            "SELECT id, tenant, username, role, content, timestamp, camera_id FROM chat_messages WHERE tenant = ? ORDER BY timestamp DESC LIMIT ?",
-            (tenant, limit),
-        )
-        rows = await cursor.fetchall()
-        return [{"id": r[0], "tenant": r[1], "username": r[2], "role": r[3],
-                 "content": r[4], "timestamp": r[5], "camera_id": r[6]} for r in reversed(rows)]
-
-    async def clear_chat_messages(self, tenant: str) -> int:
-        assert self._db is not None
-        cursor = await self._db.execute("DELETE FROM chat_messages WHERE tenant = ?", (tenant,))
-        await self._db.commit()
-        return cursor.rowcount
-
-    # ── Camera Snapshots ──────────────────────────────────────────────────────
+        if self._pg_pool:
+            async with self._pg_pool.connection() as conn:
+                row = await (await conn.execute(
+                    "SELECT frame_path FROM observations WHERE id = %s", [event_id]
+                )).fetchone()
+                if row and row[0]:
+                    return os.path.abspath(os.path.join(self.frames_dir, row[0]))
+        return None
 
     async def save_camera_snapshot(self, camera_id: str, jpeg_bytes: bytes) -> str:
-        """Save a camera snapshot to disk and return the file path."""
         cam_dir = os.path.join(self.frames_dir, camera_id)
         os.makedirs(cam_dir, exist_ok=True)
         path = os.path.join(cam_dir, "latest.jpg")
@@ -477,396 +276,289 @@ class EventStore:
         return path
 
     async def get_camera_snapshot(self, camera_id: str) -> bytes | None:
-        """Read the latest snapshot for a camera from disk, or None."""
         path = os.path.join(self.frames_dir, camera_id, "latest.jpg")
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as f:
             return f.read()
 
-    # ── Cached Reports ────────────────────────────────────────────────────
-
-    async def get_cached_report(self, report_type: str, camera_id: str, date: str) -> dict | None:
-        """Get a cached report if it exists."""
-        assert self._db is not None
-        cursor = await self._db.execute(
-            "SELECT report_text, metrics_json, generated_at FROM cached_reports WHERE report_type = ? AND camera_id = ? AND date = ?",
-            (report_type, camera_id or "", date),
-        )
-        row = await cursor.fetchone()
-        if not row:
-            return None
-        return {
-            "report": row[0],
-            "metrics_summary": json.loads(row[1] or "{}"),
-            "generated_at": row[2],
-        }
-
-    async def save_cached_report(self, report_type: str, camera_id: str, date: str, report_text: str, metrics: dict) -> None:
-        """Save a generated report to cache."""
-        assert self._db is not None
-        report_id = f"rpt_{uuid.uuid4().hex[:12]}"
-        now = datetime.utcnow().isoformat() + "Z"
-        await self._db.execute(
-            "DELETE FROM cached_reports WHERE report_type = ? AND camera_id = ? AND date = ?",
-            (report_type, camera_id or "", date),
-        )
-        await self._db.execute(
-            "INSERT INTO cached_reports (id, report_type, camera_id, date, report_text, metrics_json, generated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (report_id, report_type, camera_id or "", date, report_text, json.dumps(metrics), now),
-        )
-        await self._db.commit()
-
-    # ── Cameras ──────────────────────────────────────────────────────────────
+    # ── Cameras ─────────────────────────────────────────────────────────
 
     async def list_cameras(self) -> list[dict]:
-        """List all cameras."""
-        if self._use_pg():
-            async with self._pg_pool.connection() as conn:
-                rows = await (await conn.execute(
-                    "SELECT * FROM cameras ORDER BY created_at DESC"
-                )).fetchall()
-                # PG returns tuples; map by column name
-                cols = ["id", "name", "source_url", "watch_condition", "intent",
-                        "intent_config", "enabled", "created_at", "metadata_json"]
-                return [_row_to_camera_pg(dict(zip(cols, r))) for r in rows]
-        assert self._db is not None
-        cursor = await self._db.execute("SELECT * FROM cameras ORDER BY created_at DESC")
-        rows = await cursor.fetchall()
-        return [_row_to_camera(r) for r in rows]
+        self._ensure_pool()
+        cols = ["id", "name", "source_url", "watch_condition", "intent",
+                "intent_config", "enabled", "created_at", "metadata_json"]
+        async with self._pg_pool.connection() as conn:
+            rows = await (await conn.execute(
+                f"SELECT {', '.join(cols)} FROM cameras ORDER BY created_at DESC"
+            )).fetchall()
+        return [_row_to_camera(dict(zip(cols, r))) for r in rows]
 
     async def create_camera(self, camera: dict) -> str:
-        """Create a camera and return its ID."""
-        assert self._db is not None
+        self._ensure_pool()
         cam_id = camera.get("id") or f"cam_{uuid.uuid4().hex[:8]}"
         now = datetime.utcnow().isoformat() + "Z"
-        metadata = json.dumps(camera.get("metadata", {}))
-
-        intent = camera.get("intent", "")
-        intent_config = json.dumps(camera.get("intent_config", {}))
-
-        await self._db.execute(
-            """
-            INSERT INTO cameras (id, name, source_url, watch_condition, intent, intent_config,
-                                 enabled, created_at, metadata_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                cam_id,
-                camera.get("name", ""),
-                camera.get("source_url", ""),
-                camera.get("watch_condition", ""),
-                intent,
-                intent_config,
-                1 if camera.get("enabled", True) else 0,
-                now,
-                metadata,
-            ),
-        )
-        await self._db.commit()
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO cameras (id, name, source_url, watch_condition, intent, intent_config,
+                                       enabled, created_at, metadata_json)
+                   VALUES (%s, %s, %s, %s, %s, %s, 1, %s, '{}')
+                   ON CONFLICT (id) DO NOTHING""",
+                [cam_id, camera.get("name", ""), camera.get("source_url", ""),
+                 camera.get("watch_condition", ""), camera.get("intent", ""),
+                 json.dumps(camera.get("intent_config", {})), now],
+            )
         return cam_id
 
-    async def update_camera_intent(
-        self, cam_id: str, intent: str, intent_config: dict
-    ) -> bool:
-        """Update a camera's intent and intent_config. Returns True if found."""
-        assert self._db is not None
-        cursor = await self._db.execute(
-            "UPDATE cameras SET intent = ?, intent_config = ? WHERE id = ?",
-            (intent, json.dumps(intent_config), cam_id),
-        )
-        await self._db.commit()
-        return cursor.rowcount > 0
+    async def update_camera_intent(self, cam_id: str, intent: str, intent_config: dict) -> bool:
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            result = await conn.execute(
+                "UPDATE cameras SET intent = %s, intent_config = %s WHERE id = %s",
+                [intent, json.dumps(intent_config), cam_id],
+            )
+            return result.rowcount > 0
 
     async def delete_camera(self, cam_id: str) -> bool:
-        """Delete a camera. Returns True if it existed."""
-        assert self._db is not None
-        cursor = await self._db.execute("DELETE FROM cameras WHERE id = ?", (cam_id,))
-        await self._db.commit()
-        return cursor.rowcount > 0
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            result = await conn.execute("DELETE FROM cameras WHERE id = %s", [cam_id])
+            return result.rowcount > 0
 
+    # ── Chat Messages ───────────────────────────────────────────────────
 
-    # ── Alert Rules ───────────────────────────────────────────────────────
+    async def save_chat_message(self, tenant: str, username: str, role: str,
+                                 content: str, camera_id: str | None = None,
+                                 metadata: dict | None = None) -> str:
+        self._ensure_pool()
+        msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO chat_messages (id, tenant, username, role, content, camera_id, metadata_json)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                [msg_id, tenant, username, role, content, camera_id, json.dumps(metadata or {})],
+            )
+        return msg_id
+
+    async def list_chat_messages(self, tenant: str, limit: int = 50) -> list[dict]:
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            rows = await (await conn.execute(
+                """SELECT id, tenant, username, role, content, timestamp, camera_id
+                   FROM chat_messages WHERE tenant = %s
+                   ORDER BY timestamp DESC LIMIT %s""",
+                [tenant, limit],
+            )).fetchall()
+        return [{"id": r[0], "tenant": r[1], "username": r[2], "role": r[3],
+                 "content": r[4], "timestamp": _ts(r[5]), "camera_id": r[6]}
+                for r in reversed(rows)]
+
+    async def clear_chat_messages(self, tenant: str) -> int:
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            result = await conn.execute(
+                "DELETE FROM chat_messages WHERE tenant = %s", [tenant])
+            return result.rowcount
+
+    # ── Alert Rules ─────────────────────────────────────────────────────
 
     async def list_alert_rules(self) -> list[dict]:
-        """List all alert rules."""
-        assert self._db is not None
-        cursor = await self._db.execute("SELECT * FROM alert_rules ORDER BY created_at DESC")
-        rows = await cursor.fetchall()
-        return [_row_to_alert_rule(r) for r in rows]
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            rows = await (await conn.execute(
+                "SELECT * FROM alert_rules ORDER BY created_at DESC"
+            )).fetchall()
+        return [{"id": r[0], "name": r[1], "camera_id": r[2], "condition": r[3],
+                 "channels": r[4] if isinstance(r[4], list) else json.loads(r[4] or "[]"),
+                 "cooldown_s": r[5], "enabled": bool(r[6]), "created_at": _ts(r[7])}
+                for r in rows]
 
     async def create_alert_rule(self, rule: dict) -> str:
-        """Create an alert rule and return its ID."""
-        assert self._db is not None
+        self._ensure_pool()
         rule_id = f"rule_{uuid.uuid4().hex[:12]}"
-        now = datetime.utcnow().isoformat() + "Z"
-        channels = json.dumps(rule.get("channels", []))
-
-        await self._db.execute(
-            """
-            INSERT INTO alert_rules (id, name, camera_id, condition, channels, cooldown_s, enabled, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                rule_id,
-                rule.get("name", ""),
-                rule.get("camera_id"),
-                rule.get("condition", ""),
-                channels,
-                rule.get("cooldown_s", 60),
-                1 if rule.get("enabled", True) else 0,
-                now,
-            ),
-        )
-        await self._db.commit()
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO alert_rules (id, name, camera_id, condition, channels, cooldown_s, enabled)
+                   VALUES (%s, %s, %s, %s, %s, %s, 1)""",
+                [rule_id, rule.get("name", ""), rule.get("camera_id"),
+                 rule.get("condition", ""), json.dumps(rule.get("channels", [])),
+                 rule.get("cooldown_s", 60)],
+            )
         return rule_id
 
     async def delete_alert_rule(self, rule_id: str) -> bool:
-        """Delete an alert rule. Returns True if it existed."""
-        assert self._db is not None
-        cursor = await self._db.execute("DELETE FROM alert_rules WHERE id = ?", (rule_id,))
-        await self._db.commit()
-        return cursor.rowcount > 0
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            result = await conn.execute("DELETE FROM alert_rules WHERE id = %s", [rule_id])
+            return result.rowcount > 0
 
-    async def list_alert_history(
-        self,
-        rule_id: str | None = None,
-        start: str | None = None,
-        end: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> dict:
-        """List alert history with filters. Returns {items, total}."""
-        assert self._db is not None
-        where_clauses: list[str] = []
-        params: list[str | int] = []
+    # ── Alert History ───────────────────────────────────────────────────
 
+    async def list_alert_history(self, rule_id=None, start=None, end=None, limit=50, offset=0) -> dict:
+        self._ensure_pool()
+        where: list[str] = []
+        params: list = []
         if rule_id:
-            where_clauses.append("rule_id = ?")
+            where.append("rule_id = %s")
             params.append(rule_id)
         if start:
-            where_clauses.append("triggered_at >= ?")
+            where.append("triggered_at >= %s::timestamptz")
             params.append(start)
         if end:
-            where_clauses.append("triggered_at <= ?")
+            where.append("triggered_at <= %s::timestamptz")
             params.append(end)
+        w = f"WHERE {' AND '.join(where)}" if where else ""
 
-        where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                f"SELECT COUNT(*) FROM alert_history {w}", params
+            )).fetchone()
+            total = row[0] if row else 0
 
-        cursor = await self._db.execute(f"SELECT COUNT(*) FROM alert_history {where}", params)
-        row = await cursor.fetchone()
-        total = row[0] if row else 0
+            rows = await (await conn.execute(
+                f"""SELECT id, rule_id, event_id, triggered_at, channel, status
+                    FROM alert_history {w}
+                    ORDER BY triggered_at DESC LIMIT %s OFFSET %s""",
+                [*params, limit, offset],
+            )).fetchall()
 
-        cursor = await self._db.execute(
-            f"SELECT * FROM alert_history {where} ORDER BY triggered_at DESC LIMIT ? OFFSET ?",
-            [*params, limit, offset],
-        )
-        rows = await cursor.fetchall()
-        items = [_row_to_alert_history(r) for r in rows]
-
+        items = [{"id": r[0], "rule_id": r[1], "event_id": r[2],
+                  "triggered_at": _ts(r[3]), "channel": r[4], "status": r[5]}
+                 for r in rows]
         return {"items": items, "total": total}
 
     async def insert_alert_history(self, entry: dict) -> str:
-        """Insert an alert history entry and return its ID."""
-        assert self._db is not None
+        self._ensure_pool()
         entry_id = entry.get("id") or f"ah_{uuid.uuid4().hex[:12]}"
-        now = datetime.utcnow().isoformat() + "Z"
-
-        await self._db.execute(
-            """
-            INSERT INTO alert_history (id, rule_id, event_id, triggered_at, channel, status)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                entry_id,
-                entry.get("rule_id", ""),
-                entry.get("event_id", ""),
-                entry.get("triggered_at", now),
-                entry.get("channel", ""),
-                entry.get("status", "sent"),
-            ),
-        )
-        await self._db.commit()
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO alert_history (id, rule_id, event_id, triggered_at, channel, status)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                [entry_id, entry.get("rule_id", ""), entry.get("event_id", ""),
+                 entry.get("triggered_at", datetime.utcnow().isoformat() + "Z"),
+                 entry.get("channel", ""), entry.get("status", "sent")],
+            )
         return entry_id
 
-    # ── Metrics ──────────────────────────────────────────────────────────
+    # ── Metrics (from observations) ─────────────────────────────────────
 
     async def insert_metric(self, metric: dict) -> str:
-        """Insert a metric data point and return its ID."""
-        assert self._db is not None
+        """Insert a metric. Stores in observations with people/vehicle counts."""
+        self._ensure_pool()
         metric_id = metric.get("id") or f"met_{uuid.uuid4().hex[:12]}"
         ts = metric.get("timestamp") or datetime.utcnow().isoformat() + "Z"
+        camera_id = metric.get("camera_id", "")
+        metric_type = metric.get("metric_type", "")
+        value = float(metric.get("value", 0))
+        people = int(value) if metric_type in ("people_in", "people_count", "count_person") else 0
+        vehicles = int(value) if metric_type in ("vehicle_count", "count_car") else 0
 
-        await self._db.execute(
-            """
-            INSERT INTO metrics (id, timestamp, camera_id, metric_type, value,
-                                 confidence, event_id, metadata_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                metric_id,
-                ts,
-                metric.get("camera_id", ""),
-                metric.get("metric_type", ""),
-                metric.get("value", 0.0),
-                metric.get("confidence", 1.0),
-                metric.get("event_id"),
-                json.dumps(metric.get("metadata", {})),
-            ),
-        )
-        await self._db.commit()
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO observations (id, timestamp, camera_id, description, severity,
+                           people_count, vehicle_count)
+                   VALUES (%s, %s::timestamptz, %s, %s, 'info', %s, %s)
+                   ON CONFLICT (id) DO NOTHING""",
+                [metric_id, ts, camera_id,
+                 f"[metric] {metric_type}: {value}",
+                 people, vehicles],
+            )
         return metric_id
 
     async def query_metrics(
-        self,
-        camera_id: str,
-        metric_type: str,
-        start: str | None = None,
-        end: str | None = None,
+        self, camera_id: str, metric_type: str,
+        start: str | None = None, end: str | None = None,
         granularity: str = "hour",
     ) -> list[dict]:
-        """Return time-bucketed metric aggregations."""
-        assert self._db is not None
+        """Time-bucketed metrics from observations.
 
-        substr_len = {"minute": 16, "hour": 13, "day": 10}.get(granularity, 13)
-
-        where_clauses = ["camera_id = ?", "metric_type = ?"]
-        params: list[str | int] = [camera_id, metric_type]
+        Maps metric_type to observation columns. Only people_count and
+        vehicle_count are stored; other types return the closest match.
+        """
+        self._ensure_pool()
+        trunc = {"minute": "minute", "hour": "hour", "day": "day"}.get(granularity, "hour")
+        col_map = {
+            "vehicle_count": "vehicle_count", "count_car": "vehicle_count",
+            "people_count": "people_count", "people_in": "people_count",
+            "count_person": "people_count", "people_out": "people_count",
+        }
+        col = col_map.get(metric_type, "people_count")
+        where = ["camera_id = %s"]
+        params: list = [camera_id]
         if start:
-            where_clauses.append("timestamp >= ?")
+            where.append("timestamp >= %s::timestamptz")
             params.append(start)
         if end:
-            where_clauses.append("timestamp <= ?")
+            where.append("timestamp <= %s::timestamptz")
             params.append(end)
+        w = f"WHERE {' AND '.join(where)}"
 
-        where = "WHERE " + " AND ".join(where_clauses)
-
-        cursor = await self._db.execute(
-            f"""
-            SELECT SUBSTR(timestamp, 1, {substr_len}) AS bucket,
-                   SUM(value) AS total_value,
-                   COUNT(*) AS cnt
-            FROM metrics {where}
-            GROUP BY bucket ORDER BY bucket
-            """,
-            params,
-        )
-        return [
-            {"timestamp": r[0], "value": r[1], "count": r[2]}
-            for r in await cursor.fetchall()
-        ]
+        async with self._pg_pool.connection() as conn:
+            rows = await (await conn.execute(
+                f"""SELECT date_trunc('{trunc}', timestamp) AS bucket,
+                           SUM({col}) AS total_value, COUNT(*) AS cnt
+                    FROM observations {w}
+                    GROUP BY bucket ORDER BY bucket""", params
+            )).fetchall()
+        return [{"timestamp": _ts(r[0]), "value": float(r[1] or 0), "count": int(r[2])} for r in rows]
 
     async def latest_metrics(self, camera_id: str) -> dict:
-        """Return the latest value for each metric_type for a camera."""
-        assert self._db is not None
-        cursor = await self._db.execute(
-            """
-            SELECT metric_type, value, timestamp
-            FROM metrics
-            WHERE camera_id = ?
-              AND timestamp = (
-                  SELECT MAX(m2.timestamp)
-                  FROM metrics m2
-                  WHERE m2.camera_id = metrics.camera_id
-                    AND m2.metric_type = metrics.metric_type
-              )
-            GROUP BY metric_type
-            """,
-            (camera_id,),
-        )
-        return {r[0]: r[1] for r in await cursor.fetchall()}
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                """SELECT people_count, vehicle_count, timestamp
+                   FROM observations WHERE camera_id = %s
+                   ORDER BY timestamp DESC LIMIT 1""",
+                [camera_id],
+            )).fetchone()
+        if not row:
+            return {}
+        return {"people_count": row[0] or 0, "vehicle_count": row[1] or 0, "timestamp": _ts(row[2])}
 
-    async def metrics_summary(
-        self,
-        camera_id: str,
-        start: str | None = None,
-        end: str | None = None,
-    ) -> dict:
-        """Return aggregated metrics summary for a camera."""
-        assert self._db is not None
-        where_clauses = ["camera_id = ?"]
-        params: list[str] = [camera_id]
+    async def metrics_summary(self, camera_id: str, start=None, end=None) -> dict:
+        self._ensure_pool()
+        where = ["camera_id = %s"]
+        params: list = [camera_id]
         if start:
-            where_clauses.append("timestamp >= ?")
+            where.append("timestamp >= %s::timestamptz")
             params.append(start)
         if end:
-            where_clauses.append("timestamp <= ?")
+            where.append("timestamp <= %s::timestamptz")
             params.append(end)
-        where = "WHERE " + " AND ".join(where_clauses)
+        w = f"WHERE {' AND '.join(where)}"
 
-        # Total in/out
-        cursor = await self._db.execute(
-            f"SELECT COALESCE(SUM(value), 0) FROM metrics {where} AND metric_type = 'people_in'",
-            params,
-        )
-        total_in = (await cursor.fetchone())[0]
-
-        cursor = await self._db.execute(
-            f"SELECT COALESCE(SUM(value), 0) FROM metrics {where} AND metric_type = 'people_out'",
-            params,
-        )
-        total_out = (await cursor.fetchone())[0]
-
-        # Average queue length
-        cursor = await self._db.execute(
-            f"SELECT COALESCE(AVG(value), 0) FROM metrics {where} AND metric_type = 'queue_length'",
-            params,
-        )
-        avg_queue = round((await cursor.fetchone())[0], 2)
-
-        # Peak hour (by people_in)
-        cursor = await self._db.execute(
-            f"""
-            SELECT SUBSTR(timestamp, 1, 13) AS hour, SUM(value) AS cnt
-            FROM metrics {where} AND metric_type = 'people_in'
-            GROUP BY hour ORDER BY cnt DESC LIMIT 1
-            """,
-            params,
-        )
-        peak_row = await cursor.fetchone()
-        peak_hour = peak_row[0] if peak_row else None
-        peak_count = peak_row[1] if peak_row else 0
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                f"""SELECT COALESCE(SUM(people_count), 0), COALESCE(SUM(vehicle_count), 0),
+                           COALESCE(AVG(people_count), 0), COUNT(*)
+                    FROM observations {w}""", params
+            )).fetchone()
 
         return {
-            "total_in": total_in,
-            "total_out": total_out,
-            "net_occupancy": total_in - total_out,
-            "avg_queue": avg_queue,
-            "peak_hour": peak_hour,
-            "peak_count": peak_count,
+            "total_in": int(row[0]), "total_out": 0,
+            "net_occupancy": int(row[0]),
+            "avg_queue": round(float(row[2]), 2),
+            "total_vehicles": int(row[1]),
+            "total_observations": int(row[3]),
         }
 
-    # ── Reports ──────────────────────────────────────────────────────────
+    # ── Reports ─────────────────────────────────────────────────────────
 
     async def daily_report(self, date_str: str, camera_id: str | None = None) -> dict:
-        """Generate a daily report with hourly breakdown and per-camera stats."""
-        if self._use_pg():
-            return await self._pg_daily_report(date_str, camera_id)
-        return await self._sqlite_daily_report(date_str, camera_id)
-
-    async def trend_report(
-        self, from_date: str, to_date: str, camera_id: str | None = None
-    ) -> dict:
-        """Generate a trend report over a date range."""
-        if self._use_pg():
-            return await self._pg_trend_report(from_date, to_date, camera_id)
-        return await self._sqlite_trend_report(from_date, to_date, camera_id)
-
-    # ── PG report readers ───────────────────────────────────────────────
-
-    async def _pg_daily_report(self, date_str: str, camera_id: str | None) -> dict:
-        where_clauses = ["timestamp >= %s::timestamptz", "timestamp <= %s::timestamptz"]
+        self._ensure_pool()
+        where = ["timestamp >= %s::timestamptz", "timestamp <= %s::timestamptz"]
         params: list = [f"{date_str}T00:00:00Z", f"{date_str}T23:59:59Z"]
         if camera_id:
-            where_clauses.append("camera_id = %s")
+            where.append("camera_id = %s")
             params.append(camera_id)
-        where = "WHERE " + " AND ".join(where_clauses)
+        w = f"WHERE {' AND '.join(where)}"
 
         async with self._pg_pool.connection() as conn:
             row = await (await conn.execute(
                 f"""SELECT COUNT(*),
                            SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END)
-                    FROM observations {where}""", params)).fetchone()
+                    FROM observations {w}""", params
+            )).fetchone()
             total_events = row[0] or 0
             total_alerts = int(row[1] or 0)
 
@@ -874,221 +566,186 @@ class EventStore:
                 f"""SELECT EXTRACT(HOUR FROM timestamp)::int AS hour,
                            COUNT(*) AS events,
                            SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
-                    FROM observations {where}
-                    GROUP BY EXTRACT(HOUR FROM timestamp)::int ORDER BY hour""", params)).fetchall()
-            hourly = [{"hour": r[0], "events": r[1], "alerts": int(r[2] or 0)} for r in rows]
+                    FROM observations {w}
+                    GROUP BY EXTRACT(HOUR FROM timestamp)::int ORDER BY hour""", params
+            )).fetchall()
+            hourly = [{"hour": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)} for r in rows]
 
             rows = await (await conn.execute(
-                f"SELECT camera_id, COUNT(*) FROM observations {where} GROUP BY camera_id",
-                params)).fetchall()
-            cameras = [{"camera_id": r[0], "camera_name": r[0], "events": r[1], "alerts": 0} for r in rows]
+                f"SELECT camera_id, COUNT(*) FROM observations {w} GROUP BY camera_id", params
+            )).fetchall()
+            cameras = [{"camera_id": r[0], "camera_name": r[0], "events": int(r[1]), "alerts": 0} for r in rows]
 
             rows = await (await conn.execute(
                 f"""SELECT id, timestamp, camera_id, description
-                    FROM observations {where} AND severity IN ('high','critical')
-                    ORDER BY timestamp DESC""", params)).fetchall()
-            anomalies = [{
-                "id": r[0], "timestamp": r[1].isoformat() if hasattr(r[1], 'isoformat') else r[1],
-                "camera_id": r[2], "camera_name": r[2], "description": (r[3] or "")[:200],
-            } for r in rows]
-
-        return {
-            "date": date_str,
-            "total_events": total_events,
-            "total_alerts": total_alerts,
-            "hourly": hourly,
-            "cameras": cameras,
-            "anomalies": anomalies,
-        }
-
-    async def _pg_trend_report(self, from_date: str, to_date: str, camera_id: str | None) -> dict:
-        where_clauses = ["timestamp >= %s::timestamptz", "timestamp <= %s::timestamptz"]
-        params: list = [f"{from_date}T00:00:00Z", f"{to_date}T23:59:59Z"]
-        if camera_id:
-            where_clauses.append("camera_id = %s")
-            params.append(camera_id)
-        where = "WHERE " + " AND ".join(where_clauses)
-
-        async with self._pg_pool.connection() as conn:
-            rows = await (await conn.execute(
-                f"""SELECT to_char(timestamp, 'YYYY-MM-DD') AS day,
-                           COUNT(*) AS events,
-                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
-                    FROM observations {where}
-                    GROUP BY to_char(timestamp, 'YYYY-MM-DD') ORDER BY day""", params)).fetchall()
-            days = [{"date": r[0], "events": r[1], "alerts": int(r[2] or 0)} for r in rows]
-
-        return {
-            "from_date": from_date,
-            "to_date": to_date,
-            "days": days,
-            "total_events": sum(d["events"] for d in days),
-            "total_alerts": sum(d["alerts"] for d in days),
-        }
-
-    # ── SQLite report readers ───────────────────────────────────────────
-
-    async def _sqlite_daily_report(self, date_str: str, camera_id: str | None) -> dict:
-        assert self._db is not None
-        day_start = f"{date_str}T00:00:00"
-        day_end = f"{date_str}T23:59:59"
-
-        where_clauses = ["timestamp >= ?", "timestamp <= ?"]
-        params: list[str] = [day_start, day_end]
-        if camera_id:
-            where_clauses.append("camera_id = ?")
-            params.append(camera_id)
-        where = "WHERE " + " AND ".join(where_clauses)
-
-        cursor = await self._db.execute(
-            f"SELECT COUNT(*), SUM(alert_triggered) FROM events {where}", params)
-        row = await cursor.fetchone()
-        total_events = row[0] if row else 0
-        total_alerts = int(row[1] or 0) if row else 0
-
-        cursor = await self._db.execute(
-            f"""SELECT CAST(SUBSTR(timestamp, 12, 2) AS INTEGER) AS hour,
-                       COUNT(*) AS events, SUM(alert_triggered) AS alerts
-                FROM events {where} GROUP BY hour ORDER BY hour""", params)
-        hourly = [{"hour": r[0], "events": r[1], "alerts": int(r[2] or 0)}
-                  for r in await cursor.fetchall()]
-
-        cursor = await self._db.execute(
-            f"""SELECT camera_id, camera_name, COUNT(*) AS events, SUM(alert_triggered) AS alerts
-                FROM events {where} GROUP BY camera_id""", params)
-        cameras = [{"camera_id": r[0], "camera_name": r[1] or r[0], "events": r[2], "alerts": int(r[3] or 0)}
-                   for r in await cursor.fetchall()]
-
-        cursor = await self._db.execute(
-            f"""SELECT id, timestamp, camera_id, camera_name, description
-                FROM events {where} AND alert_triggered = 1 ORDER BY timestamp DESC""", params)
-        anomalies = [{"id": r[0], "timestamp": r[1], "camera_id": r[2],
-                      "camera_name": r[3] or r[2], "description": r[4] or ""}
-                     for r in await cursor.fetchall()]
+                    FROM observations {w} AND severity IN ('high','critical')
+                    ORDER BY timestamp DESC""", params
+            )).fetchall()
+            anomalies = [{"id": r[0], "timestamp": _ts(r[1]), "camera_id": r[2],
+                          "camera_name": r[2], "description": (r[3] or "")[:200]}
+                         for r in rows]
 
         return {
             "date": date_str, "total_events": total_events, "total_alerts": total_alerts,
             "hourly": hourly, "cameras": cameras, "anomalies": anomalies,
         }
 
-    async def _sqlite_trend_report(self, from_date: str, to_date: str, camera_id: str | None) -> dict:
-        assert self._db is not None
-        where_clauses = ["timestamp >= ?", "timestamp <= ?"]
-        params: list[str] = [f"{from_date}T00:00:00", f"{to_date}T23:59:59"]
+    async def trend_report(self, from_date: str, to_date: str, camera_id: str | None = None) -> dict:
+        self._ensure_pool()
+        where = ["timestamp >= %s::timestamptz", "timestamp <= %s::timestamptz"]
+        params: list = [f"{from_date}T00:00:00Z", f"{to_date}T23:59:59Z"]
         if camera_id:
-            where_clauses.append("camera_id = ?")
+            where.append("camera_id = %s")
             params.append(camera_id)
-        where = "WHERE " + " AND ".join(where_clauses)
+        w = f"WHERE {' AND '.join(where)}"
 
-        cursor = await self._db.execute(
-            f"""SELECT SUBSTR(timestamp, 1, 10) AS day, COUNT(*) AS events,
-                       SUM(alert_triggered) AS alerts
-                FROM events {where} GROUP BY day ORDER BY day""", params)
-        days = [{"date": r[0], "events": r[1], "alerts": int(r[2] or 0)}
-                for r in await cursor.fetchall()]
+        async with self._pg_pool.connection() as conn:
+            rows = await (await conn.execute(
+                f"""SELECT to_char(timestamp, 'YYYY-MM-DD') AS day,
+                           COUNT(*) AS events,
+                           SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
+                    FROM observations {w}
+                    GROUP BY to_char(timestamp, 'YYYY-MM-DD') ORDER BY day""", params
+            )).fetchall()
 
+        days = [{"date": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)} for r in rows]
         return {
             "from_date": from_date, "to_date": to_date, "days": days,
             "total_events": sum(d["events"] for d in days),
             "total_alerts": sum(d["alerts"] for d in days),
         }
 
+    # ── Cached Reports ──────────────────────────────────────────────────
 
-def _row_to_alert_rule(row: aiosqlite.Row) -> dict:
-    """Convert a database row to an alert rule dict."""
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "camera_id": row["camera_id"],
-        "condition": row["condition"],
-        "channels": json.loads(row["channels"] or "[]"),
-        "cooldown_s": row["cooldown_s"],
-        "enabled": bool(row["enabled"]),
-        "created_at": row["created_at"],
-    }
+    async def get_cached_report(self, report_type: str, camera_id: str, date: str) -> dict | None:
+        self._ensure_pool()
+        async with self._pg_pool.connection() as conn:
+            row = await (await conn.execute(
+                """SELECT report_text, metrics_json, generated_at FROM cached_reports
+                   WHERE report_type = %s AND camera_id = %s AND date = %s""",
+                [report_type, camera_id or "", date],
+            )).fetchone()
+        if not row:
+            return None
+        return {"report": row[0], "metrics_summary": row[1] if isinstance(row[1], dict) else json.loads(row[1] or "{}"),
+                "generated_at": _ts(row[2])}
+
+    async def save_cached_report(self, report_type: str, camera_id: str, date: str,
+                                  report_text: str, metrics: dict) -> None:
+        self._ensure_pool()
+        report_id = f"rpt_{uuid.uuid4().hex[:12]}"
+        async with self._pg_pool.connection() as conn:
+            await conn.execute(
+                "DELETE FROM cached_reports WHERE report_type = %s AND camera_id = %s AND date = %s",
+                [report_type, camera_id or "", date],
+            )
+            await conn.execute(
+                """INSERT INTO cached_reports (id, report_type, camera_id, date, report_text, metrics_json)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                [report_id, report_type, camera_id or "", date, report_text, json.dumps(metrics)],
+            )
 
 
-def _row_to_alert_history(row: aiosqlite.Row) -> dict:
-    """Convert a database row to an alert history dict."""
-    return {
-        "id": row["id"],
-        "rule_id": row["rule_id"],
-        "event_id": row["event_id"],
-        "triggered_at": row["triggered_at"],
-        "channel": row["channel"],
-        "status": row["status"],
-    }
+# ---------------------------------------------------------------------------
+# Legacy compat shim — wraps PG pool to look like aiosqlite connection
+# Legacy routers do `await store._db.execute(sql, params)`
+# ---------------------------------------------------------------------------
+
+class _AsyncPgShim:
+    """Async shim that makes PG pool behave like aiosqlite for legacy routers."""
+
+    def __init__(self, pool):
+        self._pool = pool
+
+    def __bool__(self):
+        return self._pool is not None
+
+    async def execute(self, sql: str, params=None):
+        """Execute SQL with SQLite-style ? placeholders.
+
+        Fetches all rows eagerly so the connection can be returned to the pool.
+        """
+        from cortex.pg import _convert_placeholders
+        sql = _convert_placeholders(sql)
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(sql, params or [])
+            rows = await cursor.fetchall()
+            return _AsyncCursorShim(rows)
 
 
-def _row_to_event(row: aiosqlite.Row) -> dict:
-    """Convert a SQLite row to an event dict."""
-    return {
-        "id": row["id"],
-        "timestamp": row["timestamp"],
-        "camera_id": row["camera_id"],
-        "camera_name": row["camera_name"],
-        "description": row["description"],
-        "frame_path": row["frame_path"],
-        "alert_triggered": bool(row["alert_triggered"]),
-        "metadata": json.loads(row["metadata_json"] or "{}"),
-    }
+class _AsyncCursorShim:
+    """Wraps pre-fetched rows to match aiosqlite cursor interface."""
+
+    def __init__(self, rows: list):
+        self._rows = rows
+        self._idx = 0
+
+    async def fetchall(self):
+        return self._rows
+
+    async def fetchone(self):
+        if self._idx < len(self._rows):
+            row = self._rows[self._idx]
+            self._idx += 1
+            return row
+        return None
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self._idx < len(self._rows):
+            row = self._rows[self._idx]
+            self._idx += 1
+            return row
+        raise StopAsyncIteration
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _ts(val) -> str:
+    """Convert a PG timestamp to ISO string."""
+    if hasattr(val, "isoformat"):
+        return val.isoformat()
+    return str(val or "")
 
 
 def _obs_to_event(row) -> dict:
     """Convert a PG observations row to an event dict."""
-    # row: (id, timestamp, camera_id, description, severity, people_count, vehicle_count, entities_json, frame_path)
-    ts = row[1]
-    if hasattr(ts, "isoformat"):
-        ts = ts.isoformat()
-    severity = row[4] or "info"
-    entities = row[7] if isinstance(row[7], dict) else {}
     return {
-        "id": row[0],
-        "timestamp": ts,
-        "camera_id": row[2],
-        "camera_name": entities.get("camera_name", row[2]),
-        "description": row[3] or "",
-        "frame_path": row[8] or "",
-        "alert_triggered": severity in ("high", "critical"),
+        "id": str(row[0]),
+        "timestamp": _ts(row[1]),
+        "camera_id": str(row[2]),
+        "camera_name": str(row[9]) if len(row) > 9 else str(row[2]),
+        "description": str(row[3] or ""),
+        "frame_path": str(row[8] or "") if len(row) > 8 else "",
+        "alert_triggered": str(row[4] or "") in ("high", "critical"),
         "metadata": {
-            "severity": severity,
-            "people_count": row[5] or 0,
-            "vehicle_count": row[6] or 0,
+            "severity": str(row[4] or "info"),
+            "people_count": int(row[5] or 0) if len(row) > 5 else 0,
+            "vehicle_count": int(row[6] or 0) if len(row) > 6 else 0,
         },
     }
 
 
-def _row_to_camera(row: aiosqlite.Row) -> dict:
-    """Convert a SQLite database row to a camera dict."""
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "source_url": row["source_url"],
-        "watch_condition": row["watch_condition"],
-        "intent": row["intent"] or "",
-        "intent_config": json.loads(row["intent_config"] or "{}"),
-        "enabled": bool(row["enabled"]),
-        "created_at": row["created_at"],
-        "metadata": json.loads(row["metadata_json"] or "{}"),
-    }
-
-
-def _row_to_camera_pg(r: dict) -> dict:
-    """Convert a PG camera row dict to a camera dict."""
+def _row_to_camera(r: dict) -> dict:
+    """Convert a PG camera row to a camera dict."""
     return {
         "id": str(r.get("id", "")),
         "name": str(r.get("name", "")),
         "source_url": str(r.get("source_url", "")),
-        "watch_condition": str(r.get("watch_condition", "")),
+        "watch_condition": str(r.get("watch_condition", "") or ""),
         "intent": str(r.get("intent", "") or ""),
-        "intent_config": safeJsonParse(r.get("intent_config")),
+        "intent_config": _safe_json(r.get("intent_config")),
         "enabled": bool(r.get("enabled")),
         "created_at": str(r.get("created_at", "")),
-        "metadata": safeJsonParse(r.get("metadata_json")),
+        "metadata": _safe_json(r.get("metadata_json")),
     }
 
 
-def safeJsonParse(val) -> dict:
+def _safe_json(val) -> dict:
     if isinstance(val, dict):
         return val
     if isinstance(val, str):

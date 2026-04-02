@@ -22,8 +22,6 @@ logger = logging.getLogger("trio.system_metrics")
 router = APIRouter(prefix="/api/system", tags=["system"])
 
 MEMORY_STORE = Path(__file__).resolve().parent.parent.parent / "memory_store"
-DB_PATH = os.environ.get("TRIO_DB_PATH",
-    str(Path(__file__).resolve().parent.parent.parent.parent / "trio-core" / "data" / "trio_console.db"))
 
 # Expected baseline slots per camera: 24 hours * 7 days = 168
 EXPECTED_BASELINE_SLOTS = 168
@@ -203,7 +201,7 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
     # DB size
     db_size_mb = 0
     try:
-        db_size_mb = round(os.path.getsize(DB_PATH) / 1024 / 1024, 1)
+        db_size_mb = 0  # PG-based, size tracked by Neon
     except Exception:
         pass
 

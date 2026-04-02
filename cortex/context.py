@@ -152,7 +152,6 @@ def _fetch_plugin_data(plugin_name: str, location: str) -> dict | None:
 
 
 _cache: dict[str, dict] = {}
-_DB_PATH = str(Path(__file__).resolve().parent.parent.parent / "trio-core" / "data" / "trio_console.db")
 
 
 def _fetch_weather(location: str) -> dict:
@@ -177,11 +176,9 @@ def _fetch_weather(location: str) -> dict:
 
 def _get_knowledge_context(camera_id: str) -> dict:
     """Pull accumulated knowledge from DB for context enrichment."""
-    import sqlite3
-    conn = None
+    from cortex.pg import db_conn
     try:
-        conn = sqlite3.connect(_DB_PATH, timeout=5)
-
+      with db_conn() as conn:
         # Known regulars
         regulars = []
         rows = conn.execute(
@@ -199,7 +196,7 @@ def _get_knowledge_context(camera_id: str) -> dict:
             (camera_id,)).fetchall()
         for ts, desc, ppl, veh in rows:
             recent.append({
-                "time": ts[11:16] if ts and len(ts) > 16 else "",
+                "time": ts.strftime("%H:%M") if hasattr(ts, "strftime") else (str(ts)[11:16] if ts and len(str(ts)) > 16 else ""),
                 "summary": (desc or "")[:80],
                 "people": ppl or 0,
                 "vehicles": veh or 0,
@@ -231,9 +228,6 @@ def _get_knowledge_context(camera_id: str) -> dict:
     except Exception as e:
         logger.debug("Knowledge context fetch failed: %s", e)
         return {}
-    finally:
-        if conn:
-            conn.close()
 
 
 def build_context(camera_id: str, camera_name: str = "") -> dict:

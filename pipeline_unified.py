@@ -1200,18 +1200,21 @@ async def main():
     pipeline = UnifiedPipeline(args.camera_id, camera_name)
     pipeline.init_components()
 
-    # Register camera if not exists
-    import aiosqlite
-    async with aiosqlite.connect(DB_PATH) as db:
-        c = await db.execute("SELECT id FROM cameras WHERE id=?", (args.camera_id,))
-        if not await c.fetchone():
-            now = datetime.now(timezone.utc).isoformat()
-            source = args.rtsp_url or (f"earthcam://{args.earthcam_id}" if args.earthcam_id else None) or args.file or "unknown"
-            await db.execute(
-                "INSERT INTO cameras (id,name,source_url,watch_condition,intent,intent_config,enabled,created_at,metadata_json) VALUES (?,?,?,?,?,?,?,?,?)",
-                (args.camera_id, camera_name, source, "", "", "{}", 1, now, "{}"))
-            await db.commit()
-            logger.info("Registered camera: %s", args.camera_id)
+    # Register camera if not exists (PG)
+    if os.environ.get("DATABASE_URL", ""):
+        try:
+            from cortex.pg import db_conn
+            with db_conn() as conn:
+                row = conn.execute("SELECT id FROM cameras WHERE id = ?", (args.camera_id,)).fetchone()
+                if not row:
+                    now = datetime.now(timezone.utc).isoformat()
+                    source = args.rtsp_url or (f"earthcam://{args.earthcam_id}" if args.earthcam_id else None) or args.file or "unknown"
+                    conn.execute(
+                        "INSERT INTO cameras (id, name, source_url, enabled, created_at) VALUES (?, ?, ?, 1, ?)",
+                        (args.camera_id, camera_name, source, now))
+                    logger.info("Registered camera in PG: %s", args.camera_id)
+        except Exception as e:
+            logger.warning("Failed to register camera in PG: %s", e)
 
     logger.info("=" * 60)
     logger.info("  TRIO UNIFIED PIPELINE")

@@ -10,7 +10,6 @@ Falls back to basic face detection via OpenCV Haar cascades if unavailable.
 from __future__ import annotations
 
 import logging
-import sqlite3
 import json
 import numpy as np
 from pathlib import Path
@@ -22,6 +21,27 @@ _face_app = None
 _haar_cascade = None
 
 DB_PATH = str(Path(__file__).resolve().parent.parent.parent / "trio-core" / "data" / "trio_console.db")
+
+_faces_table_ready = False
+
+
+def _ensure_faces_table() -> None:
+    """Create known_faces table if it does not exist (called once per process)."""
+    global _faces_table_ready
+    if _faces_table_ready:
+        return
+    from cortex.pg import db_conn
+    with db_conn() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS known_faces (
+                face_id TEXT PRIMARY KEY,
+                camera_id TEXT DEFAULT '',
+                name TEXT NOT NULL,
+                embedding BYTEA NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+    _faces_table_ready = True
 
 
 def _get_face_app():
@@ -170,19 +190,9 @@ def match_face(
     """
     if embedding is None:
         return None
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS known_faces (
-                face_id TEXT PRIMARY KEY,
-                camera_id TEXT DEFAULT '',
-                name TEXT NOT NULL,
-                embedding BLOB NOT NULL,
-                created_at TEXT DEFAULT (datetime('now'))
-            )
-        """)
-
-        # Tenant isolation: match only faces registered for this camera or global
+    _ensure_faces_table()
+    from cortex.pg import db_conn
+    with db_conn() as conn:
         rows = conn.execute(
             "SELECT face_id, name, embedding FROM known_faces WHERE camera_id IN (?, '')",
             (camera_id,)).fetchall()
@@ -191,7 +201,6 @@ def match_face(
 
         best_match = None
         best_sim = threshold
-
         emb_norm = embedding / (np.linalg.norm(embedding) + 1e-8)
 
         for face_id, name, blob in rows:
@@ -203,8 +212,6 @@ def match_face(
                 best_match = {"face_id": face_id, "name": name, "similarity": round(sim, 3)}
 
         return best_match
-    finally:
-        conn.close()
 
 
 def register_face(
@@ -223,24 +230,13 @@ def register_face(
         raise ValueError("Face name is required")
 
     face_id = f"face_{uuid.uuid4().hex[:8]}"
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS known_faces (
-                face_id TEXT PRIMARY KEY,
-                camera_id TEXT DEFAULT '',
-                name TEXT NOT NULL,
-                embedding BLOB NOT NULL,
-                created_at TEXT DEFAULT (datetime('now'))
-            )
-        """)
+    _ensure_faces_table()
+    from cortex.pg import db_conn
+    with db_conn() as conn:
         blob = embedding.astype(np.float32).tobytes()
         conn.execute(
             "INSERT INTO known_faces (face_id, camera_id, name, embedding) VALUES (?, ?, ?, ?)",
             (face_id, camera_id, name.strip(), blob),
         )
-        conn.commit()
         logger.info("Registered face for %s: %s", camera_id or "global", face_id)
         return face_id
-    finally:
-        conn.close()

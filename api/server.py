@@ -76,10 +76,7 @@ def register_stream_error_handlers(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize event store and stream subsystem on startup."""
-    # DB path: use trio-core's data directory (shared with pipelines)
-    db_path = os.environ.get("TRIO_DB_PATH",
-        os.path.join(os.path.dirname(__file__), "..", "..", "trio-core", "data", "trio_console.db"))
-    store = EventStore(db_path=db_path)
+    store = EventStore()
     await store.init()
     app.state.event_store = store
 
@@ -92,7 +89,7 @@ async def lifespan(app: FastAPI):
         from cortex.orchestrator.stream_orchestrator import StreamOrchestrator
 
         stream_settings = StreamSettings()
-        trio_db = TrioDB(db_path)
+        trio_db = TrioDB()
         stream_manager = StreamManager(stream_settings, db=trio_db)
         bridge = AnalysisBridge()
         orchestrator = StreamOrchestrator(stream_manager, bridge, stream_settings)

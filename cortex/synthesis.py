@@ -86,6 +86,23 @@ class Insight:
 # Baseline Engine (Luminol-inspired)
 # ---------------------------------------------------------------------------
 
+_baselines_table_ready = False
+
+
+def _ensure_baselines_table() -> None:
+    """Create baselines table if it does not exist (called once per process)."""
+    global _baselines_table_ready
+    if _baselines_table_ready:
+        return
+    from cortex.pg import db_conn
+    with db_conn() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS baselines (
+            camera_id TEXT, hour INT, dow INT, metric TEXT,
+            mean REAL, std REAL, n_samples INT, last_updated TEXT,
+            PRIMARY KEY (camera_id, hour, dow, metric))""")
+    _baselines_table_ready = True
+
+
 class BaselineEngine:
     """Computes and maintains Gaussian baselines per camera/hour/dow.
 
@@ -98,41 +115,34 @@ class BaselineEngine:
         self._baselines: dict[tuple, Baseline] = {}  # (cam, hour, dow, metric) → Baseline
 
     def load(self):
-        """Load baselines from SQLite."""
-        import sqlite3
+        """Load baselines from PG."""
+        from cortex.pg import db_conn
         try:
-            db = sqlite3.connect(self.db_path)
-            db.execute("""CREATE TABLE IF NOT EXISTS baselines (
-                camera_id TEXT, hour INT, dow INT, metric TEXT,
-                mean REAL, std REAL, n_samples INT, last_updated TEXT,
-                PRIMARY KEY (camera_id, hour, dow, metric))""")
-            db.commit()
-            for row in db.execute("SELECT * FROM baselines").fetchall():
-                key = (row[0], row[1], row[2], row[3])
-                self._baselines[key] = Baseline(
-                    camera_id=row[0], hour=row[1], dow=row[2], metric=row[3],
-                    mean=row[4], std=row[5], n_samples=row[6], last_updated=row[7])
-            db.close()
+            _ensure_baselines_table()
+            with db_conn() as db:
+                for row in db.execute("SELECT * FROM baselines").fetchall():
+                    key = (row[0], row[1], row[2], row[3])
+                    self._baselines[key] = Baseline(
+                        camera_id=row[0], hour=row[1], dow=row[2], metric=row[3],
+                        mean=row[4], std=row[5], n_samples=row[6], last_updated=row[7])
             logger.info("Loaded %d baselines", len(self._baselines))
         except Exception as e:
             logger.warning("Failed to load baselines: %s", e)
 
     def save(self):
-        """Persist baselines to SQLite."""
-        import sqlite3
+        """Persist baselines to PG."""
+        from cortex.pg import db_conn
         try:
-            db = sqlite3.connect(self.db_path)
-            db.execute("""CREATE TABLE IF NOT EXISTS baselines (
-                camera_id TEXT, hour INT, dow INT, metric TEXT,
-                mean REAL, std REAL, n_samples INT, last_updated TEXT,
-                PRIMARY KEY (camera_id, hour, dow, metric))""")
-            for b in self._baselines.values():
-                db.execute(
-                    "INSERT OR REPLACE INTO baselines VALUES (?,?,?,?,?,?,?,?)",
-                    (b.camera_id, b.hour, b.dow, b.metric,
-                     b.mean, b.std, b.n_samples, b.last_updated))
-            db.commit()
-            db.close()
+            _ensure_baselines_table()
+            with db_conn() as db:
+                for b in self._baselines.values():
+                    db.execute(
+                        """INSERT INTO baselines VALUES (?,?,?,?,?,?,?,?)
+                           ON CONFLICT (camera_id, hour, dow, metric)
+                           DO UPDATE SET mean=EXCLUDED.mean, std=EXCLUDED.std,
+                                         n_samples=EXCLUDED.n_samples, last_updated=EXCLUDED.last_updated""",
+                        (b.camera_id, b.hour, b.dow, b.metric,
+                         b.mean, b.std, b.n_samples, b.last_updated))
         except Exception as e:
             logger.warning("Failed to save baselines: %s", e)
 

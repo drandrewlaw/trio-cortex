@@ -15,70 +15,58 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 from datetime import datetime, timezone
+
+from cortex.pg import db_conn
 
 logger = logging.getLogger("trio.digest")
 
 
-def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str) -> str | None:
+def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str = "") -> str | None:
     """Build a prompt for the VLM to generate a scene intelligence digest.
 
     Returns None if insufficient data for a meaningful digest.
+    db_path is ignored (kept for backward compat) — reads from PG.
     """
-    conn = sqlite3.connect(db_path)
+    with db_conn() as conn:
+        scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
+            context_json
+            FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
+            (camera_id,)).fetchall()
 
-    # 1. Recent scene snapshots (last 10)
-    scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
-        context_json
-        FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
-        (camera_id,)).fetchall()
+        if len(scenes) < 3:
+            logger.warning("Digest: only %d scenes for %s", len(scenes), camera_id)
+            return None
 
-    if len(scenes) < 3:
-        logger.warning("Digest: only %d scenes for %s in DB %s", len(scenes), camera_id, db_path)
-        conn.close()
-        return None
+        levels = conn.execute("""SELECT hour, activity_level, COUNT(*) as cnt FROM observations
+            WHERE camera_id=? AND activity_level != '' GROUP BY hour, activity_level
+            ORDER BY hour, cnt DESC""", (camera_id,)).fetchall()
+        patterns = conn.execute("""SELECT activity, times_observed FROM activity_patterns
+            WHERE camera_id=? ORDER BY times_observed DESC LIMIT 5""",
+            (camera_id,)).fetchall()
+        regulars = conn.execute("""SELECT display_name, entity_type, times_seen FROM tracked_entities
+            WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 8""",
+            (camera_id,)).fetchall()
+        latest = conn.execute("""SELECT description FROM observations
+            WHERE camera_id=? AND length(description) > 50
+            ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
+        insights = conn.execute("""SELECT description, severity FROM observations
+            WHERE camera_id=? AND severity IN ('high', 'critical')
+            ORDER BY timestamp DESC LIMIT 3""", (camera_id,)).fetchall()
+        total_events = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
 
-    # 2. Typical activity levels per hour
-    levels = conn.execute("""SELECT hour, activity_level, COUNT(*) as cnt FROM observations
-        WHERE camera_id=? AND activity_level != '' GROUP BY hour, activity_level
-        ORDER BY hour, cnt DESC""", (camera_id,)).fetchall()
     typical = {}
     for hour, level, cnt in levels:
         if hour not in typical:
             typical[hour] = level
-
-    # 3. Top activity patterns
-    patterns = conn.execute("""SELECT activity, times_observed FROM activity_patterns
-        WHERE camera_id=? ORDER BY times_observed DESC LIMIT 5""",
-        (camera_id,)).fetchall()
-
-    # 4. Regular entities
-    regulars = conn.execute("""SELECT display_name, entity_type, times_seen FROM tracked_entities
-        WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 8""",
-        (camera_id,)).fetchall()
-
-    # 5. Latest VLM description
-    latest = conn.execute("""SELECT description FROM observations
-        WHERE camera_id=? AND length(description) > 50
-        ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
-
-    # 6. Recent notable observations (high/critical severity)
-    insights = conn.execute("""SELECT description, severity FROM observations
-        WHERE camera_id=? AND severity IN ('high', 'critical')
-        ORDER BY timestamp DESC LIMIT 3""", (camera_id,)).fetchall()
-
-    # 7. Total stats
-    total_events = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
     total_snapshots = total_events
-
-    conn.close()
 
     # Build context for LLM
     current = scenes[0]
     scene_type = current[0] or "unknown"
     activity = current[1] or "unknown"
-    ctx = json.loads(current[4] or "{}") if current[4] else {}
+    raw_ctx = current[4]
+    ctx = raw_ctx if isinstance(raw_ctx, dict) else json.loads(raw_ctx or "{}") if raw_ctx else {}
     weather = ctx.get("weather", "")
     local_time = ctx.get("local_time", "")
 
@@ -146,55 +134,48 @@ Rules:
     return prompt
 
 
-def generate_digest(camera_id: str, camera_name: str, db_path: str, inference_url: str) -> str | None:
+def generate_digest(camera_id: str, camera_name: str, db_path: str = "", inference_url: str = "") -> str | None:
     """Generate a scene intelligence digest.
 
     First tries VLM for natural language generation.
-    Falls back to template-based digest if VLM is unavailable (busy with pipelines).
+    Falls back to template-based digest if VLM is unavailable.
+    db_path is ignored — reads from PG.
     """
-    conn = sqlite3.connect(db_path)
+    with db_conn() as conn:
+        scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
+            context_json FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
+            (camera_id,)).fetchall()
 
-    # Get data for template-based digest
-    scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
-        context_json FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
-        (camera_id,)).fetchall()
+        if len(scenes) < 3:
+            return None
 
-    if len(scenes) < 3:
-        conn.close()
-        return None
+        latest = conn.execute("""SELECT description FROM observations
+            WHERE camera_id=? AND length(description) > 50
+            ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
 
-    # Latest description
-    latest = conn.execute("""SELECT description FROM observations
-        WHERE camera_id=? AND length(description) > 50
-        ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
+        patterns = conn.execute("""SELECT activity, times_observed FROM activity_patterns
+            WHERE camera_id=? ORDER BY times_observed DESC LIMIT 3""", (camera_id,)).fetchall()
 
-    # Top patterns
-    patterns = conn.execute("""SELECT activity, times_observed FROM activity_patterns
-        WHERE camera_id=? ORDER BY times_observed DESC LIMIT 3""", (camera_id,)).fetchall()
+        regulars = conn.execute("""SELECT display_name, times_seen FROM tracked_entities
+            WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 3""", (camera_id,)).fetchall()
 
-    # Regulars
-    regulars = conn.execute("""SELECT display_name, times_seen FROM tracked_entities
-        WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 3""", (camera_id,)).fetchall()
+        insight_rows = conn.execute("""SELECT description, severity FROM observations
+            WHERE camera_id=? AND severity IN ('high', 'critical')
+            ORDER BY timestamp DESC LIMIT 2""", (camera_id,)).fetchall()
 
-    # Recent notable observations
-    insight_rows = conn.execute("""SELECT description, severity FROM observations
-        WHERE camera_id=? AND severity IN ('high', 'critical')
-        ORDER BY timestamp DESC LIMIT 2""", (camera_id,)).fetchall()
+        top_type = conn.execute("""SELECT scene_type, COUNT(*) as cnt FROM observations
+            WHERE camera_id=? AND scene_type != '' GROUP BY scene_type ORDER BY cnt DESC LIMIT 1""",
+            (camera_id,)).fetchone()
 
-    # Most common scene type
-    top_type = conn.execute("""SELECT scene_type, COUNT(*) as cnt FROM observations
-        WHERE camera_id=? AND scene_type != '' GROUP BY scene_type ORDER BY cnt DESC LIMIT 1""",
-        (camera_id,)).fetchone()
-
-    total_obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
-    conn.close()
+        total_obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
 
     # Build template-based digest
     current = scenes[0]
     scene_type = top_type[0] if top_type else (current[0] or "scene")
     activity = current[1] or "moderate"
     # Extract weather/local_time from context_json
-    ctx = json.loads(current[4] or "{}") if current[4] else {}
+    raw_ctx = current[4]
+    ctx = raw_ctx if isinstance(raw_ctx, dict) else json.loads(raw_ctx or "{}") if raw_ctx else {}
     weather = ctx.get("weather", "")
     local_time = ctx.get("local_time", "")
 
