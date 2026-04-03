@@ -78,21 +78,26 @@ def _load_vjepa2_from_torch_hub(hub_root: Path | None = None):
     if hub_root is None:
         hub_root = Path(torch_module.hub.get_dir())
 
+    local_repo_path = str(hub_root / VJEPA_HUB_CACHE_DIRNAME)
     backbones_path = hub_root / VJEPA_HUB_CACHE_DIRNAME / "src" / "hub" / "backbones.py"
     _patch_cached_vjepa_hub_base_url(hub_root)
-    try:
-        return torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, source="local")
-    except Exception:
-        if backbones_path.exists():
-            raise
 
+    # Try loading from cached local copy first
+    if backbones_path.exists():
+        try:
+            return torch_module.hub.load(local_repo_path, VJEPA_MODEL, source="local")
+        except Exception:
+            pass
+
+    # Download from GitHub if not cached
     try:
         torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, force_reload=False)
     except Exception:
         pass
 
+    # Retry from local cache after download + patch
     _patch_cached_vjepa_hub_base_url(hub_root)
-    return torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, source="local")
+    return torch_module.hub.load(local_repo_path, VJEPA_MODEL, source="local")
 
 
 class UnifiedPipeline:
