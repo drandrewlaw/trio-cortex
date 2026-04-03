@@ -399,6 +399,15 @@ def _decode_token(authorization: str | None, api_key: str | None = None) -> tupl
     return username, user
 
 
+def require_auth(
+    authorization: str | None = Header(None),
+    x_api_key: str | None = Header(None),
+) -> dict:
+    """FastAPI dependency to require authentication and return user info."""
+    _, user = _decode_token(authorization, x_api_key)
+    return user
+
+
 def get_tenant_from_request(request) -> str | None:
     """Extract tenant name from request headers. Checks X-API-Key first, then Bearer."""
     # Try API key
@@ -430,8 +439,9 @@ def get_camera_filter(request) -> list[str] | None:
 async def get_tenant_camera_ids(request, store) -> list[str] | None:
     """Get the list of camera IDs this tenant is allowed to access.
 
-    Returns None if no auth (allow all — for internal API calls).
-    Returns list of allowed camera_ids for authenticated users.
+    Returns None only if no auth (allow all — for internal API calls).
+    Returns a concrete list of allowed camera_ids for authenticated users.
+    An empty list means the tenant was authenticated but resolved to no access.
 
     Uses DB-level tenant column on cameras table (better-auth).
     Falls back to keyword matching (legacy demo users).
@@ -449,8 +459,8 @@ async def get_tenant_camera_ids(request, store) -> list[str] | None:
 
     # Fallback: keyword matching (legacy demo users)
     camera_filter = TENANT_CONFIG.get(tenant, {}).get("camera_filter")
-    if camera_filter is None or not camera_filter:
-        return None  # no filter = all cameras
+    if not camera_filter:
+        return []
 
     allowed = []
     for cam in all_cameras:
