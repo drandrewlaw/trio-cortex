@@ -13,7 +13,11 @@ if [ "${1:-}" = "restart" ]; then
 fi
 
 export PYTHONPATH=/workspace/trio-core/src:/workspace/trio-cortex
-export DATABASE_URL="${DATABASE_URL:-postgresql://postgres:MmrzkXOFg0ZPfxIPikto8jC3tsiKqrm@5.78.204.198:5432/postgres}"
+if [ -z "$DATABASE_URL" ]; then
+    echo "ERROR: DATABASE_URL not set. Pass it via env or .env file."
+    exit 1
+fi
+export DATABASE_URL
 export VLM_API_BASE=http://localhost:11565/v1
 export VLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
 export CORS_ORIGINS="*"
