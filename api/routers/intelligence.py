@@ -563,13 +563,15 @@ async def hourly_events(request: Request):
         allowed_ids = await get_tenant_camera_ids(request, store)
 
     with _db_conn() as conn:
-        if allowed_ids:
+        if allowed_ids is None:
+            rows = conn.execute("""SELECT hour, COUNT(*)
+                FROM observations WHERE timestamp >= date('now') GROUP BY hour ORDER BY hour""").fetchall()
+        elif not allowed_ids:
+            rows = []
+        else:
             placeholders = ",".join("?" * len(allowed_ids))
             rows = conn.execute(f"""SELECT hour, COUNT(*)
                 FROM observations WHERE timestamp >= date('now') AND camera_id IN ({placeholders})
                 GROUP BY hour ORDER BY hour""", allowed_ids).fetchall()
-        else:
-            rows = conn.execute("""SELECT hour, COUNT(*)
-                FROM observations WHERE timestamp >= date('now') GROUP BY hour ORDER BY hour""").fetchall()
 
     return {"hours": {h: c for h, c in rows}}

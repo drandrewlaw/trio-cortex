@@ -104,6 +104,29 @@ def _stats_summary(report: dict) -> str:
     )
 
 
+def _empty_daily_report(date_str: str) -> dict:
+    report = {
+        "date": date_str,
+        "total_events": 0,
+        "total_alerts": 0,
+        "hourly": [],
+        "cameras": [],
+        "anomalies": [],
+    }
+    report["summary"] = _stats_summary(report)
+    return report
+
+
+def _empty_trend_report(from_date: str, to_date: str) -> dict:
+    return {
+        "from_date": from_date,
+        "to_date": to_date,
+        "days": [],
+        "total_events": 0,
+        "total_alerts": 0,
+    }
+
+
 @router.get("/daily", response_model=DailyReport)
 async def daily_report(
     request: Request,
@@ -120,9 +143,11 @@ async def daily_report(
     allowed = await get_tenant_camera_ids(request, store)
     if camera_id and allowed is not None and camera_id not in allowed:
         raise HTTPException(403, "Access denied")
+    if allowed is not None and not allowed:
+        return DailyReport(**_empty_daily_report(date_str))
     # If no specific camera requested, use first allowed camera for tenant isolation
-    if not camera_id and allowed:
-        camera_id = list(allowed)[0]
+    if not camera_id and allowed is not None:
+        camera_id = allowed[0]
 
     report = await store.daily_report(date_str, camera_id)
 
@@ -146,7 +171,16 @@ async def export_report(
     if date_str is None:
         date_str = date.today().isoformat()
 
-    report = await store.daily_report(date_str, camera_id)
+    from api.routers.auth import get_tenant_camera_ids
+    allowed = await get_tenant_camera_ids(request, store)
+    if camera_id and allowed is not None and camera_id not in allowed:
+        raise HTTPException(403, "Access denied")
+    if allowed is not None and not allowed:
+        report = _empty_daily_report(date_str)
+    else:
+        if not camera_id and allowed is not None:
+            camera_id = allowed[0]
+        report = await store.daily_report(date_str, camera_id)
     gemini_summary = _generate_summary_with_llm(report)
     summary = gemini_summary if gemini_summary else _stats_summary(report)
 
@@ -202,7 +236,9 @@ async def trend_report(
     if camera_id and allowed is not None and camera_id not in allowed:
         from fastapi import HTTPException
         raise HTTPException(403, "Access denied")
-    if not camera_id and allowed:
-        camera_id = list(allowed)[0]
+    if allowed is not None and not allowed:
+        return TrendReport(**_empty_trend_report(from_date, to_date))
+    if not camera_id and allowed is not None:
+        camera_id = allowed[0]
     result = await store.trend_report(from_date, to_date, camera_id)
     return TrendReport(**result)

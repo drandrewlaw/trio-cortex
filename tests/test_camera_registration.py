@@ -193,3 +193,20 @@ def test_event_store_create_camera_persists_tenant_column() -> None:
     _sql, params = conn.executed[0]
     assert "tenant" in _sql
     assert params[8] == "test"
+
+
+def test_create_camera_rejects_unauthenticated() -> None:
+    store = FakeStore()
+    app = make_app(store)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/cameras",
+            json={
+                "name": "Hacker Camera",
+                "source_url": "/tmp/hack.mp4",
+            },
+        )
+
+    assert response.status_code == 401
+    assert len(store.created_payloads) == 0
+

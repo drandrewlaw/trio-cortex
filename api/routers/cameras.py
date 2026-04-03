@@ -14,8 +14,9 @@ import re
 import cv2
 import numpy as np
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import Response
+from api.routers.auth import require_auth
 
 from api.console_models import CameraIn, CameraOut, IntentConfigOut, IntentRequest
 from api.routers.auth import get_tenant_from_request
@@ -133,6 +134,19 @@ async def _capture_snapshot(source_url: str) -> bytes:
             pass
 
 
+
+async def _verify_camera_ownership(camera_id: str, request: Request, store) -> dict:
+    from api.routers.auth import get_tenant_camera_ids
+    allowed_ids = await get_tenant_camera_ids(request, store)
+    if allowed_ids is not None and camera_id not in allowed_ids:
+        raise HTTPException(404, f"Camera {camera_id} not found")
+    
+    cameras = await store.list_cameras()
+    cam = next((c for c in cameras if c["id"] == camera_id), None)
+    if cam is None:
+        raise HTTPException(404, f"Camera {camera_id} not found")
+    return cam
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 
@@ -185,11 +199,11 @@ async def list_cameras(request: Request):
 
 
 @router.post("/api/cameras", response_model=CameraOut, status_code=201)
-async def create_camera(request: Request, body: CameraIn):
+async def create_camera(request: Request, body: CameraIn, user: dict = Depends(require_auth)):
     """Register a new camera."""
     store = _get_store(request)
     camera_payload = body.model_dump()
-    camera_payload["tenant"] = get_tenant_from_request(request) or ""
+    camera_payload["tenant"] = user["tenant"]
     cam_id = await store.create_camera(camera_payload)
     # Fetch back the created camera
     cameras = await store.list_cameras()
@@ -201,9 +215,10 @@ async def create_camera(request: Request, body: CameraIn):
 
 
 @router.delete("/api/cameras/{camera_id}", status_code=204)
-async def delete_camera(request: Request, camera_id: str):
+async def delete_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Delete a camera."""
     store = _get_store(request)
+    await _verify_camera_ownership(camera_id, request, store)
     deleted = await store.delete_camera(camera_id)
     if not deleted:
         raise HTTPException(404, f"Camera {camera_id} not found")
@@ -263,7 +278,7 @@ async def _call_llm_intent(intent: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/start-watch")
-async def start_camera_watch(request: Request, camera_id: str):
+async def start_camera_watch(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Start watching a registered camera with auto-configured conditions.
 
     Uses the camera's intent_config to generate VLM conditions.
@@ -271,10 +286,7 @@ async def start_camera_watch(request: Request, camera_id: str):
     Returns the watch_id for the SSE stream.
     """
     store = _get_store(request)
-    cameras = await store.list_cameras()
-    cam = next((c for c in cameras if c["id"] == camera_id), None)
-    if cam is None:
-        raise HTTPException(404, f"Camera {camera_id} not found")
+    cam = await _verify_camera_ownership(camera_id, request, store)
 
     intent_config = cam.get("intent_config", {})
     if isinstance(intent_config, str):
@@ -310,13 +322,10 @@ async def start_camera_watch(request: Request, camera_id: str):
 
 
 @router.post("/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut)
-async def configure_intent(request: Request, camera_id: str, body: IntentRequest):
+async def configure_intent(request: Request, camera_id: str, body: IntentRequest, user: dict = Depends(require_auth)):
     """Translate a natural language monitoring intent into structured VLM config via Gemini."""
     store = _get_store(request)
-    cameras = await store.list_cameras()
-    cam = next((c for c in cameras if c["id"] == camera_id), None)
-    if cam is None:
-        raise HTTPException(404, f"Camera {camera_id} not found")
+    cam = await _verify_camera_ownership(camera_id, request, store)
 
     intent_text = body.intent.strip()
     if not intent_text:
@@ -333,13 +342,10 @@ async def configure_intent(request: Request, camera_id: str, body: IntentRequest
 
 
 @router.get("/api/cameras/{camera_id}/snapshot")
-async def camera_snapshot(request: Request, camera_id: str):
+async def camera_snapshot(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Capture a live snapshot from a camera, with in-memory + disk caching."""
     store = _get_store(request)
-    cameras = await store.list_cameras()
-    cam = next((c for c in cameras if c["id"] == camera_id), None)
-    if cam is None:
-        raise HTTPException(404, f"Camera {camera_id} not found")
+    cam = await _verify_camera_ownership(camera_id, request, store)
 
     # 1. Check in-memory cache
     cached = _get_cached_snapshot(camera_id)
@@ -372,7 +378,7 @@ async def camera_snapshot(request: Request, camera_id: str):
 
 
 @router.post("/api/cameras/{camera_id}/calibrate")
-async def calibrate_camera(request: Request, camera_id: str):
+async def calibrate_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Auto-calibrate counting correction factor using Gemini cloud vision.
 
     Captures 5 frames from the camera, sends to Gemini for accurate counting,
@@ -380,10 +386,7 @@ async def calibrate_camera(request: Request, camera_id: str):
     Cost: ~$0.05 per calibration.
     """
     store = _get_store(request)
-    cameras = await store.list_cameras()
-    cam = next((c for c in cameras if c["id"] == camera_id), None)
-    if cam is None:
-        raise HTTPException(404, f"Camera {camera_id} not found")
+    cam = await _verify_camera_ownership(camera_id, request, store)
 
     source_url = cam["source_url"]
 
@@ -482,7 +485,7 @@ async def _auto_detect_scene(source_url: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/auto-setup")
-async def auto_setup_camera(request: Request, camera_id: str):
+async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Zero-config camera setup: auto-detect scene + auto-calibrate.
 
     1. Captures a frame → Gemini detects scene type → configures intent/prompts
@@ -490,10 +493,7 @@ async def auto_setup_camera(request: Request, camera_id: str):
     All automatic, zero user input needed.
     """
     store = _get_store(request)
-    cameras = await store.list_cameras()
-    cam = next((c for c in cameras if c["id"] == camera_id), None)
-    if cam is None:
-        raise HTTPException(404, f"Camera {camera_id} not found")
+    cam = await _verify_camera_ownership(camera_id, request, store)
 
     source_url = cam["source_url"]
 
@@ -564,14 +564,21 @@ def _iso_now() -> str:
 
 
 @router.post("/api/cameras/refresh-snapshots", status_code=202)
-async def refresh_snapshots(request: Request, background_tasks: BackgroundTasks):
+async def refresh_snapshots(request: Request, background_tasks: BackgroundTasks, user: dict = Depends(require_auth)):
     """Trigger background snapshot refresh for all cameras.
 
     Returns 202 immediately. Snapshots are captured in the background
     and cached for subsequent requests.
     """
     store = _get_store(request)
+    
+    from api.routers.auth import get_tenant_camera_ids
+    allowed_ids = await get_tenant_camera_ids(request, store)
+    
     cameras = await store.list_cameras()
+    if allowed_ids is not None:
+        cameras = [c for c in cameras if c["id"] in allowed_ids]
+
     if not cameras:
         return {"status": "no cameras"}
 
