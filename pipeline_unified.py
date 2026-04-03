@@ -367,6 +367,15 @@ class UnifiedPipeline:
             logger.debug("Skipping 'No change' event — V-JEPA triggered but VLM found nothing new")
             return
 
+        # Dedup: skip if VLM produced essentially the same description as last time
+        # Compare first 100 chars (VLM often rephrases same scene slightly differently)
+        desc_key = desc_low[:100]
+        last_key = self._last_vlm_description[:100].lower() if self._last_vlm_description else ""
+        if desc_key and last_key and desc_key == last_key and people == self._last_counts[0]:
+            logger.info("Skipping duplicate observation — same scene as last VLM call")
+            return
+        self._last_vlm_description = desc.strip()
+
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
         eid = f"obs_{uuid.uuid4().hex[:12]}"
@@ -509,8 +518,11 @@ class UnifiedPipeline:
 
     _last_counts: tuple[int, int] = (-1, -1)
     _unchanged_streak: int = 0
-    _force_vlm_every: int = 30  # force VLM every N unchanged YOLO frames
+    _force_vlm_every: int = 30  # initial force interval (frames)
+    _force_vlm_min: int = 30   # minimum refresh interval
+    _force_vlm_max: int = 300  # maximum refresh interval (~5 min at 1fps)
     _yolo_change_threshold: int = 3  # minimum count change to trigger VLM
+    _last_vlm_description: str = ""  # track last VLM output for dedup
     _vjepa_change_threshold: float = 0.015  # cosine distance threshold for "scene changed"
     _vjepa_anomaly_threshold: float = 0.05  # cosine distance from baseline = anomaly
 
@@ -657,8 +669,19 @@ class UnifiedPipeline:
         yolo_changed = (people_delta >= self._yolo_change_threshold or
                         vehicle_delta >= self._yolo_change_threshold)
         any_change = yolo_changed or vjepa_changed or vjepa_anomaly
-        self._unchanged_streak = 0 if any_change else self._unchanged_streak + 1
+
+        if any_change:
+            self._unchanged_streak = 0
+            # Reset to short interval when scene is active
+            self._force_vlm_every = self._force_vlm_min
+        else:
+            self._unchanged_streak += 1
+
         force_refresh = self._unchanged_streak >= self._force_vlm_every
+
+        if force_refresh:
+            # Adaptive backoff: double the interval (up to max) for stable scenes
+            self._force_vlm_every = min(self._force_vlm_every * 2, self._force_vlm_max)
 
         run_vlm = yolo_changed or vjepa_changed or vjepa_anomaly or force_refresh
 
