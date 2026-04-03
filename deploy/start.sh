@@ -59,6 +59,17 @@ cd /workspace/trio-cortex
 nohup $PY -m api.server > /tmp/cortex.log 2>&1 &
 echo "Cortex API PID: $!"
 
+# ── Cloudflare tunnel (named, persistent domain) ───────────────────────
+if ! pgrep -f "cloudflared tunnel.*run trio" > /dev/null 2>&1; then
+    echo "Starting Cloudflare tunnel..."
+    pkill -f cloudflared 2>/dev/null || true
+    sleep 1
+    nohup cloudflared tunnel --protocol http2 run trio > /tmp/cf_named_tunnel.log 2>&1 &
+    echo "CF tunnel PID: $!"
+else
+    echo "Cloudflare tunnel already running"
+fi
+
 # ── Wait and verify ─────────────────────────────────────────────────────
 echo "Waiting for startup..."
 sleep 15
@@ -71,3 +82,6 @@ curl -sf http://127.0.0.1:8000/health 2>/dev/null || echo "Still loading"
 echo ""
 echo "=== Pipelines ==="
 ps aux | grep pipeline_unified | grep -v grep | wc -l | xargs echo "Running:"
+echo ""
+echo "=== Tunnel ==="
+curl -sf https://trio-relay.machinefi.com/health 2>/dev/null || echo "Tunnel not ready yet"
