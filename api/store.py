@@ -40,67 +40,9 @@ class EventStore:
         self._db = _AsyncPgShim(self._pg_pool)
         logger.info("EventStore: PG pool opened")
 
-        # Ensure tables exist (cameras, observations created by cortex/db.py;
-        # chat_messages, alert_rules, alert_history may not exist yet)
-        async with self._pg_pool.connection() as conn:
-            await conn.execute("""
-                ALTER TABLE cameras ADD COLUMN IF NOT EXISTS tenant TEXT;
-                CREATE INDEX IF NOT EXISTS idx_cameras_tenant ON cameras(tenant);
-                CREATE TABLE IF NOT EXISTS chat_messages (
-                    id TEXT PRIMARY KEY,
-                    tenant TEXT NOT NULL,
-                    username TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    camera_id TEXT,
-                    metadata_json JSONB DEFAULT '{}'
-                );
-                CREATE TABLE IF NOT EXISTS alert_rules (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    camera_id TEXT,
-                    condition TEXT NOT NULL,
-                    channels JSONB DEFAULT '[]',
-                    cooldown_s INTEGER DEFAULT 60,
-                    enabled INTEGER DEFAULT 1,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                );
-                CREATE TABLE IF NOT EXISTS alert_history (
-                    id TEXT PRIMARY KEY,
-                    rule_id TEXT NOT NULL,
-                    event_id TEXT NOT NULL,
-                    triggered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    channel TEXT NOT NULL,
-                    status TEXT DEFAULT 'sent'
-                );
-                CREATE TABLE IF NOT EXISTS cached_reports (
-                    id TEXT PRIMARY KEY,
-                    report_type TEXT NOT NULL,
-                    camera_id TEXT DEFAULT '',
-                    date TEXT NOT NULL,
-                    report_text TEXT NOT NULL,
-                    metrics_json JSONB DEFAULT '{}',
-                    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                );
-
-                -- Compatibility views for legacy routers that query events/metrics
-                CREATE OR REPLACE VIEW events AS
-                    SELECT id, timestamp, camera_id, camera_id AS camera_name,
-                           description, frame_path,
-                           CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END AS alert_triggered,
-                           entities_json::text AS metadata_json
-                    FROM observations;
-
-                CREATE OR REPLACE VIEW metrics AS
-                    SELECT id, timestamp, camera_id,
-                           'people_count' AS metric_type,
-                           people_count::real AS value,
-                           1.0::real AS confidence,
-                           id AS event_id,
-                           '{}'::text AS metadata_json
-                    FROM observations WHERE people_count > 0;
-            """)
+        # Tables are now managed by migrations:
+        # - public tables (cameras, chat_messages, alert_rules, alert_history): frontend migrations
+        # - cortex tables (observations, cached_reports, views): yoyo-migrations
 
     async def close(self) -> None:
         if self._pg_pool:
@@ -146,7 +88,7 @@ class EventStore:
 
         async with self._pg_pool.connection() as conn:
             row = await (await conn.execute(
-                f"SELECT COUNT(*) FROM observations {w}", params
+                f"SELECT COUNT(*) FROM cortex.observations {w}", params
             )).fetchone()
             total = row[0] if row else 0
 
@@ -154,7 +96,7 @@ class EventStore:
                 f"""SELECT o.id, o.timestamp, o.camera_id, o.description, o.severity,
                            o.people_count, o.vehicle_count, o.entities_json, o.frame_path,
                            COALESCE(c.name, o.camera_id) AS camera_name
-                    FROM observations o LEFT JOIN cameras c ON o.camera_id = c.id
+                    FROM cortex.observations o LEFT JOIN cameras c ON o.camera_id = c.id
                     {w}
                     ORDER BY o.timestamp DESC LIMIT %s OFFSET %s""",
                 [*params, limit, offset],
@@ -170,7 +112,7 @@ class EventStore:
                 """SELECT o.id, o.timestamp, o.camera_id, o.description, o.severity,
                           o.people_count, o.vehicle_count, o.entities_json, o.frame_path,
                           COALESCE(c.name, o.camera_id) AS camera_name
-                   FROM observations o LEFT JOIN cameras c ON o.camera_id = c.id
+                   FROM cortex.observations o LEFT JOIN cameras c ON o.camera_id = c.id
                    WHERE o.id = %s""",
                 [event_id],
             )).fetchone()
@@ -183,7 +125,7 @@ class EventStore:
         ts = event.get("timestamp") or datetime.utcnow().isoformat() + "Z"
         async with self._pg_pool.connection() as conn:
             await conn.execute(
-                """INSERT INTO observations (id, timestamp, camera_id, description, severity, frame_path)
+                """INSERT INTO cortex.observations (id, timestamp, camera_id, description, severity, frame_path)
                    VALUES (%s, %s::timestamptz, %s, %s, %s, %s)
                    ON CONFLICT (id) DO NOTHING""",
                 [event_id, ts, event.get("camera_id", ""),
@@ -218,20 +160,20 @@ class EventStore:
             row = await (await conn.execute(
                 f"""SELECT COUNT(*) as total,
                            SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) as alerts
-                    FROM observations {w}""", params
+                    FROM cortex.observations {w}""", params
             )).fetchone()
             total_events = row[0] or 0
             total_alerts = int(row[1] or 0)
 
             rows = await (await conn.execute(
                 f"""SELECT to_char(timestamp, 'YYYY-MM-DD"T"HH24') AS hour, COUNT(*) as cnt
-                    FROM observations {w}
+                    FROM cortex.observations {w}
                     GROUP BY to_char(timestamp, 'YYYY-MM-DD"T"HH24') ORDER BY hour""", params
             )).fetchall()
             by_hour = {r[0]: r[1] for r in rows}
 
             rows = await (await conn.execute(
-                f"SELECT camera_id, COUNT(*) FROM observations {w} GROUP BY camera_id", params
+                f"SELECT camera_id, COUNT(*) FROM cortex.observations {w} GROUP BY camera_id", params
             )).fetchall()
             by_camera = {r[0]: r[1] for r in rows}
 
@@ -254,7 +196,7 @@ class EventStore:
         if self._pg_pool:
             async with self._pg_pool.connection() as conn:
                 await conn.execute(
-                    "UPDATE observations SET frame_path = %s WHERE id = %s",
+                    "UPDATE cortex.observations SET frame_path = %s WHERE id = %s",
                     [rel_path, event_id],
                 )
         return rel_path
@@ -263,7 +205,7 @@ class EventStore:
         if self._pg_pool:
             async with self._pg_pool.connection() as conn:
                 row = await (await conn.execute(
-                    "SELECT frame_path FROM observations WHERE id = %s", [event_id]
+                    "SELECT frame_path FROM cortex.observations WHERE id = %s", [event_id]
                 )).fetchone()
                 if row and row[0]:
                     return os.path.abspath(os.path.join(self.frames_dir, row[0]))
@@ -458,7 +400,7 @@ class EventStore:
 
         async with self._pg_pool.connection() as conn:
             await conn.execute(
-                """INSERT INTO observations (id, timestamp, camera_id, description, severity,
+                """INSERT INTO cortex.observations (id, timestamp, camera_id, description, severity,
                            people_count, vehicle_count)
                    VALUES (%s, %s::timestamptz, %s, %s, 'info', %s, %s)
                    ON CONFLICT (id) DO NOTHING""",
@@ -500,7 +442,7 @@ class EventStore:
             rows = await (await conn.execute(
                 f"""SELECT date_trunc('{trunc}', timestamp) AS bucket,
                            SUM({col}) AS total_value, COUNT(*) AS cnt
-                    FROM observations {w}
+                    FROM cortex.observations {w}
                     GROUP BY bucket ORDER BY bucket""", params
             )).fetchall()
         return [{"timestamp": _ts(r[0]), "value": float(r[1] or 0), "count": int(r[2])} for r in rows]
@@ -510,7 +452,7 @@ class EventStore:
         async with self._pg_pool.connection() as conn:
             row = await (await conn.execute(
                 """SELECT people_count, vehicle_count, timestamp
-                   FROM observations WHERE camera_id = %s
+                   FROM cortex.observations WHERE camera_id = %s
                    ORDER BY timestamp DESC LIMIT 1""",
                 [camera_id],
             )).fetchone()
@@ -534,7 +476,7 @@ class EventStore:
             row = await (await conn.execute(
                 f"""SELECT COALESCE(SUM(people_count), 0), COALESCE(SUM(vehicle_count), 0),
                            COALESCE(AVG(people_count), 0), COUNT(*)
-                    FROM observations {w}""", params
+                    FROM cortex.observations {w}""", params
             )).fetchone()
 
         return {
@@ -560,7 +502,7 @@ class EventStore:
             row = await (await conn.execute(
                 f"""SELECT COUNT(*),
                            SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END)
-                    FROM observations {w}""", params
+                    FROM cortex.observations {w}""", params
             )).fetchone()
             total_events = row[0] or 0
             total_alerts = int(row[1] or 0)
@@ -569,19 +511,19 @@ class EventStore:
                 f"""SELECT EXTRACT(HOUR FROM timestamp)::int AS hour,
                            COUNT(*) AS events,
                            SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
-                    FROM observations {w}
+                    FROM cortex.observations {w}
                     GROUP BY EXTRACT(HOUR FROM timestamp)::int ORDER BY hour""", params
             )).fetchall()
             hourly = [{"hour": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)} for r in rows]
 
             rows = await (await conn.execute(
-                f"SELECT camera_id, COUNT(*) FROM observations {w} GROUP BY camera_id", params
+                f"SELECT camera_id, COUNT(*) FROM cortex.observations {w} GROUP BY camera_id", params
             )).fetchall()
             cameras = [{"camera_id": r[0], "camera_name": r[0], "events": int(r[1]), "alerts": 0} for r in rows]
 
             rows = await (await conn.execute(
                 f"""SELECT id, timestamp, camera_id, description
-                    FROM observations {w} AND severity IN ('high','critical')
+                    FROM cortex.observations {w} AND severity IN ('high','critical')
                     ORDER BY timestamp DESC""", params
             )).fetchall()
             anomalies = [{"id": r[0], "timestamp": _ts(r[1]), "camera_id": r[2],
@@ -607,7 +549,7 @@ class EventStore:
                 f"""SELECT to_char(timestamp, 'YYYY-MM-DD') AS day,
                            COUNT(*) AS events,
                            SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS alerts
-                    FROM observations {w}
+                    FROM cortex.observations {w}
                     GROUP BY to_char(timestamp, 'YYYY-MM-DD') ORDER BY day""", params
             )).fetchall()
 
@@ -624,7 +566,7 @@ class EventStore:
         self._ensure_pool()
         async with self._pg_pool.connection() as conn:
             row = await (await conn.execute(
-                """SELECT report_text, metrics_json, generated_at FROM cached_reports
+                """SELECT report_text, metrics_json, generated_at FROM cortex.cached_reports
                    WHERE report_type = %s AND camera_id = %s AND date = %s""",
                 [report_type, camera_id or "", date],
             )).fetchone()
@@ -639,11 +581,11 @@ class EventStore:
         report_id = f"rpt_{uuid.uuid4().hex[:12]}"
         async with self._pg_pool.connection() as conn:
             await conn.execute(
-                "DELETE FROM cached_reports WHERE report_type = %s AND camera_id = %s AND date = %s",
+                "DELETE FROM cortex.cached_reports WHERE report_type = %s AND camera_id = %s AND date = %s",
                 [report_type, camera_id or "", date],
             )
             await conn.execute(
-                """INSERT INTO cached_reports (id, report_type, camera_id, date, report_text, metrics_json)
+                """INSERT INTO cortex.cached_reports (id, report_type, camera_id, date, report_text, metrics_json)
                    VALUES (%s, %s, %s, %s, %s, %s)""",
                 [report_id, report_type, camera_id or "", date, report_text, json.dumps(metrics)],
             )

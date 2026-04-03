@@ -57,6 +57,19 @@ class TrioDB:
             self._ensure_tables_sqlite()
         return self._conn
 
+    # Cortex-managed tables that live in the cortex schema (PG only)
+    _CORTEX_TABLES = frozenset({
+        "observations", "vjepa_vectors", "scene_history", "activity_patterns",
+        "tracked_entities", "scene_profiles", "pipeline_state", "external_context",
+        "stream_sessions",
+    })
+
+    def _tbl(self, table: str) -> str:
+        """Return schema-qualified table name for PG, plain name for SQLite."""
+        if self._is_pg and table in self._CORTEX_TABLES:
+            return f"cortex.{table}"
+        return table
+
     def _execute(self, sql: str, params: tuple = ()):
         """Execute SQL, converting placeholders for the active backend."""
         conn = self._get_conn()
@@ -73,6 +86,7 @@ class TrioDB:
                 conflict_cols: list[str], update_cols: list[str] | None = None):
         """Cross-backend upsert. SQLite: INSERT OR REPLACE. PG: ON CONFLICT DO UPDATE."""
         conn = self._get_conn()
+        qualified = self._tbl(table)
         placeholders = ", ".join(["%s"] * len(columns)) if self._is_pg else ", ".join(["?"] * len(columns))
         col_list = ", ".join(columns)
 
@@ -82,9 +96,9 @@ class TrioDB:
             conflict_list = ", ".join(conflict_cols)
             if update_cols:
                 set_clause = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
-                sql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO UPDATE SET {set_clause}"
+                sql = f"INSERT INTO {qualified} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO UPDATE SET {set_clause}"
             else:
-                sql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO NOTHING"
+                sql = f"INSERT INTO {qualified} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO NOTHING"
             cur = conn.cursor()
             cur.execute(sql, values)
         else:
@@ -218,143 +232,10 @@ class TrioDB:
         """)
 
     def _ensure_tables_pg(self):
-        """Ensure PG tables exist. init-db.sql handles this on first run,
-        but we verify key tables exist for safety."""
+        """Ensure pgvector extension exists. Tables are managed by yoyo-migrations."""
         cur = self._conn.cursor()
         try:
-            cur.execute("""
-                SELECT EXISTS (
-                    SELECT FROM information_schema.tables
-                    WHERE table_name = 'observations'
-                )
-            """)
-            observations_exist = cur.fetchone()[0]
             cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-
-            if not observations_exist:
-                logger.info("PostgreSQL tables not found — creating schema...")
-                cur.execute("""
-                CREATE TABLE IF NOT EXISTS observations (
-                    id TEXT PRIMARY KEY,
-                    timestamp TIMESTAMPTZ NOT NULL,
-                    camera_id TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    scene_type TEXT DEFAULT '',
-                    activity_level TEXT DEFAULT '',
-                    people_count INTEGER DEFAULT 0,
-                    vehicle_count INTEGER DEFAULT 0,
-                    trigger_reason TEXT DEFAULT '',
-                    vjepa_change_score REAL DEFAULT 0,
-                    severity TEXT DEFAULT 'info',
-                    frame_path TEXT DEFAULT '',
-                    entities_json JSONB DEFAULT '{}',
-                    context_json JSONB DEFAULT '{}',
-                    hour INTEGER DEFAULT 0,
-                    dow INTEGER DEFAULT 0
-                );
-                CREATE INDEX IF NOT EXISTS idx_obs_camera_ts ON observations(camera_id, timestamp);
-                CREATE INDEX IF NOT EXISTS idx_obs_camera_hour ON observations(camera_id, hour, dow);
-                CREATE INDEX IF NOT EXISTS idx_obs_severity ON observations(severity, timestamp);
-                CREATE INDEX IF NOT EXISTS idx_obs_entities ON observations USING GIN (entities_json);
-
-                CREATE TABLE IF NOT EXISTS vjepa_vectors (
-                    id SERIAL PRIMARY KEY,
-                    camera_id TEXT NOT NULL,
-                    timestamp TIMESTAMPTZ NOT NULL,
-                    vector vector(768) NOT NULL,
-                    anomaly_score REAL DEFAULT 0,
-                    change_score REAL DEFAULT 0,
-                    prediction_error REAL DEFAULT 0
-                );
-                CREATE INDEX IF NOT EXISTS idx_vjepa_camera_ts ON vjepa_vectors(camera_id, timestamp);
-                CREATE INDEX IF NOT EXISTS idx_vjepa_vector ON vjepa_vectors USING hnsw (vector vector_cosine_ops);
-
-                CREATE TABLE IF NOT EXISTS tracked_entities (
-                    entity_id TEXT PRIMARY KEY,
-                    camera_id TEXT NOT NULL,
-                    entity_type TEXT,
-                    appearance_key TEXT,
-                    display_name TEXT,
-                    user_label TEXT,
-                    times_seen INTEGER DEFAULT 0,
-                    is_regular INTEGER DEFAULT 0,
-                    confidence REAL DEFAULT 0,
-                    first_seen TIMESTAMPTZ,
-                    last_seen TIMESTAMPTZ,
-                    spatial_cluster_json JSONB DEFAULT '[0,0]',
-                    visit_timestamps_json JSONB DEFAULT '[]',
-                    notes TEXT DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS idx_entity_camera ON tracked_entities(camera_id);
-
-                CREATE TABLE IF NOT EXISTS activity_patterns (
-                    id SERIAL PRIMARY KEY,
-                    camera_id TEXT NOT NULL,
-                    activity TEXT NOT NULL,
-                    times_observed INTEGER DEFAULT 1,
-                    typical_hours_json JSONB DEFAULT '[]',
-                    typical_days_json JSONB DEFAULT '[]',
-                    first_seen TIMESTAMPTZ,
-                    last_seen TIMESTAMPTZ,
-                    UNIQUE(camera_id, activity)
-                );
-
-                CREATE TABLE IF NOT EXISTS scene_profiles (
-                    camera_id TEXT PRIMARY KEY,
-                    dominant_scene_type TEXT DEFAULT '',
-                    entity_type_counts_json JSONB DEFAULT '{}',
-                    behavior_counts_json JSONB DEFAULT '{}',
-                    hourly_baselines_json JSONB DEFAULT '{}',
-                    total_observations INTEGER DEFAULT 0
-                );
-
-                CREATE TABLE IF NOT EXISTS pipeline_state (
-                    camera_id TEXT NOT NULL,
-                    key TEXT NOT NULL,
-                    value_float REAL,
-                    value_text TEXT,
-                    updated_at TIMESTAMPTZ DEFAULT NOW(),
-                    PRIMARY KEY (camera_id, key)
-                );
-
-                CREATE TABLE IF NOT EXISTS scene_history (
-                    id SERIAL PRIMARY KEY,
-                    camera_id TEXT NOT NULL,
-                    timestamp TIMESTAMPTZ NOT NULL,
-                    hour INTEGER, dow INTEGER,
-                    scene_type TEXT, activity_level TEXT, mood TEXT,
-                    people_count INTEGER DEFAULT 0, vehicle_count INTEGER DEFAULT 0,
-                    activities_json JSONB DEFAULT '[]',
-                    weather TEXT, local_time TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_scene_camera_ts ON scene_history(camera_id, timestamp);
-
-                CREATE TABLE IF NOT EXISTS external_context (
-                    camera_id TEXT NOT NULL,
-                    timestamp TIMESTAMPTZ NOT NULL,
-                    context_type TEXT NOT NULL,
-                    data_json JSONB NOT NULL,
-                    PRIMARY KEY (camera_id, timestamp, context_type)
-                );
-                """)
-
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS stream_sessions (
-                    session_id TEXT PRIMARY KEY,
-                    provider_type TEXT NOT NULL,
-                    source_url TEXT NOT NULL,
-                    state TEXT NOT NULL,
-                    created_at TIMESTAMPTZ NOT NULL,
-                    activated_at TIMESTAMPTZ,
-                    closed_at TIMESTAMPTZ,
-                    metadata_json JSONB DEFAULT '{}',
-                    error TEXT,
-                    retry_count INTEGER DEFAULT 0
-                );
-                CREATE INDEX IF NOT EXISTS idx_stream_sessions_state
-                    ON stream_sessions(state);
-            """)
-            cur.execute("ALTER TABLE observations ADD COLUMN IF NOT EXISTS session_id TEXT")
             self._conn.commit()
         except Exception:
             self._conn.rollback()
@@ -372,13 +253,13 @@ class TrioDB:
             vec_str = '[' + ','.join(str(v) for v in vector.astype(np.float32).tolist()) + ']'
             cur = conn.cursor()
             cur.execute(
-                """INSERT INTO vjepa_vectors (camera_id, timestamp, vector, anomaly_score, change_score, prediction_error)
+                f"""INSERT INTO cortex.vjepa_vectors (camera_id, timestamp, vector, anomaly_score, change_score, prediction_error)
                    VALUES (%s, %s, %s::vector, %s, %s, %s)""",
                 (camera_id, timestamp, vec_str, anomaly_score, change_score, prediction_error))
         else:
             blob = vector.astype(np.float32).tobytes()
             conn.execute(
-                """INSERT INTO vjepa_vectors (camera_id, timestamp, vector, anomaly_score, change_score, prediction_error)
+                f"""INSERT INTO {self._tbl('vjepa_vectors')} (camera_id, timestamp, vector, anomaly_score, change_score, prediction_error)
                    VALUES (?,?,?,?,?,?)""",
                 (camera_id, timestamp, blob, anomaly_score, change_score, prediction_error))
         self.commit()
@@ -389,7 +270,7 @@ class TrioDB:
         if self._is_pg:
             cur = conn.cursor()
             cur.execute(
-                "SELECT timestamp, vector FROM vjepa_vectors WHERE camera_id=%s ORDER BY timestamp DESC LIMIT %s",
+                "SELECT timestamp, vector FROM cortex.vjepa_vectors WHERE camera_id=%s ORDER BY timestamp DESC LIMIT %s",
                 (camera_id, limit))
             rows = self._fetchall(cur)
             result = []
@@ -406,7 +287,7 @@ class TrioDB:
                 result.append((ts_str, vec))
         else:
             rows = conn.execute(
-                "SELECT timestamp, vector FROM vjepa_vectors WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?",
+                f"SELECT timestamp, vector FROM {self._tbl('vjepa_vectors')} WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?",
                 (camera_id, limit)).fetchall()
             result = []
             for ts, blob in rows:
@@ -453,10 +334,10 @@ class TrioDB:
         # cosine distance = 1 - cosine_similarity, so lower <=> = more similar
         cur.execute("""
             SELECT timestamp, 1 - (vector <=> %s::vector) as similarity
-            FROM vjepa_vectors
+            FROM cortex.vjepa_vectors
             WHERE camera_id = %s
               AND id NOT IN (
-                  SELECT id FROM vjepa_vectors WHERE camera_id = %s
+                  SELECT id FROM cortex.vjepa_vectors WHERE camera_id = %s
                   ORDER BY timestamp DESC LIMIT %s
               )
             ORDER BY vector <=> %s::vector
@@ -491,10 +372,10 @@ class TrioDB:
     def get_observations(self, camera_id: str, limit: int = 50) -> list[dict]:
         """Get recent observations for a camera."""
         cur = self._execute(
-            """SELECT id, timestamp, camera_id, description, scene_type, activity_level,
+            f"""SELECT id, timestamp, camera_id, description, scene_type, activity_level,
                       people_count, vehicle_count, trigger_reason, vjepa_change_score,
                       severity, frame_path, entities_json, context_json, hour, dow
-               FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
+               FROM {self._tbl('observations')} WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
             (camera_id, limit))
         rows = self._fetchall(cur)
         return [
@@ -511,7 +392,7 @@ class TrioDB:
     def get_typical_activity_from_observations(self, camera_id: str, hour: int) -> str | None:
         """Get the most common activity level for a camera at a specific hour (from observations)."""
         cur = self._execute(
-            """SELECT activity_level, COUNT(*) as cnt FROM observations
+            f"""SELECT activity_level, COUNT(*) as cnt FROM {self._tbl('observations')}
                WHERE camera_id=? AND hour=? AND activity_level != ''
                GROUP BY activity_level ORDER BY cnt DESC LIMIT 1""",
             (camera_id, hour))
@@ -526,7 +407,7 @@ class TrioDB:
                              activities: list[str], weather: str = "", local_time: str = ""):
         """Store a scene state snapshot."""
         self._execute(
-            """INSERT INTO scene_history
+            f"""INSERT INTO {self._tbl('scene_history')}
                (camera_id, timestamp, hour, dow, scene_type, activity_level, mood,
                 people_count, vehicle_count, activities_json, weather, local_time)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -537,7 +418,7 @@ class TrioDB:
     def get_typical_activity_level(self, camera_id: str, hour: int) -> str | None:
         """Get the most common activity level for a camera at a specific hour."""
         cur = self._execute(
-            """SELECT activity_level, COUNT(*) as cnt FROM scene_history
+            f"""SELECT activity_level, COUNT(*) as cnt FROM {self._tbl('scene_history')}
                WHERE camera_id=? AND hour=? AND activity_level != ''
                GROUP BY activity_level ORDER BY cnt DESC LIMIT 1""",
             (camera_id, hour))
@@ -547,9 +428,9 @@ class TrioDB:
     def get_scene_history(self, camera_id: str, limit: int = 50) -> list[dict]:
         """Get recent scene snapshots for a camera."""
         cur = self._execute(
-            """SELECT timestamp, hour, dow, scene_type, activity_level, mood,
+            f"""SELECT timestamp, hour, dow, scene_type, activity_level, mood,
                       people_count, vehicle_count, activities_json, weather, local_time
-               FROM scene_history WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
+               FROM {self._tbl('scene_history')} WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
             (camera_id, limit))
         rows = self._fetchall(cur)
         return [
@@ -566,7 +447,7 @@ class TrioDB:
                                   hour: int, dow: int, timestamp: str):
         """Record or update an activity pattern occurrence."""
         cur = self._execute(
-            "SELECT times_observed, typical_hours_json, typical_days_json FROM activity_patterns WHERE camera_id=? AND activity=?",
+            f"SELECT times_observed, typical_hours_json, typical_days_json FROM {self._tbl('activity_patterns')} WHERE camera_id=? AND activity=?",
             (camera_id, activity))
         existing = self._fetchone(cur)
 
@@ -579,19 +460,19 @@ class TrioDB:
             if dow not in days:
                 days.append(dow)
             self._execute(
-                "UPDATE activity_patterns SET times_observed=?, typical_hours_json=?, typical_days_json=?, last_seen=? WHERE camera_id=? AND activity=?",
+                f"UPDATE {self._tbl('activity_patterns')} SET times_observed=?, typical_hours_json=?, typical_days_json=?, last_seen=? WHERE camera_id=? AND activity=?",
                 (count, json.dumps(hours), json.dumps(days), timestamp, camera_id, activity))
         else:
             self._execute(
-                "INSERT INTO activity_patterns (camera_id, activity, times_observed, typical_hours_json, typical_days_json, first_seen, last_seen) VALUES (?,?,?,?,?,?,?)",
+                f"INSERT INTO {self._tbl('activity_patterns')} (camera_id, activity, times_observed, typical_hours_json, typical_days_json, first_seen, last_seen) VALUES (?,?,?,?,?,?,?)",
                 (camera_id, activity, 1, json.dumps([hour]), json.dumps([dow]), timestamp, timestamp))
         self.commit()
 
     def get_activity_patterns(self, camera_id: str, limit: int = 20) -> list[dict]:
         """Get top activity patterns for a camera."""
         cur = self._execute(
-            """SELECT activity, times_observed, typical_hours_json, typical_days_json, first_seen, last_seen
-               FROM activity_patterns WHERE camera_id=? ORDER BY times_observed DESC LIMIT ?""",
+            f"""SELECT activity, times_observed, typical_hours_json, typical_days_json, first_seen, last_seen
+               FROM {self._tbl('activity_patterns')} WHERE camera_id=? ORDER BY times_observed DESC LIMIT ?""",
             (camera_id, limit))
         rows = self._fetchall(cur)
         return [
@@ -623,10 +504,10 @@ class TrioDB:
     def get_entities(self, camera_id: str) -> list[dict]:
         """Get all tracked entities for a camera."""
         cur = self._execute(
-            """SELECT entity_id, entity_type, appearance_key, display_name, user_label,
+            f"""SELECT entity_id, entity_type, appearance_key, display_name, user_label,
                       times_seen, is_regular, confidence, first_seen, last_seen,
                       spatial_cluster_json, visit_timestamps_json
-               FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
+               FROM {self._tbl('tracked_entities')} WHERE camera_id=? ORDER BY times_seen DESC""",
             (camera_id,))
         rows = self._fetchall(cur)
         return [
@@ -642,10 +523,10 @@ class TrioDB:
     def get_all_entities(self) -> list[dict]:
         """Get all tracked entities across all cameras (used by EntityTracker._load)."""
         cur = self._execute(
-            """SELECT entity_id, camera_id, entity_type, appearance_key, display_name, user_label,
+            f"""SELECT entity_id, camera_id, entity_type, appearance_key, display_name, user_label,
                       times_seen, is_regular, confidence, first_seen, last_seen,
                       spatial_cluster_json, visit_timestamps_json, notes
-               FROM tracked_entities ORDER BY times_seen DESC""")
+               FROM {self._tbl('tracked_entities')} ORDER BY times_seen DESC""")
         rows = self._fetchall(cur)
         return [
             {"entity_id": r[0], "camera_id": r[1], "entity_type": r[2],
@@ -661,9 +542,9 @@ class TrioDB:
     def delete_entity(self, entity_id: str, camera_id: str = ""):
         """Remove a tracked entity (used after entity merging)."""
         if camera_id:
-            self._execute("DELETE FROM tracked_entities WHERE entity_id=? AND camera_id=?", (entity_id, camera_id))
+            self._execute(f"DELETE FROM {self._tbl('tracked_entities')} WHERE entity_id=? AND camera_id=?", (entity_id, camera_id))
         else:
-            self._execute("DELETE FROM tracked_entities WHERE entity_id=?", (entity_id,))
+            self._execute(f"DELETE FROM {self._tbl('tracked_entities')} WHERE entity_id=?", (entity_id,))
         self.commit()
 
     # ── Scene Profiles ──
@@ -686,30 +567,30 @@ class TrioDB:
             if self._is_pg:
                 cur = self._get_conn().cursor()
                 cur.execute(
-                    f"INSERT INTO pipeline_state (camera_id, key, value_float, value_text, updated_at) VALUES (%s, %s, %s, NULL, {now_expr}) "
+                    f"INSERT INTO cortex.pipeline_state (camera_id, key, value_float, value_text, updated_at) VALUES (%s, %s, %s, NULL, {now_expr}) "
                     f"ON CONFLICT (camera_id, key) DO UPDATE SET value_float = EXCLUDED.value_float, value_text = NULL, updated_at = {now_expr}",
                     (camera_id, key, fval))
             else:
                 self._get_conn().execute(
-                    f"INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_float, updated_at) VALUES (?,?,?,{now_expr})",
+                    f"INSERT OR REPLACE INTO {self._tbl('pipeline_state')} (camera_id, key, value_float, updated_at) VALUES (?,?,?,{now_expr})",
                     (camera_id, key, fval))
         except (TypeError, ValueError):
             if self._is_pg:
                 cur = self._get_conn().cursor()
                 cur.execute(
-                    f"INSERT INTO pipeline_state (camera_id, key, value_float, value_text, updated_at) VALUES (%s, %s, NULL, %s, {now_expr}) "
+                    f"INSERT INTO cortex.pipeline_state (camera_id, key, value_float, value_text, updated_at) VALUES (%s, %s, NULL, %s, {now_expr}) "
                     f"ON CONFLICT (camera_id, key) DO UPDATE SET value_float = NULL, value_text = EXCLUDED.value_text, updated_at = {now_expr}",
                     (camera_id, key, str(value)))
             else:
                 self._get_conn().execute(
-                    f"INSERT OR REPLACE INTO pipeline_state (camera_id, key, value_text, updated_at) VALUES (?,?,?,{now_expr})",
+                    f"INSERT OR REPLACE INTO {self._tbl('pipeline_state')} (camera_id, key, value_text, updated_at) VALUES (?,?,?,{now_expr})",
                     (camera_id, key, str(value)))
         self.commit()
 
     def load_state(self, camera_id: str, key: str, default=None):
         """Load a pipeline state value. Always returns float for numeric values."""
         try:
-            cur = self._execute("SELECT value_float, value_text FROM pipeline_state WHERE camera_id=? AND key=?",
+            cur = self._execute(f"SELECT value_float, value_text FROM {self._tbl('pipeline_state')} WHERE camera_id=? AND key=?",
                                 (camera_id, key))
             row = self._fetchone(cur)
             if row:
@@ -761,7 +642,7 @@ class TrioDB:
 
     def _update_stream_session_state_sync(self, session_id: str, state: str,
                                            error: str | None = None, closed_at=None) -> None:
-        self._execute("UPDATE stream_sessions SET state=?, error=?, closed_at=? WHERE session_id=?",
+        self._execute(f"UPDATE {self._tbl('stream_sessions')} SET state=?, error=?, closed_at=? WHERE session_id=?",
                       (state, error, self._ts(closed_at) or None, session_id))
         self.commit()
 
@@ -777,14 +658,14 @@ class TrioDB:
 
     def _get_active_stream_sessions_sync(self) -> list[dict]:
         cur = self._execute(
-            """SELECT session_id, provider_type, source_url, state, created_at, activated_at,
+            f"""SELECT session_id, provider_type, source_url, state, created_at, activated_at,
                       closed_at, metadata_json, error, retry_count
-               FROM stream_sessions WHERE state NOT IN ('closed', 'draining')
+               FROM {self._tbl('stream_sessions')} WHERE state NOT IN ('closed', 'draining')
                ORDER BY created_at ASC""")
         return [self._stream_session_row(row) for row in self._fetchall(cur)]
 
     def _delete_stream_session_sync(self, session_id: str) -> None:
-        self._execute("DELETE FROM stream_sessions WHERE session_id=?", (session_id,))
+        self._execute(f"DELETE FROM {self._tbl('stream_sessions')} WHERE session_id=?", (session_id,))
         self.commit()
 
     # ── Helpers ──
@@ -819,37 +700,23 @@ class TrioDB:
     # ── Stream session persistence ────────────────────────────────────────
 
     def _ensure_stream_sessions_table(self):
-        """Create stream_sessions table if it doesn't exist."""
+        """Ensure stream_sessions table exists. PG tables managed by yoyo-migrations."""
         if self._is_pg:
-            self._execute("""
-                CREATE TABLE IF NOT EXISTS stream_sessions (
-                    session_id TEXT PRIMARY KEY,
-                    provider_type TEXT NOT NULL,
-                    source_url TEXT NOT NULL,
-                    state TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    activated_at TEXT,
-                    closed_at TEXT,
-                    metadata_json JSONB DEFAULT '{}',
-                    error TEXT,
-                    retry_count INTEGER DEFAULT 0
-                )
-            """)
-        else:
-            self._execute("""
-                CREATE TABLE IF NOT EXISTS stream_sessions (
-                    session_id TEXT PRIMARY KEY,
-                    provider_type TEXT NOT NULL,
-                    source_url TEXT NOT NULL,
-                    state TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    activated_at TEXT,
-                    closed_at TEXT,
-                    metadata_json TEXT DEFAULT '{}',
-                    error TEXT,
-                    retry_count INTEGER DEFAULT 0
-                )
-            """)
+            return  # Managed by yoyo-migrations
+        self._execute("""
+            CREATE TABLE IF NOT EXISTS stream_sessions (
+                session_id TEXT PRIMARY KEY,
+                provider_type TEXT NOT NULL,
+                source_url TEXT NOT NULL,
+                state TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                activated_at TEXT,
+                closed_at TEXT,
+                metadata_json TEXT DEFAULT '{}',
+                error TEXT,
+                retry_count INTEGER DEFAULT 0
+            )
+        """)
         self.commit()
 
     async def save_stream_session(self, session) -> None:
@@ -889,7 +756,7 @@ class TrioDB:
         """Get a single stream session record."""
         self._ensure_stream_sessions_table()
         cur = self._execute(
-            "SELECT * FROM stream_sessions WHERE session_id = ?",
+            f"SELECT * FROM {self._tbl('stream_sessions')} WHERE session_id = ?",
             (session_id,),
         )
         rows = self._fetchall(cur)
@@ -901,7 +768,7 @@ class TrioDB:
         """Get all non-closed/non-draining sessions."""
         self._ensure_stream_sessions_table()
         cur = self._execute(
-            "SELECT * FROM stream_sessions WHERE state NOT IN (?, ?)",
+            f"SELECT * FROM {self._tbl('stream_sessions')} WHERE state NOT IN (?, ?)",
             ("closed", "draining"),
         )
         rows = self._fetchall(cur)
@@ -918,12 +785,12 @@ class TrioDB:
         self._ensure_stream_sessions_table()
         if closed_at is not None:
             self._execute(
-                "UPDATE stream_sessions SET state = ?, error = ?, closed_at = ? WHERE session_id = ?",
+                f"UPDATE {self._tbl('stream_sessions')} SET state = ?, error = ?, closed_at = ? WHERE session_id = ?",
                 (state, error, self._ts(closed_at), session_id),
             )
         else:
             self._execute(
-                "UPDATE stream_sessions SET state = ?, error = ? WHERE session_id = ?",
+                f"UPDATE {self._tbl('stream_sessions')} SET state = ?, error = ? WHERE session_id = ?",
                 (state, error, session_id),
             )
         self.commit()
@@ -954,7 +821,7 @@ class TrioDB:
     async def delete_stream_session(self, session_id: str) -> None:
         """Hard delete a session record."""
         self._ensure_stream_sessions_table()
-        self._execute("DELETE FROM stream_sessions WHERE session_id = ?", (session_id,))
+        self._execute(f"DELETE FROM {self._tbl('stream_sessions')} WHERE session_id = ?", (session_id,))
         self.commit()
 
     def _stream_session_row(self, row) -> dict:

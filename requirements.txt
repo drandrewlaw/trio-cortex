@@ -21,3 +21,4 @@ fastapi
 Pillow
 aiortc
 insightface
+yoyo-migrations
