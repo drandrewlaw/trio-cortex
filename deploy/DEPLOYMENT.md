@@ -2,22 +2,33 @@
 
 ## Overview
 
-Trio Cortex is the **pipeline runner** — it captures video, runs detection (YOLO) and vision-language analysis (VLM), and writes observations to the shared Neon PG database. It does not serve the frontend.
+Trio Cortex is the **pipeline runner** — it captures video, runs detection (YOLO), V-JEPA scene encoding, and vision-language analysis (VLM), and writes observations to the shared PG database. It does not serve the frontend.
 
 ```
 Cameras (HLS/RTSP/YouTube/EarthCam)
        ↓
-Cortex Pipeline (GPU server)
+Cortex Pipeline (GPU server, Vast.ai)
   ├─ ffmpeg ingest
-  ├─ YOLO detection → trio-core or remote
-  ├─ VLM description → OpenAI-compatible API
+  ├─ YOLO detection → trio-core (local GPU)
+  ├─ V-JEPA encoding → CUDA (768-dim scene vectors)
+  ├─ VLM description → trio-core (Qwen2.5-VL-7B)
   ├─ Memory + Synthesis (anomaly detection, patterns)
-  └─ Store → Neon PG (observations, entities, patterns)
+  └─ Store → Hetzner PG (observations, entities, patterns)
        ↓
 Frontend (Next.js, Northflank) reads PG directly
 ```
 
 **Frontend and cortex never talk to each other.** Both are independent PG clients.
+
+## Infrastructure
+
+| Component | Where | Domain/IP |
+|-----------|-------|-----------|
+| **GPU Server** | Vast.ai (RTX 3090, LA) | `ssh -p 17678 root@ssh8.vast.ai` |
+| **Cloudflare Tunnel** | Vast.ai → CF edge | `https://trio-relay.machinefi.com` |
+| **Database** | Hetzner PG (Hillsboro, OR) | `5.78.204.198:5432` |
+| **Relay Server** | Hetzner VPS (Nuremberg) | `178.104.142.78` |
+| **Frontend** | Northflank | `https://trioai.machinefi.com` |
 
 ## Quick Start
 
@@ -34,27 +45,35 @@ gh workflow run deploy        # manual dispatch via GitHub Actions
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  GPU SERVER (Vast.ai)                                        │
+│  GPU SERVER (Vast.ai, RTX 3090)                              │
 │                                                              │
-│  trio-cortex API server (port 11565)                         │
-│  ├─ Auto-starts pipelines for all enabled cameras on boot    │
-│  ├─ Auto-detects source type (HLS/RTSP/YouTube/EarthCam)    │
-│  └─ Health endpoint: /health                                 │
+│  trio-core (port 11565)                                      │
+│  ├─ Qwen2.5-VL-7B loaded in 16GB VRAM                       │
+│  ├─ YOLO v10n object detection                               │
+│  └─ Health: /health                                          │
 │                                                              │
-│  Pipeline process (per camera, spawned as subprocess)        │
-│  ├─ ffmpeg ingest (HLS/RTSP/YouTube/EarthCam)               │
-│  ├─ YOLO detect → trio-core or remote inference              │
-│  ├─ VLM describe → VLM_API_BASE (OpenAI-compatible)         │
-│  ├─ Memory (semantic/episodic/procedural)                    │
-│  ├─ Synthesis (anomaly detection, pattern mining)            │
-│  └─ Store observations → Neon PG                             │
+│  trio-cortex API (port 8000)                                 │
+│  ├─ Auto-starts pipelines for enabled cameras from PG        │
+│  ├─ Auto-detects source type (HLS/RTSP/YouTube/EarthCam)     │
+│  └─ Health: /health                                          │
+│                                                              │
+│  Pipeline process (per camera, subprocess)                   │
+│  ├─ ffmpeg ingest                                            │
+│  ├─ YOLO detect (1ms/frame, CPU)                             │
+│  ├─ V-JEPA encode (50ms/frame, CUDA) → 768-dim vectors      │
+│  ├─ VLM describe (20s/call, GPU) — gated by YOLO + V-JEPA   │
+│  ├─ Memory + Synthesis                                       │
+│  └─ Store → PG (observations, vjepa_vectors)                 │
+│                                                              │
+│  Cloudflare Tunnel (HTTP/2, named)                           │
+│  └─ trio-relay.machinefi.com → localhost:8000                │
 └──────────────────────┬──────────────────────────────────────┘
                        │
 ┌──────────────────────▼──────────────────────────────────────┐
-│  NEON PG (shared database)                                   │
+│  HETZNER PG (5.78.204.198, Hillsboro OR)                     │
 │  ├─ better-auth: user, session, account                      │
-│  ├─ cortex: observations, tracked_entities, cameras,         │
-│  │   activity_patterns, scene_profiles, stream_sessions      │
+│  ├─ cortex: observations, vjepa_vectors, tracked_entities,   │
+│  │   activity_patterns, scene_profiles, cameras              │
 │  ├─ cameras.tenant — tenant-based ownership                  │
 │  └─ billing: credit_accounts, credit_ledger, credit_topups   │
 └──────────────────────┬──────────────────────────────────────┘
@@ -69,110 +88,117 @@ gh workflow run deploy        # manual dispatch via GitHub Actions
 └─────────────────────────────────────────────────────────────┘
 ```
 
-## What Cortex Owns
-
-- Video pipeline (capture → detect → describe → memory → store)
-- Pipeline auto-start on server boot (reads enabled cameras from PG)
-- Source type auto-detection (earthcam://, youtube, rtsp://, .m3u8)
-- Observation storage in Neon PG
-- Frame capture and serving
-
-## What Cortex Does NOT Own
-
-- User auth (better-auth on frontend)
-- Console APIs (events, insights, analytics — all on frontend)
-- LLM chat/reports (frontend calls IoTeX gateway directly)
-- Billing/credits (Polar on frontend)
-- Camera CRUD (frontend writes to PG, cortex reads)
-
-## Data Flow
-
-1. **Frontend** creates camera in PG (`cameras` table with `tenant` ownership)
-2. **Cortex** auto-starts pipeline for enabled cameras on boot
-3. **Pipeline** captures frames, runs YOLO + VLM, writes observations to PG
-4. **Frontend** reads observations from PG, displays in UI
-5. **Camera management**: frontend sets `enabled=0` or deletes → cortex stops pipeline
-
 ## CI/CD
 
 **CI** runs on every push to `main`:
 - Lint (ruff) + import check + ~98 tests
 
 **Deploy** is manual dispatch only (GitHub Actions → "Run workflow"):
-- Rsyncs code to Vast.ai GPU server via SSH
-- Health check on port 11565
 
 ```
 push to main → CI (lint + tests)
-manual trigger → Deploy (rsync to Vast.ai + health check)
+manual trigger → Deploy:
+  1. Rsync code to Vast.ai
+  2. start.sh restart:
+     - Keeps trio-core VLM warm (no model reload)
+     - Keeps Cloudflare tunnel running (no downtime)
+     - Kills old pipelines + API
+     - Restarts API (auto-starts pipelines from PG)
+  3. Health check (VLM, API, pipelines, tunnel)
+```
+
+**What gets restarted on deploy:**
+- Cortex API process ← restarted
+- Pipeline subprocesses ← killed and re-spawned
+- Trio-core VLM ← kept warm (16GB model stays in VRAM)
+- Cloudflare tunnel ← kept running (no interruption)
+
+**Brief downtime:** ~15s while API restarts and pipelines re-launch.
+
+## Cloudflare Tunnel
+
+Named tunnel `trio` with permanent domain `trio-relay.machinefi.com`.
+
+- **Protocol:** HTTP/2 over TCP (QUIC/UDP blocked on Vast.ai)
+- **Config:** `/root/.cloudflared/config.yml`
+- **Credentials:** `/root/.cloudflared/<tunnel-id>.json`
+- **Tunnel ID:** `fba48b89-39db-44b5-a975-1ac256439d80`
+
+```bash
+# Check tunnel status
+curl https://trio-relay.machinefi.com/health
+
+# Restart tunnel manually (if needed)
+pkill -f cloudflared
+cloudflared tunnel --protocol http2 run trio > /tmp/cf_named_tunnel.log 2>&1 &
+```
+
+The tunnel does NOT need to be restarted during deploys. It stays alive and proxies to the new API process after restart.
+
+## V-JEPA Pipeline
+
+Every frame goes through YOLO + V-JEPA. VLM only runs when triggered:
+
+```
+Every frame:
+  YOLO (1ms, CPU)    → object counts
+  V-JEPA (50ms, GPU) → 768-dim scene vector → stored in PG
+
+VLM triggered when:
+  - YOLO count changed (new person/vehicle)
+  - V-JEPA change_score > 0.015 (scene visually shifted)
+  - V-JEPA anomaly_score > 0.05 (scene abnormal vs baseline)
+  - Periodic refresh (every 10 unchanged frames)
+
+Result: ~80% of VLM calls saved on stable scenes
 ```
 
 ## Environment Variables
 
-### Server (.env)
+### Server (passed via CD or .env)
 
 | Var | Required | Description |
 |-----|----------|-------------|
-| `DATABASE_URL` | Yes (prod) | Neon PG connection string |
-| `VLM_API_BASE` | Yes | Vision LLM endpoint (OpenAI-compatible) |
-| `VLM_API_KEY` | Yes | Vision LLM API key |
-| `VLM_MODEL` | Yes | e.g. `Qwen/Qwen2.5-VL-7B-Instruct` |
-| `TRIO_INFERENCE_URL` | No | Trio-core URL for YOLO+VLM. Overrides VLM_API_BASE |
-| `LLM_BASE_URL` | No | Default: `https://gateway.iotex.ai/v1` |
-| `LLM_API_KEY` | No | IoTeX gateway key (for cortex LLM features) |
-| `LLM_MODEL` | No | Default: `gemini-2.5-flash` |
-| `TRIO_DB_PATH` | No | Default: `data/trio_console.db` (SQLite fallback) |
-| `TRIO_TOKEN_SECRET` | No | HMAC secret for demo auth tokens |
-| `TRIO_HOST` | No | Default: `0.0.0.0` |
-| `TRIO_PORT` | No | Default: `8000` |
-| `CORS_ORIGINS` | No | Default: `*` |
+| `DATABASE_URL` | Yes | Hetzner PG connection string |
+| `VLM_API_BASE` | Auto | Set by start.sh to `http://localhost:11565/v1` |
+| `VLM_MODEL` | Auto | `Qwen/Qwen2.5-VL-7B-Instruct` |
+| `TRIO_MODEL` | Auto | Same as VLM_MODEL |
+| `CORS_ORIGINS` | Auto | `*` |
 
-### Local dev
-
-```bash
-cp .env.example .env
-# Fill in: VLM_API_BASE, VLM_API_KEY, VLM_MODEL
-# Optional: DATABASE_URL (for PG instead of SQLite)
-python -m api.server   # auto-loads .env, auto-starts pipelines
-```
-
-## GitHub Secrets (Cortex repo)
+### GitHub Secrets
 
 | Secret | Purpose |
 |--------|---------|
-| `VAST_SSH_KEY` | SSH private key for Vast.ai GPU server |
-| `VAST_SSH_HOST` | Vast.ai server hostname |
-| `VAST_SSH_PORT` | SSH port |
-| `VAST_SSH_USER` | SSH user |
+| `VAST_SSH_KEY` | SSH private key for Vast.ai |
+| `VAST_SSH_HOST` | `ssh8.vast.ai` |
+| `VAST_SSH_PORT` | `17678` |
+| `VAST_SSH_USER` | `root` |
+| `DATABASE_URL` | Hetzner PG connection string |
+
+**Note:** When Vast.ai instance changes, update `VAST_SSH_HOST`, `VAST_SSH_PORT`, and add the deploy SSH key to the new instance.
 
 ## Pipeline Auto-Start
 
-On server boot, cortex:
-1. Clears stale PID tracking from previous run
-2. Reads all cameras from PG (`SELECT * FROM cameras WHERE enabled=1`)
-3. Auto-detects source type from URL:
+On server boot (`start.sh` or API startup), cortex:
+1. Reads all cameras from PG (`SELECT * FROM cameras WHERE enabled=1`)
+2. Auto-detects source type from URL:
    - `earthcam://key` → EarthCam with token refresh
    - `youtube.com/...` → YouTube via yt-dlp
    - `rtsp://...` → RTSP stream
    - `*.m3u8` → HLS stream
-4. Spawns `pipeline_unified.py` subprocess per camera
-5. Logs: `/tmp/trio_pipe_{camera_id}.log`
+3. Spawns `pipeline_unified.py` subprocess per camera
+4. Logs: `/tmp/trio_pipe_{camera_id}.log`
 
-## Camera Ownership (Tenant Model)
+## Camera Streaming (NAT cameras)
 
-```sql
--- cameras table
-ALTER TABLE cameras ADD COLUMN tenant TEXT;
-CREATE INDEX idx_cameras_tenant ON cameras(tenant);
+For cameras behind NAT (no public IP), use HTTP video relay via Cloudflare tunnel:
 
--- users table (better-auth)
--- user.tenant = 't_{user_id_prefix}' (auto-generated on sign-up)
+```
+Camera (LAN) → User's CLI (ffmpeg) → HTTP POST MPEGTS → trio-relay.machinefi.com → cortex
 ```
 
-- Each user belongs to a tenant (auto-created, unique per user)
-- Each camera belongs to a tenant
-- Frontend scopes ALL queries by tenant
-- Cortex processes all enabled cameras regardless of tenant
+Tested: 7+ hours continuous streaming, 1.4GB transferred, zero errors.
+See `docs/camera-relay-test.md` for details.
 
 ## Useful Commands
 
@@ -180,17 +206,30 @@ CREATE INDEX idx_cameras_tenant ON cameras(tenant);
 # Deploy (manual)
 gh workflow run deploy --repo machinefi/trio-cortex
 
-# Check GPU server health
-ssh -p <port> <user>@<host> "curl -sf http://127.0.0.1:11565/health"
+# Deploy code only (no restart)
+gh workflow run deploy --repo machinefi/trio-cortex -f restart_api=false
+
+# SSH to GPU server
+ssh -p 17678 root@ssh8.vast.ai
+
+# Check health via tunnel
+curl https://trio-relay.machinefi.com/health
 
 # View pipeline logs
-ssh -p <port> <user>@<host> "tail -f /tmp/trio_pipe_cam_*.log"
+ssh -p 17678 root@ssh8.vast.ai "tail -f /tmp/trio_pipe_cam_*.log"
 
 # Check running pipelines
-ssh -p <port> <user>@<host> "ps aux | grep pipeline_unified"
+ssh -p 17678 root@ssh8.vast.ai "ps aux | grep pipeline_unified | grep -v grep"
+
+# Check GPU usage
+ssh -p 17678 root@ssh8.vast.ai "nvidia-smi"
+
+# Manual restart (on server)
+DATABASE_URL='...' bash /workspace/trio-cortex/deploy/start.sh          # full start
+DATABASE_URL='...' bash /workspace/trio-cortex/deploy/start.sh restart  # keep VLM warm
 
 # Local dev
-python -m api.server          # starts server + auto-starts pipelines
+python -m api.server
 ```
 
 ## Frontend Deployment (Northflank)
@@ -199,33 +238,13 @@ Frontend is a separate repo (`machinefi/trio-frontend`) deployed on Northflank.
 
 - **Domain**: https://trioai.machinefi.com
 - **Auth**: GitHub + Google OAuth (machinefi org apps)
-- **Database**: Same Neon PG as cortex
+- **Database**: Same Hetzner PG as cortex
 - **LLM**: IoTeX AI Gateway (gemini-2.5-flash)
-- **Build**: Docker (pnpm)
 - **CD**: Auto-deploy on push to main
-
-### Northflank env vars
-
-| Var | Value |
-|-----|-------|
-| `DATABASE_URL` | Neon PG connection string |
-| `BETTER_AUTH_SECRET` | Auth signing secret |
-| `BETTER_AUTH_URL` | `https://trioai.machinefi.com` |
-| `NEXT_PUBLIC_WEBSITE_URL` | `https://trioai.machinefi.com` |
-| `GITHUB_CLIENT_ID` | OAuth app (machinefi org) |
-| `GITHUB_CLIENT_SECRET` | OAuth secret |
-| `GOOGLE_CLIENT_ID` | Google OAuth |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth |
-| `LLM_BASE_URL` | `https://gateway.iotex.ai/v1` |
-| `LLM_API_KEY` | IoTeX gateway key |
-| `LLM_MODEL` | `gemini-2.5-flash` |
-| `POLAR_ACCESS_TOKEN` | Billing (Polar) |
-
-Manage via Northflank CLI:
-```bash
-northflank update service runtime-environment --projectId trio --serviceId trio-frontend -i '{"runtimeEnvironment": {...}}'
-```
 
 ### DNS
 
-`trioai.machinefi.com` → CNAME → `trioai.machinefi.com.core-dhtz.dns.northflank.app` (Cloudflare DNS, no proxy)
+| Domain | Points to | Purpose |
+|--------|-----------|---------|
+| `trioai.machinefi.com` | Northflank | Frontend |
+| `trio-relay.machinefi.com` | Cloudflare tunnel → Vast.ai | Cortex API + video relay |
