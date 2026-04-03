@@ -13,7 +13,7 @@ if [ "${1:-}" = "restart" ]; then
 fi
 
 export PYTHONPATH=/workspace/trio-core/src:/workspace/trio-cortex
-export DATABASE_URL="${DATABASE_URL:-postgresql://neondb_owner:npg_QYL9swxob4UC@ep-old-grass-amvg92zc-pooler.c-5.us-east-1.aws.neon.tech/neondb?sslmode=require}"
+export DATABASE_URL="${DATABASE_URL:-postgresql://postgres:MmrzkXOFg0ZPfxIPikto8jC3tsiKqrm@5.78.204.198:5432/postgres}"
 export VLM_API_BASE=http://localhost:11565/v1
 export VLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
 export CORS_ORIGINS="*"
