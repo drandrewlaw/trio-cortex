@@ -14,6 +14,10 @@ class MaxSessionsReached(StreamError):
     """Raised when max concurrent sessions limit is hit."""
 
 
+class CameraIngestConflict(StreamError):
+    """Raised when a camera already has an active inbound ingest."""
+
+
 class WHIPNegotiationError(StreamError):
     """WHIP SDP negotiation failed."""
 

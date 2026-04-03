@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -241,20 +242,133 @@ def test_analysis_job_ids_clear_when_pipeline_finishes(monkeypatch) -> None:
     asyncio.run(run())
 
 
-def test_startup_applies_patch_and_starts_reaper(monkeypatch) -> None:
+def test_ingest_http_mpegts_rejects_duplicate_camera(monkeypatch) -> None:
+    orchestrator, _manager, _bridge = make_orchestrator()
+
+    class FakeIngestProvider(FakeProvider):
+        def __init__(self, request, media_buffer, on_first_payload=None, idle_timeout_seconds=15.0):
+            del request
+            del idle_timeout_seconds
+            super().__init__("ingest://cam-1", media_buffer, None)
+            self._on_first_payload = on_first_payload
+
+        async def start(self):
+            self.started = True
+            if self._on_first_payload is not None:
+                self._on_first_payload()
+
+        async def wait(self):
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.HttpMpegtsIngestProvider",
+        FakeIngestProvider,
+    )
+
+    class FakeRequest:
+        async def stream(self):
+            yield b"\x47" * 188
+
+    async def run():
+        first = asyncio.create_task(orchestrator.ingest_http_mpegts("cam-1", FakeRequest()))
+        await asyncio.sleep(0)
+        with pytest.raises(Exception, match="active ingest"):
+            await orchestrator.ingest_http_mpegts("cam-1", FakeRequest())
+        await first
+
+    asyncio.run(run())
+
+
+def test_ingest_http_mpegts_attaches_and_detaches_analysis(monkeypatch) -> None:
+    orchestrator, manager, bridge = make_orchestrator()
+
+    class FakeIngestProvider(FakeProvider):
+        def __init__(self, request, media_buffer, on_first_payload=None, idle_timeout_seconds=15.0):
+            del request
+            del idle_timeout_seconds
+            super().__init__("ingest://cam-2", media_buffer, None)
+            self._on_first_payload = on_first_payload
+
+        async def start(self):
+            self.started = True
+            if self._on_first_payload is not None:
+                self._on_first_payload()
+
+        async def wait(self):
+            return None
+
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.HttpMpegtsIngestProvider",
+        FakeIngestProvider,
+    )
+
+    class FakeRequest:
+        async def stream(self):
+            yield b"\x47" * 188
+
+    async def run():
+        await orchestrator.ingest_http_mpegts("cam-2", FakeRequest())
+        sessions = manager.list_sessions()
+        assert sessions[0].metadata["camera_id"] == "cam-2"
+        assert bridge.attached == [(sessions[0].session_id, "cam-2")]
+        assert bridge.detached == [sessions[0].session_id]
+        assert sessions[0].state == SessionState.CLOSED
+
+    asyncio.run(run())
+
+
+def test_ingest_http_mpegts_logs_session_activation_and_close(monkeypatch, caplog) -> None:
     orchestrator, manager, _bridge = make_orchestrator()
+
+    class FakeIngestProvider(FakeProvider):
+        def __init__(self, request, media_buffer, on_first_payload=None, idle_timeout_seconds=15.0):
+            del request
+            del idle_timeout_seconds
+            super().__init__("ingest://cam-log", media_buffer, None)
+            self._on_first_payload = on_first_payload
+
+        async def start(self):
+            self.started = True
+            if self._on_first_payload is not None:
+                self._on_first_payload()
+
+        async def wait(self):
+            return None
+
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.HttpMpegtsIngestProvider",
+        FakeIngestProvider,
+    )
+
+    class FakeRequest:
+        async def stream(self):
+            yield b"\x47" * 188
+
+    with caplog.at_level(logging.INFO, logger="cortex.orchestrator.stream_orchestrator"):
+        asyncio.run(orchestrator.ingest_http_mpegts("cam-log", FakeRequest()))
+
+    session = manager.list_sessions()[0]
+    assert f"Created HTTP MPEG-TS ingest session {session.session_id} for camera cam-log" in caplog.text
+    assert f"Closed HTTP MPEG-TS ingest session {session.session_id} for camera cam-log" in caplog.text
+
+
+def test_startup_no_longer_initializes_whip_runtime(monkeypatch) -> None:
+    orchestrator, _manager, _bridge = make_orchestrator()
     called = {"patch": 0, "reaper": 0}
 
-    monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.apply_decoder_bypass", lambda: called.__setitem__("patch", called["patch"] + 1))
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.apply_decoder_bypass",
+        lambda: called.__setitem__("patch", called["patch"] + 1),
+    )
 
     async def fake_reaper(stream_manager, settings):
-        assert stream_manager is manager
+        del stream_manager, settings
         called["reaper"] += 1
 
     monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.start_orphan_reaper", fake_reaper)
 
     asyncio.run(orchestrator.startup())
-    assert called == {"patch": 1, "reaper": 1}
+    assert called == {"patch": 0, "reaper": 0}
 
 
 def test_shutdown_stops_all_sessions(monkeypatch) -> None:

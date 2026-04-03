@@ -14,6 +14,7 @@ Runs on port 8000.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import sys
@@ -175,7 +176,6 @@ def create_app() -> FastAPI:
         chat,
         entities,
         events,
-        ingest,
         stream,
         insights,
         intelligence,
@@ -199,22 +199,17 @@ def create_app() -> FastAPI:
     app.include_router(auto_alerts.router)
     app.include_router(chat.router)
     app.include_router(system_metrics.router)
-    app.include_router(ingest.router)
     app.include_router(stream.router)
+    if importlib.util.find_spec("trio_core") is not None:
+        from api.routers import inference
+
+        app.include_router(inference.router)
+    else:
+        logger.warning(
+            "trio_core not installed; skipping /api/inference routes so clients can fall back cleanly"
+        )
 
     register_stream_error_handlers(app)
-
-    # ── Include trio-core inference router (legacy, optional) ──────────────
-    # Only needed when trio-core is installed locally for backward compat.
-    try:
-        from trio_core.api.routers import inference
-        app.include_router(inference.router)
-        logger.info("Inference router (trio-core) registered")
-    except ImportError:
-        logger.warning(
-            "trio-core not installed — inference endpoints (/api/inference/*) "
-            "will not be available. Install trio-core to enable them."
-        )
 
     # ── Health endpoint ───────────────────────────────────────────────────
     @app.get("/health")

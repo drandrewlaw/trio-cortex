@@ -1,11 +1,13 @@
 """Stream module — multi-source video ingestion.
 
-Providers:
+Active providers:
   - RTSP (IP cameras)
   - FFmpeg HTTP/HLS (EarthCam, web streams)
   - YouTube Live
-  - WHIP/WebRTC (future)
-  - HTTPS POST (trio-edge ingest)
+  - HTTP MPEG-TS upload
+
+Legacy-only modules:
+  - WHIP/WebRTC
 
 Backward compat: `from cortex.stream import ContinuousStreamProcessor` still works.
 """

@@ -44,6 +44,8 @@ class EventStore:
         # chat_messages, alert_rules, alert_history may not exist yet)
         async with self._pg_pool.connection() as conn:
             await conn.execute("""
+                ALTER TABLE cameras ADD COLUMN IF NOT EXISTS tenant TEXT;
+                CREATE INDEX IF NOT EXISTS idx_cameras_tenant ON cameras(tenant);
                 CREATE TABLE IF NOT EXISTS chat_messages (
                     id TEXT PRIMARY KEY,
                     tenant TEXT NOT NULL,
@@ -287,7 +289,7 @@ class EventStore:
     async def list_cameras(self) -> list[dict]:
         self._ensure_pool()
         cols = ["id", "name", "source_url", "watch_condition", "intent",
-                "intent_config", "enabled", "created_at", "metadata_json"]
+                "intent_config", "enabled", "created_at", "metadata_json", "tenant"]
         async with self._pg_pool.connection() as conn:
             rows = await (await conn.execute(
                 f"SELECT {', '.join(cols)} FROM cameras ORDER BY created_at DESC"
@@ -301,12 +303,13 @@ class EventStore:
         async with self._pg_pool.connection() as conn:
             await conn.execute(
                 """INSERT INTO cameras (id, name, source_url, watch_condition, intent, intent_config,
-                                       enabled, created_at, metadata_json)
-                   VALUES (%s, %s, %s, %s, %s, %s, 1, %s, '{}')
+                                       enabled, created_at, metadata_json, tenant)
+                   VALUES (%s, %s, %s, %s, %s, %s, 1, %s, %s, %s)
                    ON CONFLICT (id) DO NOTHING""",
                 [cam_id, camera.get("name", ""), camera.get("source_url", ""),
                  camera.get("watch_condition", ""), camera.get("intent", ""),
-                 json.dumps(camera.get("intent_config", {})), now],
+                 json.dumps(camera.get("intent_config", {})), now,
+                 json.dumps(camera.get("metadata", {})), camera.get("tenant", "")],
             )
         return cam_id
 
@@ -742,6 +745,7 @@ def _row_to_camera(r: dict) -> dict:
         "enabled": bool(r.get("enabled")),
         "created_at": str(r.get("created_at", "")),
         "metadata": _safe_json(r.get("metadata_json")),
+        "tenant": str(r.get("tenant", "") or ""),
     }
 
 

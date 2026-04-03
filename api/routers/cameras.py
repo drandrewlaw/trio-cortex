@@ -18,93 +18,11 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import Response
 
 from api.console_models import CameraIn, CameraOut, IntentConfigOut, IntentRequest
+from api.routers.auth import get_tenant_from_request
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["console-cameras"])
-
-# ── Pipeline auto-start ──────────────────────────────────────────────────────
-
-_running_pipelines: dict[str, int] = {}  # camera_id -> PID
-
-
-def _detect_source_type(source_url: str) -> tuple[str, dict]:
-    """Auto-detect pipeline source type and args from URL.
-
-    Returns (source_type, extra_args) for pipeline_unified.py CLI.
-    """
-    url = source_url.lower()
-    if url.startswith("earthcam://"):
-        cam_key = source_url.split("://", 1)[1].strip()
-        if not cam_key:
-            raise ValueError("Empty EarthCam camera key in URL")
-        return "earthcam", {"--earthcam-id": cam_key}
-    elif "youtube.com/" in url or "youtu.be/" in url:
-        return "youtube", {"--youtube-url": source_url}
-    elif url.startswith("rtsp://"):
-        return "rtsp", {"--rtsp-url": source_url}
-    elif url.endswith(".m3u8") or "playlist" in url:
-        return "hls", {"--hls-url": source_url}
-    else:
-        # Default: try as RTSP
-        return "rtsp", {"--rtsp-url": source_url}
-
-
-def _start_pipeline_background(camera_id: str, camera_name: str, source_url: str):
-    """Start a pipeline process for a camera in the background."""
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    import re as _re
-    safe_id = _re.sub(r'[^a-zA-Z0-9_-]', '_', camera_id)
-    # Sanitize camera_name to prevent argparse injection
-    safe_name = _re.sub(r'[^a-zA-Z0-9_ -]', '', camera_name)[:100] or safe_id
-
-    # Don't start if already running
-    if camera_id in _running_pipelines:
-        pid = _running_pipelines[camera_id]
-        try:
-            os.kill(pid, 0)
-            logger.info("Pipeline for %s already running (PID %d)", camera_id, pid)
-            return
-        except OSError:
-            del _running_pipelines[camera_id]
-
-    python = sys.executable
-    cortex_dir = str(Path(__file__).resolve().parent.parent.parent)
-    pipeline_script = os.path.join(cortex_dir, "pipeline_unified.py")
-
-    if not os.path.exists(pipeline_script):
-        logger.warning("Pipeline script not found: %s", pipeline_script)
-        return
-
-    # Auto-detect source type from URL
-    source_type, extra_args = _detect_source_type(source_url)
-
-    cmd = [
-        python, pipeline_script,
-        "--source", source_type,
-        "--camera-id", camera_id,
-        "--camera-name", safe_name,
-        "--hours", "24",
-    ]
-    for k, v in extra_args.items():
-        cmd.extend([k, v])
-
-    log_file = f"/tmp/trio_pipe_{safe_id}.log"
-    with open(log_file, "w") as log_f:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=log_f,
-            stderr=subprocess.STDOUT,
-            env={**os.environ},
-            start_new_session=True,
-        )
-
-    _running_pipelines[camera_id] = proc.pid
-    logger.info("Started pipeline for %s [%s] (PID %d, log: %s)",
-                camera_id, source_type, proc.pid, log_file)
 
 
 # ── In-memory caches ─────────────────────────────────────────────────────────
@@ -225,10 +143,12 @@ async def list_cameras(request: Request):
     rows = await store.list_cameras()
 
     # Server-side tenant filtering
-    from api.routers.auth import get_camera_filter
-    camera_filter = get_camera_filter(request)
-    if camera_filter:
-        rows = [r for r in rows if any(kw in r["name"].lower() for kw in camera_filter)]
+    from api.routers.auth import get_tenant_camera_ids
+
+    allowed_ids = await get_tenant_camera_ids(request, store)
+    if allowed_ids is not None:
+        allowed_id_set = set(allowed_ids)
+        rows = [r for r in rows if r["id"] in allowed_id_set]
 
     # Get recent event counts per camera (last 24h, so demo data always shows)
     from datetime import datetime, timedelta, timezone
@@ -268,23 +188,14 @@ async def list_cameras(request: Request):
 async def create_camera(request: Request, body: CameraIn):
     """Register a new camera."""
     store = _get_store(request)
-    cam_id = await store.create_camera(body.model_dump())
+    camera_payload = body.model_dump()
+    camera_payload["tenant"] = get_tenant_from_request(request) or ""
+    cam_id = await store.create_camera(camera_payload)
     # Fetch back the created camera
     cameras = await store.list_cameras()
     cam = next((c for c in cameras if c["id"] == cam_id), None)
     if cam is None:
         raise HTTPException(500, "Failed to create camera")
-
-    # Auto-start pipeline for the new camera (background task)
-    from fastapi import BackgroundTasks
-    source_url = body.source_url
-    cam_name = body.name
-    if source_url:
-        try:
-            _start_pipeline_background(cam_id, cam_name, source_url)
-            logger.info("Auto-started pipeline for camera %s [%s]", cam_id, source_url[:50])
-        except Exception as e:
-            logger.warning("Failed to auto-start pipeline for %s: %s", cam_id, e)
 
     return CameraOut(**cam)
 
@@ -298,14 +209,6 @@ async def delete_camera(request: Request, camera_id: str):
         raise HTTPException(404, f"Camera {camera_id} not found")
     # Clean up cache
     _snapshot_cache.pop(camera_id, None)
-    # Stop pipeline if running
-    if camera_id in _running_pipelines:
-        pid = _running_pipelines.pop(camera_id)
-        try:
-            os.kill(pid, 15)  # SIGTERM
-            logger.info("Stopped pipeline for deleted camera %s (PID %d)", camera_id, pid)
-        except OSError:
-            pass
 
 
 DEFAULT_INTENT_CONFIG: dict = {

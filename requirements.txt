@@ -13,6 +13,7 @@ torchvision
 timm
 einops
 transformers
+accelerate
 aiosqlite
 httpx
 uvicorn

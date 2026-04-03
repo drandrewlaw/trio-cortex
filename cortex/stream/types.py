@@ -14,6 +14,7 @@ class ProviderType(str, Enum):
     WEBRTC = "webrtc"
     YOUTUBE = "youtube"
     RTSP = "rtsp"
+    HTTP_MPEGTS = "http_mpegts"
 
 
 class SessionState(str, Enum):

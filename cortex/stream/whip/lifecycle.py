@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+"""Legacy note:
+
+WHIP/WebRTC was the earlier public ingest path. Trio now uses camera-scoped
+HTTP MPEG-TS ingest for the active public upload interface because it works
+with simple outbound HTTP transport and NAT-friendly edge deployment.
+
+This module is retained only as legacy reference code and is not part of the active public ingest path.
+"""
+
 import asyncio
 import contextlib
 import importlib

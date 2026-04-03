@@ -33,7 +33,13 @@ def _get_vlm():
     if _vlm_engine is None:
         from trio_core.engine import TrioCore
         from trio_core.config import EngineConfig
+        # EngineConfig reads TRIO_MODEL; cortex conventionally uses VLM_MODEL.
+        # Bridge the two so either env var works.
+        import os as _os
+        if not _os.environ.get("TRIO_MODEL") and _os.environ.get("VLM_MODEL"):
+            _os.environ["TRIO_MODEL"] = _os.environ["VLM_MODEL"]
         config = EngineConfig()
+        logger.info("Loading VLM model: %s", config.model)
         _vlm_engine = TrioCore(config)
         _vlm_engine.load()
         logger.info("VLM loaded (shared): %s", config.model)

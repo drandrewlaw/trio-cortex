@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, Response
+import logging
 
+from fastapi import APIRouter, HTTPException, Request, Response
+from starlette.requests import ClientDisconnect
+
+from api.routers.auth import _decode_token, get_tenant_camera_ids
 from api.stream_models import AttachAnalysisRequest, CreateStreamSessionRequest, StreamSessionResponse
-from cortex.stream.exceptions import SessionNotFound
+from cortex.stream.exceptions import CameraIngestConflict, SessionNotFound
 from cortex.stream.types import ProviderType, SessionState
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
+logger = logging.getLogger(__name__)
 
 
 def _session_response(session) -> StreamSessionResponse:
@@ -60,90 +65,50 @@ async def stream_health(req: Request) -> dict[str, object]:
     }
 
 
-@router.post("/whip", status_code=201)
-async def whip_offer(request: Request) -> Response:
+async def _require_camera_ingest_access(request: Request, camera_id: str) -> None:
+    try:
+        _decode_token(request.headers.get("authorization"))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header") from exc
+
+    store = getattr(request.app.state, "event_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Event store not initialized")
+
+    cameras = await store.list_cameras()
+    if not any(cam["id"] == camera_id for cam in cameras):
+        raise HTTPException(status_code=404, detail=f"Camera {camera_id} not found")
+
+    allowed_ids = await get_tenant_camera_ids(request, store)
+    if allowed_ids is not None and camera_id not in allowed_ids:
+        raise HTTPException(status_code=403, detail=f"Camera {camera_id} not allowed for this token")
+
+
+@router.post("/ingest/{camera_id}", status_code=204)
+async def ingest_camera_stream(camera_id: str, request: Request) -> Response:
     content_type = request.headers.get("content-type", "").lower()
-    if "application/sdp" not in content_type:
-        raise HTTPException(status_code=400, detail="Content-Type must be application/sdp")
+    if "video/mp2t" not in content_type:
+        raise HTTPException(status_code=415, detail="Content-Type must be video/mp2t")
 
-    body = await request.body()
-    try:
-        sdp_offer = body.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise HTTPException(status_code=400, detail="SDP offer must be UTF-8") from exc
-
-    if not sdp_offer.strip():
-        raise HTTPException(status_code=400, detail="SDP offer body is empty")
-
-    try:
-        session, sdp_answer = await _orchestrator(request).create_whip_session(sdp_offer)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    settings = request.app.state.stream_settings
-    location = str(request.url_for("whip_session_status", session_id=session.session_id))
-    headers = {
-        "Location": location,
-        "ETag": f'"{session.session_id}"',
-        "Accept-Post": "application/sdp",
-    }
-    if settings.webrtc_stun_server:
-        headers["Link"] = f'<{settings.webrtc_stun_server}>; rel="ice-server"'
-    return Response(
-        content=sdp_answer,
-        status_code=201,
-        media_type="application/sdp",
-        headers=headers,
+    await _require_camera_ingest_access(request, camera_id)
+    client_host = request.client.host if request.client is not None else "unknown"
+    logger.info(
+        "Accepted HTTP MPEG-TS ingest request for camera %s from %s (content_type=%s)",
+        camera_id,
+        client_host,
+        content_type or "unknown",
     )
-
-
-@router.options("/whip")
-async def whip_options() -> Response:
-    return Response(
-        status_code=200,
-        headers={
-            "Accept-Post": "application/sdp",
-            "Allow": "OPTIONS, POST",
-        },
-    )
-
-
-@router.get("/whip/{session_id}", name="whip_session_status", response_model=StreamSessionResponse)
-async def whip_session_status(session_id: str, request: Request) -> StreamSessionResponse:
     try:
-        session = _orchestrator(request).get_session(session_id)
-    except SessionNotFound as exc:
-        raise HTTPException(status_code=404, detail="WHIP session not found") from exc
-    return _session_response(session)
+        await _orchestrator(request).ingest_http_mpegts(camera_id, request)
+    except CameraIngestConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (TimeoutError, ClientDisconnect):
+        # Idle timeout and abrupt client disconnect are normal ingest teardown paths.
+        pass
 
-
-@router.delete("/whip/{session_id}")
-async def whip_session_delete(session_id: str, request: Request) -> Response:
-    try:
-        await _orchestrator(request).stop_session(session_id)
-    except SessionNotFound:
-        return Response(status_code=404)
-    return Response(status_code=200)
-
-
-@router.patch("/whip/{session_id}")
-async def whip_session_patch(session_id: str, request: Request) -> Response:
-    try:
-        _orchestrator(request).get_session(session_id)
-    except SessionNotFound:
-        return Response(status_code=404)
-    return Response(status_code=405)
-
-
-@router.options("/whip/{session_id}")
-async def whip_session_options(session_id: str) -> Response:
-    del session_id
-    return Response(
-        status_code=200,
-        headers={
-            "Allow": "OPTIONS, GET, DELETE, PATCH",
-        },
-    )
+    return Response(status_code=204)
 
 
 @router.post("/sessions", status_code=201, response_model=StreamSessionResponse)

@@ -24,6 +24,7 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+.worktrees/
 
 # Logs
 *.log
@@ -47,3 +48,5 @@ models/
 *.onnx
 experiments/vlm_compare/results_*.json
 memory_store/*.json
+
+.codex

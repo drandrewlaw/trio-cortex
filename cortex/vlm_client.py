@@ -15,6 +15,7 @@ Config via env vars:
 from __future__ import annotations
 
 import base64
+import importlib.util
 import logging
 import os
 import re
@@ -26,9 +27,32 @@ logger = logging.getLogger("trio.vlm")
 
 # Config
 TRIO_INFERENCE_URL = os.environ.get("TRIO_INFERENCE_URL", "")
-VLM_API_BASE = os.environ.get("VLM_API_BASE", "http://localhost:8899/v1")
+VLM_API_BASE = os.environ.get("VLM_API_BASE", "")
 VLM_API_KEY = os.environ.get("VLM_API_KEY", "not-needed")
 VLM_MODEL = os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-8B-Instruct-4bit")
+
+
+def _has_local_trio_core() -> bool:
+    """Return True when local trio_core inference is importable in this environment."""
+    return importlib.util.find_spec("trio_core") is not None
+
+
+# When neither TRIO_INFERENCE_URL nor VLM_API_BASE is explicitly set, derive
+# the inference URL from the cortex server's own host/port.  This handles the
+# common case where the pipeline runs inside the cortex server process and
+# should call back into itself for VLM inference.
+if not TRIO_INFERENCE_URL and not VLM_API_BASE and _has_local_trio_core():
+    _host = os.environ.get("TRIO_HOST", "127.0.0.1")
+    _port = os.environ.get("TRIO_PORT", "8000")
+    # Bind-all address isn't routable; use loopback instead.
+    if _host == "0.0.0.0":
+        _host = "127.0.0.1"
+    TRIO_INFERENCE_URL = f"http://{_host}:{_port}"
+    logger.info("Auto-derived TRIO_INFERENCE_URL=%s from TRIO_HOST/TRIO_PORT", TRIO_INFERENCE_URL)
+
+# Fallback so the OpenAI path still has a usable base URL.
+if not VLM_API_BASE:
+    VLM_API_BASE = "http://localhost:8899/v1"
 
 
 def _use_trio_core() -> bool:

@@ -42,6 +42,57 @@ DB_PATH = os.environ.get("TRIO_DB_PATH",
 
 
 INFERENCE_URL = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
+VJEPA_PUBLIC_BASE_URL = "https://dl.fbaipublicfiles.com/vjepa2"
+VJEPA_HUB_CACHE_DIRNAME = "facebookresearch_vjepa2_main"
+VJEPA_REPO = "facebookresearch/vjepa2"
+VJEPA_MODEL = "vjepa2_1_vit_base_384"
+
+
+def _patch_cached_vjepa_hub_base_url(hub_root: Path | None = None) -> bool:
+    """Rewrite broken localhost checkpoint URLs in the cached torch-hub V-JEPA source."""
+    if hub_root is None:
+        import torch
+
+        hub_root = Path(torch.hub.get_dir())
+
+    backbones_path = hub_root / VJEPA_HUB_CACHE_DIRNAME / "src" / "hub" / "backbones.py"
+    if not backbones_path.exists():
+        return False
+
+    text = backbones_path.read_text()
+    broken = 'VJEPA_BASE_URL = "http://localhost:8300"'
+    fixed = f'VJEPA_BASE_URL = "{VJEPA_PUBLIC_BASE_URL}"'
+    if broken not in text:
+        return False
+
+    backbones_path.write_text(text.replace(broken, fixed))
+    return True
+
+
+def _load_vjepa2_from_torch_hub(hub_root: Path | None = None):
+    """Load V-JEPA from torch hub, patching the cached repo before retrying local load."""
+    torch_module = globals().get("torch")
+    if torch_module is None:
+        import torch as torch_module
+
+    if hub_root is None:
+        hub_root = Path(torch_module.hub.get_dir())
+
+    backbones_path = hub_root / VJEPA_HUB_CACHE_DIRNAME / "src" / "hub" / "backbones.py"
+    _patch_cached_vjepa_hub_base_url(hub_root)
+    try:
+        return torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, source="local")
+    except Exception:
+        if backbones_path.exists():
+            raise
+
+    try:
+        torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, force_reload=False)
+    except Exception:
+        pass
+
+    _patch_cached_vjepa_hub_base_url(hub_root)
+    return torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, source="local")
 
 
 class UnifiedPipeline:
@@ -111,10 +162,7 @@ class UnifiedPipeline:
                 _device = "cpu"
             self._vjepa_device = _device
             # Try local cache first (offline), fallback to GitHub download
-            try:
-                encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', source='local')
-            except Exception:
-                encoder, _predictor = torch.hub.load('facebookresearch/vjepa2', 'vjepa2_1_vit_base_384', force_reload=False)
+            encoder, _predictor = _load_vjepa2_from_torch_hub()
             self.vjepa_encoder = encoder.to(_device).eval()
             # Predictor uses mask-based API (training objective), not suitable for direct temporal prediction.
             # Instead we use exponential moving average on encoder vectors for temporal prediction.
@@ -183,6 +231,7 @@ class UnifiedPipeline:
                 for candidate in [
                     Path(__file__).parent / "models" / "yolov10n" / "onnx" / "model.onnx",
                     Path(__file__).parent.parent / "trio-core" / "models" / "yolov10n" / "onnx" / "model.onnx",
+                    Path(__file__).parent.parent / "trio-edge" / "models" / "yolov10n" / "onnx" / "model.onnx",
                 ]:
                     if candidate.exists():
                         model_path = str(candidate)
@@ -507,8 +556,9 @@ class UnifiedPipeline:
         now_str = datetime.now().strftime("%H:%M:%S")
 
         # Layer 1: Detect (cheap — YOLO via trio-core API, ~100ms)
+        # Run in thread to avoid blocking the event loop (self-HTTP deadlock)
         with m.measure("yolo"):
-            yolo = self.detect(frame_bgr)
+            yolo = await asyncio.to_thread(self.detect, frame_bgr)
         people = yolo["people_count"]
         vehicles = yolo["vehicle_count"]
         current = (people, vehicles)
@@ -663,8 +713,9 @@ class UnifiedPipeline:
                 known_state += " Focus on what is NEW, DIFFERENT, or UNUSUAL — not the background."
             vlm_context += known_state
 
+        # Run in thread to avoid blocking the event loop (self-HTTP deadlock)
         with m.measure("vlm"):
-            desc, entities = self.describe(frame_bgr, crops, vlm_context)
+            desc, entities = await asyncio.to_thread(self.describe, frame_bgr, crops, vlm_context)
         # Reject degenerate VLM output (repeated chars, gibberish)
         if desc and len(set(desc.strip()[:50])) <= 3:
             logger.warning("VLM degenerate output detected, skipping: %s", desc[:30])

@@ -92,16 +92,23 @@ def _lookup_session(token: str) -> dict | None:
                 (token,),
             ).fetchone()
     except ImportError:
-        # Using single connection fallback
-        row = pool.execute(
-            """
-            SELECT u.id, u.name, u.email, u.role, u.tenant, u.company
-            FROM session s
-            JOIN "user" u ON s."userId" = u.id
-            WHERE s.token = %s AND s."expiresAt" > NOW()
-            """,
-            (token,),
-        ).fetchone()
+        try:
+            # Using single connection fallback
+            row = pool.execute(
+                """
+                SELECT u.id, u.name, u.email, u.role, u.tenant, u.company
+                FROM session s
+                JOIN "user" u ON s."userId" = u.id
+                WHERE s.token = %s AND s."expiresAt" > NOW()
+                """,
+                (token,),
+            ).fetchone()
+        except Exception as exc:
+            logger.warning("Auth: session lookup failed, falling back to demo auth: %s", exc)
+            return None
+    except Exception as exc:
+        logger.warning("Auth: session lookup failed, falling back to demo auth: %s", exc)
+        return None
 
     if not row:
         # Evict stale cache entry
@@ -322,7 +329,11 @@ def _verify_token(token: str) -> tuple[str, str, dict]:
     Returns (username, tenant, user_dict).
     """
     # 1. Try better-auth session token (PG lookup)
-    pg_user = _lookup_session(token)
+    try:
+        pg_user = _lookup_session(token)
+    except Exception as exc:
+        logger.warning("Auth: session lookup crashed, falling back to demo auth: %s", exc)
+        pg_user = None
     if pg_user:
         username = pg_user["email"].split("@")[0] if pg_user["email"] else pg_user["name"]
         return username, pg_user["tenant"], {
