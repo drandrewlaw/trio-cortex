@@ -107,20 +107,49 @@ async def lifespan(app: FastAPI):
 
     # ── Auto-start pipelines for all enabled cameras ─────────────────────
     try:
-        # Clear stale PID tracking from previous server run
-        from api.routers.cameras import _running_pipelines
-        _running_pipelines.clear()
+        import subprocess
+        import re as _re
 
-        from api.routers.cameras import _start_pipeline_background
         cameras = await store.list_cameras()
         started = 0
         for cam in cameras:
-            if cam.get("enabled", True) and cam.get("source_url"):
-                try:
-                    _start_pipeline_background(cam["id"], cam.get("name", cam["id"]), cam["source_url"])
-                    started += 1
-                except Exception as e:
-                    logger.warning("Failed to auto-start pipeline for %s: %s", cam["id"], e)
+            if not cam.get("enabled", True) or not cam.get("source_url"):
+                continue
+
+            cam_id = cam["id"]
+            cam_name = cam.get("name", cam_id)
+            source_url = cam["source_url"]
+            safe_id = _re.sub(r'[^a-zA-Z0-9_-]', '_', cam_id)
+
+            # Detect source type from URL
+            if source_url.startswith("earthcam://"):
+                earthcam_key = source_url.replace("earthcam://", "")
+                cmd = [sys.executable, "pipeline_unified.py",
+                       "--source", "earthcam", "--earthcam-id", earthcam_key,
+                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+            elif "youtube.com" in source_url or "youtu.be" in source_url:
+                cmd = [sys.executable, "pipeline_unified.py",
+                       "--source", "youtube", "--youtube-url", source_url,
+                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+            elif source_url.endswith(".m3u8") or source_url.startswith("http"):
+                cmd = [sys.executable, "pipeline_unified.py",
+                       "--source", "hls", "--hls-url", source_url,
+                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+            elif source_url.startswith("rtsp://"):
+                cmd = [sys.executable, "pipeline_unified.py",
+                       "--source", "rtsp", "--rtsp-url", source_url,
+                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+            else:
+                logger.warning("Unknown source type for %s: %s", cam_id, source_url[:50])
+                continue
+
+            log_file = f"/tmp/trio_pipe_{safe_id}.log"
+            with open(log_file, "w") as log_f:
+                proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)
+            logger.info("Started pipeline for %s [%s] (PID %d, log: %s)",
+                        cam_id, source_url[:30], proc.pid, log_file)
+            started += 1
+
         if started:
             logger.info("Auto-started %d pipeline(s) on server boot", started)
     except Exception:
