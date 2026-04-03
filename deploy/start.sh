@@ -7,12 +7,37 @@
 #   bash deploy/start.sh restart  # restart cortex + pipelines only (keeps trio-core warm)
 set -e
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+WORKSPACE_ROOT=${WORKSPACE_ROOT:-/workspace}
+TRIO_CORE_DIR=${TRIO_CORE_DIR:-$WORKSPACE_ROOT/trio-core}
+TRIO_CORTEX_DIR=${TRIO_CORTEX_DIR:-$WORKSPACE_ROOT/trio-cortex}
+PY=${PYTHON_BIN:-/opt/conda/bin/python3}
+GUARD_PYTHON_BIN=${GUARD_PYTHON_BIN:-python3}
+VLM_LOG_FILE=${VLM_LOG_FILE:-/tmp/vlm.log}
+CORTEX_LOG_FILE=${CORTEX_LOG_FILE:-/tmp/cortex.log}
+STARTUP_WAIT_SECONDS=${STARTUP_WAIT_SECONDS:-0}
+CORTEX_HEALTH_TIMEOUT_SECONDS=${CORTEX_HEALTH_TIMEOUT_SECONDS:-15}
+CORTEX_HEALTH_POLL_SECONDS=${CORTEX_HEALTH_POLL_SECONDS:-1}
+CORTEX_HEALTH_REQUEST_TIMEOUT_SECONDS=${CORTEX_HEALTH_REQUEST_TIMEOUT_SECONDS:-1}
+
+cleanup_cortex_runtime() {
+    local pid="${1:-}"
+
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    fi
+
+    pkill -f "pipeline_unified" 2>/dev/null || true
+    pkill -f "api.server" 2>/dev/null || true
+}
+
 RESTART_ONLY=false
 if [ "${1:-}" = "restart" ]; then
     RESTART_ONLY=true
 fi
 
-export PYTHONPATH=/workspace/trio-core/src:/workspace/trio-cortex
+export PYTHONPATH="$TRIO_CORE_DIR/src:$TRIO_CORTEX_DIR"
 if [ -z "$DATABASE_URL" ]; then
     echo "ERROR: DATABASE_URL not set. Pass it via env or .env file."
     exit 1
@@ -22,9 +47,6 @@ export VLM_API_BASE=http://localhost:11565/v1
 export VLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
 export CORS_ORIGINS="*"
 export TRIO_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
-
-PY=/opt/conda/bin/python3
-
 # ── Trio-core (VLM + YOLO server) ──────────────────────────────────────
 if $RESTART_ONLY; then
     # Check if trio-core is alive
@@ -41,33 +63,43 @@ if ! $RESTART_ONLY; then
     pkill -f "uvicorn.*11565" 2>/dev/null || true
     sleep 2
 
-    cd /workspace/trio-core
+    cd "$TRIO_CORE_DIR"
     nohup $PY -c "
 from trio_core.api.server import create_app
 import uvicorn
 uvicorn.run(create_app(), host='0.0.0.0', port=11565)
-" > /tmp/vlm.log 2>&1 &
+" > "$VLM_LOG_FILE" 2>&1 &
     echo "Trio-core PID: $!"
 fi
 
 # ── Kill old cortex API + its pipelines ─────────────────────────────────
-pkill -f "pipeline_unified" 2>/dev/null || true
-pkill -f "python3 -m api.server" 2>/dev/null || true
+cleanup_cortex_runtime
 sleep 3
 
-cd /workspace/trio-cortex
-nohup $PY -m api.server > /tmp/cortex.log 2>&1 &
-echo "Cortex API PID: $!"
+cd "$TRIO_CORTEX_DIR"
+nohup $PY -m api.server > "$CORTEX_LOG_FILE" 2>&1 &
+CORTEX_PID=$!
+echo "Cortex API PID: $CORTEX_PID"
 
 # ── Wait and verify ─────────────────────────────────────────────────────
 echo "Waiting for startup..."
-sleep 15
+sleep "$STARTUP_WAIT_SECONDS"
 
 echo "=== VLM ==="
 curl -sf http://127.0.0.1:11565/health 2>/dev/null || echo "Still loading (model takes ~30s)"
 echo ""
 echo "=== Cortex ==="
-curl -sf http://127.0.0.1:8000/health 2>/dev/null || echo "Still loading"
+if ! "$GUARD_PYTHON_BIN" "$SCRIPT_DIR/startup_guard.py" \
+    --pid "$CORTEX_PID" \
+    --url http://127.0.0.1:8000/health \
+    --service-name Cortex \
+    --log-file "$CORTEX_LOG_FILE" \
+    --timeout-seconds "$CORTEX_HEALTH_TIMEOUT_SECONDS" \
+    --poll-interval-seconds "$CORTEX_HEALTH_POLL_SECONDS" \
+    --request-timeout-seconds "$CORTEX_HEALTH_REQUEST_TIMEOUT_SECONDS"; then
+    cleanup_cortex_runtime "$CORTEX_PID"
+    exit 1
+fi
 echo ""
 echo "=== Pipelines ==="
 ps aux | grep pipeline_unified | grep -v grep | wc -l | xargs echo "Running:"
