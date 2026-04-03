@@ -5,7 +5,7 @@ class StreamSettings(BaseSettings):
     stream_max_sessions: int = 10
     stream_buffer_max_seconds: float = 15.0
     stream_buffer_max_bytes: int = 8_000_000
-    stream_ingest_idle_timeout_seconds: float = 15.0
+    stream_ingest_idle_timeout_seconds: float = 300.0
     stream_orphan_grace_seconds: int = 30
     stream_retry_max_attempts: int = 3
     stream_frame_read_timeout_seconds: float = 10.0
