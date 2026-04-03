@@ -2,10 +2,12 @@
 
 Validates better-auth session tokens from the shared PostgreSQL database.
 Falls back to demo users for local development without a database.
+Supports X-API-Key header for programmatic / camera relay access.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -243,6 +245,73 @@ router = APIRouter(tags=["console-auth"])
 
 
 # ---------------------------------------------------------------------------
+# API Key validation (X-API-Key header)
+# ---------------------------------------------------------------------------
+
+# Cache: key_hash -> (record, expire_ts)
+_api_key_cache: dict[str, tuple[dict, float]] = {}
+_API_KEY_CACHE_TTL = 120  # seconds
+
+
+def _hash_api_key(raw_key: str) -> str:
+    """SHA-256 hash an API key for lookup."""
+    return hashlib.sha256(raw_key.encode()).hexdigest()
+
+
+def _lookup_api_key(raw_key: str) -> dict | None:
+    """Validate an API key against the api_keys table in PG.
+
+    Returns dict with id, user_id, tenant, enabled or None.
+    """
+    key_hash = _hash_api_key(raw_key)
+
+    cached = _api_key_cache.get(key_hash)
+    if cached and cached[1] > time.time():
+        return cached[0]
+
+    pool = _get_pg_pool()
+    if pool is None:
+        return None
+
+    try:
+        import psycopg_pool as _  # noqa: F401
+        with pool.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT id, user_id, tenant, enabled
+                FROM api_keys WHERE key_hash = %s
+                """,
+                (key_hash,),
+            ).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE api_keys SET last_used_at = NOW() WHERE id = %s",
+                    (row[0],),
+                )
+    except ImportError:
+        row = pool.execute(
+            "SELECT id, user_id, tenant, enabled FROM api_keys WHERE key_hash = %s",
+            (key_hash,),
+        ).fetchone()
+        if row:
+            pool.execute("UPDATE api_keys SET last_used_at = NOW() WHERE id = %s", (row[0],))
+
+    if not row:
+        _api_key_cache.pop(key_hash, None)
+        return None
+
+    record = {
+        "id": row[0],
+        "user_id": row[1],
+        "tenant": row[2],
+        "enabled": row[3],
+    }
+
+    _api_key_cache[key_hash] = (record, time.time() + _API_KEY_CACHE_TTL)
+    return record
+
+
+# ---------------------------------------------------------------------------
 # Token verification (unified)
 # ---------------------------------------------------------------------------
 
@@ -291,8 +360,27 @@ def _verify_token(token: str) -> tuple[str, str, dict]:
     raise HTTPException(401, "Invalid or expired session token")
 
 
-def _decode_token(authorization: str | None) -> tuple[str, dict]:
-    """Decode a Bearer token and return (username, user_record)."""
+def _decode_token(authorization: str | None, api_key: str | None = None) -> tuple[str, dict]:
+    """Decode auth credentials and return (username, user_record).
+
+    Checks X-API-Key first, then Bearer token.
+    """
+    # 1. Try API key
+    if api_key:
+        record = _lookup_api_key(api_key)
+        if record and record["enabled"]:
+            return f"apikey:{record['id']}", {
+                "id": record["user_id"],
+                "password": "",
+                "tenant": record["tenant"],
+                "display_name": f"API Key ({record['id']})",
+                "role": "api_key",
+                "company": "",
+            }
+        if record and not record["enabled"]:
+            raise HTTPException(403, "API key is disabled")
+
+    # 2. Try Bearer token
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing or invalid Authorization header")
     token = authorization[len("Bearer "):]
@@ -301,7 +389,15 @@ def _decode_token(authorization: str | None) -> tuple[str, dict]:
 
 
 def get_tenant_from_request(request) -> str | None:
-    """Extract tenant name from request Authorization header. Returns None if no auth."""
+    """Extract tenant name from request headers. Checks X-API-Key first, then Bearer."""
+    # Try API key
+    api_key = request.headers.get("x-api-key", "")
+    if api_key:
+        record = _lookup_api_key(api_key)
+        if record and record["enabled"]:
+            return record["tenant"]
+
+    # Try Bearer token
     auth = request.headers.get("authorization", "")
     if not auth.startswith("Bearer "):
         return None
@@ -409,9 +505,12 @@ async def login(body: LoginRequest):
 
 
 @router.get("/api/auth/me", response_model=UserInfo)
-async def get_me(authorization: str | None = Header(None)):
-    """Return current user info from token."""
-    username, user = _decode_token(authorization)
+async def get_me(
+    authorization: str | None = Header(None),
+    x_api_key: str | None = Header(None),
+):
+    """Return current user info from token or API key."""
+    username, user = _decode_token(authorization, x_api_key)
     return UserInfo(
         username=username,
         tenant=user["tenant"],
@@ -427,8 +526,11 @@ async def logout():
 
 
 @router.get("/api/auth/config")
-async def get_tenant_config(authorization: str | None = Header(None)):
+async def get_tenant_config(
+    authorization: str | None = Header(None),
+    x_api_key: str | None = Header(None),
+):
     """Return tenant-specific configuration for the current user."""
-    _username, user = _decode_token(authorization)
+    _username, user = _decode_token(authorization, x_api_key)
     config = TENANT_CONFIG.get(user["tenant"], TENANT_CONFIG["general"])
     return config

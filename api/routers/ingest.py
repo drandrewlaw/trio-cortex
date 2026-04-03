@@ -3,6 +3,7 @@
 Endpoints:
   POST /api/stream/ingest — receive a JPEG frame from edge
   POST /api/stream/heartbeat — edge device keepalive
+  POST /api/stream/relay — receive raw MPEGTS binary via HTTP POST (camera relay)
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
+
+from api.routers.auth import _lookup_api_key
 
 logger = logging.getLogger("trio.ingest")
 
@@ -120,3 +123,55 @@ async def get_snapshot(camera_id: str):
         raise HTTPException(404, "No frame available")
     from fastapi.responses import Response
     return Response(content=jpeg, media_type="image/jpeg")
+
+
+# ---------------------------------------------------------------------------
+# Camera Relay — raw MPEGTS binary via HTTP POST
+# ---------------------------------------------------------------------------
+
+# Relay buffer: per-camera accumulated MPEGTS chunks
+_relay_dir = Path(__file__).parent.parent.parent / "data" / "relay"
+
+
+@router.post("/relay")
+async def relay_ingest(
+    request: Request,
+    x_api_key: str | None = Header(None),
+    camera_id: str = "default",
+):
+    """Receive raw MPEGTS binary from camera relay (via Cloudflare tunnel).
+
+    Auth via X-API-Key header. Writes chunks to data/relay/{camera_id}/.
+    """
+    if not x_api_key:
+        raise HTTPException(401, "X-API-Key header required")
+
+    record = _lookup_api_key(x_api_key)
+    if not record:
+        raise HTTPException(401, "Invalid API key")
+    if not record["enabled"]:
+        raise HTTPException(403, "API key is disabled")
+
+    body = await request.body()
+    if len(body) < 188:  # MPEGTS packet = 188 bytes
+        raise HTTPException(400, "Payload too small")
+
+    # Save chunk to disk
+    cam_dir = _relay_dir / record["tenant"] / camera_id
+    cam_dir.mkdir(parents=True, exist_ok=True)
+    ts = int(time.time() * 1000)
+    chunk_path = cam_dir / f"{ts}.ts"
+    with open(chunk_path, "wb") as f:
+        f.write(body)
+
+    # Also maintain a rolling latest.ts for pipeline consumption
+    latest_path = cam_dir / "latest.ts"
+    with open(latest_path, "wb") as f:
+        f.write(body)
+
+    logger.info(
+        "Relay %s/%s: %d bytes from tenant=%s",
+        camera_id, ts, len(body), record["tenant"],
+    )
+
+    return {"status": "ok", "bytes": len(body), "camera_id": camera_id}
