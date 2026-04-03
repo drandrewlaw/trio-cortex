@@ -166,7 +166,9 @@ def test_migration_adds_session_id_column_to_observations(tmp_path) -> None:
     assert "session_id" in columns
 
 
-def test_pg_bootstrap_always_ensures_stream_session_schema(monkeypatch) -> None:
+def test_pg_bootstrap_ensures_pgvector_extension(monkeypatch) -> None:
+    """_ensure_tables_pg() only ensures the pgvector extension.
+    Table DDL is managed by yoyo-migrations."""
     executed = []
 
     class FakeCursor:
@@ -197,8 +199,8 @@ def test_pg_bootstrap_always_ensures_stream_session_schema(monkeypatch) -> None:
 
     db._ensure_tables_pg()
 
-    assert any("CREATE TABLE IF NOT EXISTS stream_sessions" in sql for sql in executed)
-    assert any("ALTER TABLE observations ADD COLUMN IF NOT EXISTS session_id TEXT" in sql for sql in executed)
+    assert any("CREATE EXTENSION IF NOT EXISTS vector" in sql for sql in executed)
+    assert not any("CREATE TABLE" in sql for sql in executed)
     assert db._conn.committed is True
 
 
