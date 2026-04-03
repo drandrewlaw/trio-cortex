@@ -510,6 +510,9 @@ class UnifiedPipeline:
         self.stats["events_stored"] += 1
         logger.info("  Stored %s [%s] | %d total", eid, severity, self.stats["events_stored"])
 
+        # ── Alert rule evaluation (fire-and-forget to avoid blocking ingest) ──
+        asyncio.create_task(self._evaluate_alert_rules_async(eid, desc, jpeg))
+
         # Save memory every event (pipelines are lightweight now, disk writes are cheap)
         if self.stats["events_stored"] % 2 == 0 or self.stats["events_stored"] <= 5:
             self.memory.save()
@@ -518,6 +521,67 @@ class UnifiedPipeline:
                 logger.info("  PATTERNS (%d):", len(patterns))
                 for p in patterns:
                     logger.info("    [%s] %s", getattr(p, "type", p.get("type", "?") if isinstance(p, dict) else "?"), getattr(p, "description", p.get("description", "") if isinstance(p, dict) else str(p)))
+
+    # ── Alert rule evaluation (called after store) ──
+
+    async def _evaluate_alert_rules_async(self, event_id: str, description: str, jpeg: bytes):
+        """Wrapper to run sync alert evaluation in a thread, without blocking store()."""
+        try:
+            await asyncio.to_thread(self._evaluate_alert_rules, event_id, description, jpeg)
+        except Exception as e:
+            logger.warning("Alert rule evaluation error (non-fatal): %s", e)
+
+    def _evaluate_alert_rules(self, event_id: str, description: str, jpeg: bytes):
+        """Check event against enabled alert rules and send notifications."""
+        if not self.db:
+            return
+        from cortex.rule_evaluator import evaluate_rule
+        from cortex.notifier import send_notification, is_channel_configured
+
+        rules = self.db.list_enabled_alert_rules(camera_id=self.camera_id)
+        if not rules:
+            return
+
+        for rule in rules:
+            rule_id = rule["id"]
+            cooldown = rule.get("cooldown_s", 60)
+
+            # Cooldown check
+            if cooldown > 0:
+                recent = self.db.get_recent_alert_count(rule_id, cooldown)
+                if recent > 0:
+                    logger.debug("  Rule %s in cooldown (%d recent triggers)", rule_id, recent)
+                    continue
+
+            # Evaluate condition
+            if not evaluate_rule(rule["condition"], description):
+                continue
+
+            logger.info("  ALERT RULE MATCH: %s (%s)", rule["name"], rule_id)
+
+            # Send notifications for each configured channel
+            channels = rule.get("channels", [])
+            if not channels:
+                logger.debug("  Rule %s has no channels configured, skipping notification", rule_id)
+                continue
+
+            for channel in channels:
+                if not is_channel_configured(channel, db=self.db):
+                    logger.debug("  Channel %s not configured, skipping", channel)
+                    status = "skipped"
+                else:
+                    ok = send_notification(
+                        channel=channel,
+                        rule_name=rule["name"],
+                        event_desc=description,
+                        camera_name=self.camera_name,
+                        image_bytes=jpeg,
+                        db=self.db,
+                    )
+                    status = "sent" if ok else "failed"
+
+                # Record in alert_history
+                self.db.insert_alert_history(rule_id, event_id, channel, status)
 
     # ── Full pipeline: frame → detect → (changed?) → describe → remember → assess → store ──
 
