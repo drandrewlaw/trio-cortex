@@ -29,7 +29,7 @@ cleanup_cortex_runtime() {
     fi
 
     pkill -f "pipeline_unified" 2>/dev/null || true
-    pkill -f "api.server" 2>/dev/null || true
+    pkill -f "python3 -m api.server" 2>/dev/null || true
 }
 
 RESTART_ONLY=false
