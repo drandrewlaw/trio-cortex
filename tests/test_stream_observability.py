@@ -18,6 +18,9 @@ from cortex.stream.exceptions import (
 )
 from cortex.stream.manager import StreamManager
 from cortex.stream.metrics import reset_stream_metrics_for_tests
+import base64
+import hashlib
+import hmac
 
 
 class FakeProvider:
@@ -86,6 +89,16 @@ def make_app(*, stream_max_sessions: int = 10) -> FastAPI:
     return app
 
 
+def _demo_token(username: str = "test", tenant: str = "test", secret: str = "dev-secret") -> str:
+    payload = base64.b64encode(f"{username}:{tenant}".encode()).decode()
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{payload}.{sig}"
+
+
+def _auth_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {_demo_token()}"}
+
+
 @pytest.fixture(autouse=True)
 def reset_metrics() -> None:
     reset_stream_metrics_for_tests()
@@ -114,10 +127,12 @@ def test_stream_health_reflects_provider_counts_and_buffer_usage(monkeypatch) ->
         youtube = client.post(
             "/api/stream/sessions",
             json={"source_url": "https://youtube.com/watch?v=abc"},
+            headers=_auth_headers(),
         )
         rtsp = client.post(
             "/api/stream/sessions",
             json={"source_url": "rtsp://camera.example/live"},
+            headers=_auth_headers(),
         )
         youtube_id = youtube.json()["session_id"]
         rtsp_id = rtsp.json()["session_id"]
@@ -194,6 +209,7 @@ def test_metrics_increment_on_session_create_and_close(monkeypatch) -> None:
         created = client.post(
             "/api/stream/sessions",
             json={"source_url": "https://youtube.com/watch?v=abc"},
+            headers=_auth_headers(),
         )
         session_id = created.json()["session_id"]
         session = app.state.stream_manager.get_session(session_id)
@@ -216,7 +232,7 @@ def test_metrics_increment_on_session_create_and_close(monkeypatch) -> None:
             {"session_id": session_id},
         ) > 0.0
 
-        deleted = client.delete(f"/api/stream/sessions/{session_id}")
+        deleted = client.delete(f"/api/stream/sessions/{session_id}", headers=_auth_headers())
 
     assert deleted.status_code == 204
     assert _metric_value(
@@ -241,6 +257,7 @@ def test_failed_session_increments_failed_metrics(monkeypatch) -> None:
         response = client.post(
             "/api/stream/sessions",
             json={"source_url": "https://youtube.com/watch?v=abc"},
+            headers=_auth_headers(),
         )
 
     assert response.status_code == 502

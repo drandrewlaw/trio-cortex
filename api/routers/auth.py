@@ -13,7 +13,7 @@ import logging
 import os
 import time
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -408,6 +408,32 @@ def require_auth(
     return user
 
 
+def require_bearer_auth(
+    authorization: str | None = Header(None),
+    x_api_key: str | None = Header(None),
+) -> dict:
+    """Require a Bearer token and reject API-key-only access."""
+    if x_api_key and not authorization:
+        raise HTTPException(401, "This endpoint requires Authorization: Bearer")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing or invalid Authorization header")
+    _, user = _decode_token(authorization, None)
+    return user
+
+
+def require_api_key_auth(
+    authorization: str | None = Header(None),
+    x_api_key: str | None = Header(None),
+) -> dict:
+    """Require an API key and reject Bearer-only access."""
+    if authorization and not x_api_key:
+        raise HTTPException(401, "This endpoint requires X-API-Key")
+    if not x_api_key:
+        raise HTTPException(401, "Missing X-API-Key header")
+    _, user = _decode_token(None, x_api_key)
+    return user
+
+
 def get_tenant_from_request(request) -> str | None:
     """Extract tenant name from request headers. Checks X-API-Key first, then Bearer."""
     # Try API key
@@ -530,8 +556,13 @@ async def get_me(
     authorization: str | None = Header(None),
     x_api_key: str | None = Header(None),
 ):
-    """Return current user info from token or API key."""
-    username, user = _decode_token(authorization, x_api_key)
+    """Return current user info from token."""
+    if x_api_key and not authorization:
+        raise HTTPException(401, "This endpoint requires Authorization: Bearer")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing or invalid Authorization header")
+        
+    username, user = _decode_token(authorization, None)
     return UserInfo(
         username=username,
         tenant=user["tenant"],
@@ -548,10 +579,8 @@ async def logout():
 
 @router.get("/api/auth/config")
 async def get_tenant_config(
-    authorization: str | None = Header(None),
-    x_api_key: str | None = Header(None),
+    user: dict = Depends(require_bearer_auth),
 ):
     """Return tenant-specific configuration for the current user."""
-    _username, user = _decode_token(authorization, x_api_key)
     config = TENANT_CONFIG.get(user["tenant"], TENANT_CONFIG["general"])
     return config

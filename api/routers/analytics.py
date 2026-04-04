@@ -5,9 +5,10 @@ from __future__ import annotations
 import statistics
 from datetime import date, datetime
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from api.routers.auth import require_bearer_auth
 
-router = APIRouter(prefix="/api/analytics", tags=["console-analytics"])
+router = APIRouter(prefix="/api/analytics", tags=["console-analytics"], dependencies=[Depends(require_bearer_auth)])
 
 
 def _get_store(request: Request):

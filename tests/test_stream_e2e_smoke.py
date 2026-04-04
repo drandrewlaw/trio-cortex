@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 
 from fastapi.testclient import TestClient
 
@@ -40,6 +43,16 @@ async def fake_run_stream_session(pipeline, session) -> None:
     await asyncio.sleep(60)
 
 
+def _demo_token(username: str = "test", tenant: str = "test", secret: str = "dev-secret") -> str:
+    payload = base64.b64encode(f"{username}:{tenant}".encode()).decode()
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{payload}.{sig}"
+
+
+def _auth_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {_demo_token()}"}
+
+
 def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("TRIO_DB_PATH", str(tmp_path / "trio_cortex_smoke.db"))
     monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider)
@@ -55,6 +68,7 @@ def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> Non
         created = client.post(
             "/api/stream/sessions",
             json={"source_url": "https://youtube.com/watch?v=abc", "camera_id": "cam-smoke"},
+            headers=_auth_headers(),
         )
         assert created.status_code == 201
         created_body = created.json()
@@ -62,31 +76,32 @@ def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> Non
         assert created_body["state"] == "active"
         session_id = created_body["session_id"]
 
-        listed = client.get("/api/stream/sessions")
+        listed = client.get("/api/stream/sessions", headers=_auth_headers())
         assert listed.status_code == 200
         assert [item["session_id"] for item in listed.json()] == [session_id]
 
-        detail = client.get(f"/api/stream/sessions/{session_id}")
+        detail = client.get(f"/api/stream/sessions/{session_id}", headers=_auth_headers())
         assert detail.status_code == 200
         assert detail.json()["session_id"] == session_id
 
         attach = client.post(
             f"/api/stream/sessions/{session_id}/analyze",
             json={"camera_id": "cam-smoke"},
+            headers=_auth_headers(),
         )
         assert attach.status_code == 200
         assert attach.json() == {"attached": True, "pipeline_task_id": session_id}
         assert client.app.state.stream_orchestrator._bridge.is_attached(session_id) is True
 
-        detach = client.delete(f"/api/stream/sessions/{session_id}/analyze")
+        detach = client.delete(f"/api/stream/sessions/{session_id}/analyze", headers=_auth_headers())
         assert detach.status_code == 200
         assert detach.json() == {"detached": True}
         assert client.app.state.stream_orchestrator._bridge.is_attached(session_id) is False
 
-        deleted = client.delete(f"/api/stream/sessions/{session_id}")
+        deleted = client.delete(f"/api/stream/sessions/{session_id}", headers=_auth_headers())
         assert deleted.status_code == 204
 
-        closed = client.get(f"/api/stream/sessions/{session_id}")
+        closed = client.get(f"/api/stream/sessions/{session_id}", headers=_auth_headers())
         assert closed.status_code == 200
         assert closed.json()["state"] == "closed"
 

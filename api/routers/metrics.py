@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.metrics")
 
-router = APIRouter(prefix="/api/metrics", tags=["console-metrics"])
+router = APIRouter(prefix="/api/metrics", tags=["console-metrics"], dependencies=[Depends(require_bearer_auth)])
 
 
 def _get_store(request: Request):

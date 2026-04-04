@@ -55,9 +55,11 @@ def test_load_vjepa2_retries_after_populating_cold_cache(monkeypatch, tmp_path: 
     encoder, predictor = _load_vjepa2_from_torch_hub(hub_root)
 
     assert (encoder, predictor) == ("encoder", "predictor")
+    # First attempt (local) is skipped because backbones doesn't exist
+    # Second attempt (remote) is called with VJEPA_REPO
+    # Third attempt (local) is called with absolute local_repo_path
     assert calls == [
-        ("facebookresearch/vjepa2", "local"),
         ("facebookresearch/vjepa2", ""),
-        ("facebookresearch/vjepa2", "local"),
+        (str(hub_root / "facebookresearch_vjepa2_main"), "local"),
     ]
     assert "https://dl.fbaipublicfiles.com/vjepa2" in backbones.read_text()

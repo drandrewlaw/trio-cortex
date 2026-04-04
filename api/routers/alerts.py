@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from api.routers.auth import require_bearer_auth
 from pydantic import BaseModel, Field
 
-router = APIRouter(prefix="/api/alerts", tags=["console-alerts"])
+router = APIRouter(prefix="/api/alerts", tags=["console-alerts"], dependencies=[Depends(require_bearer_auth)])
 
 
 class AlertRuleIn(BaseModel):
