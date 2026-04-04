@@ -50,3 +50,4 @@ experiments/vlm_compare/results_*.json
 memory_store/*.json
 
 .codex
+.hypothesis/

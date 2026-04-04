@@ -6,12 +6,13 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+from api.routers.auth import require_bearer_auth
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("trio.console.chat")
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
+router = APIRouter(prefix="/api/chat", tags=["chat"], dependencies=[Depends(require_bearer_auth)])
 
 
 # ---------------------------------------------------------------------------

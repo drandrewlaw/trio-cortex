@@ -8,12 +8,13 @@ import logging
 import os
 from datetime import date
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, Response
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.report_export")
 
-router = APIRouter(prefix="/api/reports", tags=["console-reports"])
+router = APIRouter(prefix="/api/reports", tags=["console-reports"], dependencies=[Depends(require_bearer_auth)])
 
 
 def _get_store(request: Request):

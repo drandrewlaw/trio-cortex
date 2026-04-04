@@ -6,12 +6,13 @@ import logging
 import os
 from datetime import date
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.reports")
 
-router = APIRouter(prefix="/api/reports", tags=["console-reports"])
+router = APIRouter(prefix="/api/reports", tags=["console-reports"], dependencies=[Depends(require_bearer_auth)])
 
 GEMINI_MODEL = "gemini-2.0-flash"
 

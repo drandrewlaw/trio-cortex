@@ -8,11 +8,12 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.insights")
 
-router = APIRouter(prefix="/api/insights", tags=["insights"])
+router = APIRouter(prefix="/api/insights", tags=["insights"], dependencies=[Depends(require_bearer_auth)])
 
 GEMINI_MODEL = "gemini-2.0-flash"
 

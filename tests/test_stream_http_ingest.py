@@ -62,8 +62,8 @@ async def _forbidden_camera_ids(request, store):
 
 def test_post_ingest_requires_auth(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: (_ for _ in ()).throw(Exception("bad auth")),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: (_ for _ in ()).throw(Exception("bad auth")),
         raising=False,
     )
     monkeypatch.setattr(
@@ -80,12 +80,31 @@ def test_post_ingest_requires_auth(monkeypatch) -> None:
     assert response.status_code == 401
 
 
-def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(monkeypatch) -> None:
-    def raise_missing_auth_tables(token: str):
-        del token
-        raise RuntimeError('relation "session" does not exist')
+def test_post_ingest_rejects_bearer_auth(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "api.routers.stream.get_tenant_camera_ids",
+        _allowed_camera_ids,
+        raising=False,
+    )
+    with TestClient(make_app()) as client:
+        response = client.post(
+            "/api/stream/ingest/cam-1",
+            content=b"ts",
+            headers={
+                "Authorization": f"Bearer {_demo_token()}",
+                "Content-Type": "video/mp2t",
+            },
+        )
 
-    monkeypatch.setattr("api.routers.auth._lookup_session", raise_missing_auth_tables)
+    assert response.status_code == 401
+
+
+def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "test"},
+        raising=False,
+    )
     app = make_app(cameras=[{"id": "cam-1", "name": "Test Camera"}])
 
     with TestClient(app) as client:
@@ -93,7 +112,7 @@ def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(monkeypa
             "/api/stream/ingest/cam-1",
             content=b"\x47" * 188,
             headers={
-                "Authorization": f"Bearer {_demo_token()}",
+                "X-API-Key": "trio_test_key",
                 "Content-Type": "video/mp2t",
             },
         )
@@ -103,11 +122,11 @@ def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(monkeypa
 
 
 def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_match(monkeypatch) -> None:
-    def raise_missing_auth_tables(token: str):
-        del token
-        raise RuntimeError('relation "session" does not exist')
-
-    monkeypatch.setattr("api.routers.auth._lookup_session", raise_missing_auth_tables)
+    monkeypatch.setattr(
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "test"},
+        raising=False,
+    )
     app = make_app(cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}])
 
     with TestClient(app) as client:
@@ -115,7 +134,7 @@ def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_mat
             "/api/stream/ingest/cam-1",
             content=b"\x47" * 188,
             headers={
-                "Authorization": f"Bearer {_demo_token()}",
+                "X-API-Key": "trio_test_key",
                 "Content-Type": "video/mp2t",
             },
         )
@@ -126,8 +145,8 @@ def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_mat
 
 def test_post_ingest_rejects_wrong_content_type(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -139,15 +158,15 @@ def test_post_ingest_rejects_wrong_content_type(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"not-ts",
-            headers={"Authorization": "Bearer ok", "Content-Type": "text/plain"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "text/plain"},
         )
     assert response.status_code == 415
 
 
 def test_post_ingest_rejects_unknown_camera(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -159,15 +178,15 @@ def test_post_ingest_rejects_unknown_camera(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"ts",
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
     assert response.status_code == 404
 
 
 def test_post_ingest_rejects_forbidden_camera(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -179,15 +198,15 @@ def test_post_ingest_rejects_forbidden_camera(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"ts",
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
     assert response.status_code == 403
 
 
 def test_post_ingest_returns_conflict_for_duplicate_camera(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -201,15 +220,15 @@ def test_post_ingest_returns_conflict_for_duplicate_camera(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"ts",
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
     assert response.status_code == 409
 
 
 def test_post_ingest_streams_body_and_returns_204(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -222,7 +241,7 @@ def test_post_ingest_streams_body_and_returns_204(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"\x47" * 376,
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
     assert response.status_code == 204
     assert app.state.stream_orchestrator.calls == [("cam-1", b"\x47" * 376)]
@@ -230,8 +249,8 @@ def test_post_ingest_streams_body_and_returns_204(monkeypatch) -> None:
 
 def test_post_ingest_logs_request_acceptance(monkeypatch, caplog) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -246,7 +265,7 @@ def test_post_ingest_logs_request_acceptance(monkeypatch, caplog) -> None:
             response = client.post(
                 "/api/stream/ingest/cam-1",
                 content=b"\x47" * 188,
-                headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+                headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
             )
 
     assert response.status_code == 204
@@ -255,8 +274,8 @@ def test_post_ingest_logs_request_acceptance(monkeypatch, caplog) -> None:
 
 def test_post_ingest_accepts_streaming_chunked_body(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -274,7 +293,7 @@ def test_post_ingest_accepts_streaming_chunked_body(monkeypatch) -> None:
         with client.stream(
             "POST",
             "/api/stream/ingest/cam-1",
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
             content=body_chunks(),
         ) as response:
             assert response.status_code == 204
@@ -284,8 +303,8 @@ def test_post_ingest_accepts_streaming_chunked_body(monkeypatch) -> None:
 
 def test_post_ingest_suppresses_idle_timeout(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -304,7 +323,7 @@ def test_post_ingest_suppresses_idle_timeout(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"\x47" * 188,
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
 
     assert response.status_code == 204
@@ -312,8 +331,8 @@ def test_post_ingest_suppresses_idle_timeout(monkeypatch) -> None:
 
 def test_post_ingest_suppresses_client_disconnect(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.routers.stream._decode_token",
-        lambda auth: ("user", {"tenant": "home"}),
+        "api.routers.stream.require_api_key_auth",
+        lambda authorization, x_api_key: {"tenant": "home"},
         raising=False,
     )
     monkeypatch.setattr(
@@ -332,7 +351,7 @@ def test_post_ingest_suppresses_client_disconnect(monkeypatch) -> None:
         response = client.post(
             "/api/stream/ingest/cam-1",
             content=b"\x47" * 188,
-            headers={"Authorization": "Bearer ok", "Content-Type": "video/mp2t"},
+            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
 
     assert response.status_code == 204

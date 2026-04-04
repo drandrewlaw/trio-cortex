@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.requests import ClientDisconnect
 
-from api.routers.auth import _decode_token, get_tenant_camera_ids
+from api.routers.auth import _decode_token, require_auth, require_api_key_auth, get_tenant_camera_ids
 from api.stream_models import AttachAnalysisRequest, CreateStreamSessionRequest, StreamSessionResponse
 from cortex.stream.exceptions import CameraIngestConflict, SessionNotFound
 from cortex.stream.types import ProviderType, SessionState
@@ -67,11 +67,14 @@ async def stream_health(req: Request) -> dict[str, object]:
 
 async def _require_camera_ingest_access(request: Request, camera_id: str) -> None:
     try:
-        _decode_token(request.headers.get("authorization"))
+        require_api_key_auth(
+            request.headers.get("authorization"),
+            request.headers.get("x-api-key"),
+        )
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header") from exc
+        raise HTTPException(status_code=401, detail="Missing or invalid X-API-Key header") from exc
 
     store = getattr(request.app.state, "event_store", None)
     if store is None:
@@ -115,6 +118,7 @@ async def ingest_camera_stream(camera_id: str, request: Request) -> Response:
 async def create_stream_session(
     request: CreateStreamSessionRequest,
     req: Request,
+    _user: dict = Depends(require_auth),
 ) -> StreamSessionResponse:
     try:
         provider_type = (
@@ -135,12 +139,16 @@ async def create_stream_session(
 
 
 @router.get("/sessions", response_model=list[StreamSessionResponse])
-async def list_stream_sessions(req: Request) -> list[StreamSessionResponse]:
+async def list_stream_sessions(req: Request, _user: dict = Depends(require_auth)) -> list[StreamSessionResponse]:
     return [_session_response(session) for session in _orchestrator(req).list_sessions()]
 
 
 @router.get("/sessions/{session_id}", response_model=StreamSessionResponse)
-async def get_stream_session(session_id: str, req: Request) -> StreamSessionResponse:
+async def get_stream_session(
+    session_id: str,
+    req: Request,
+    _user: dict = Depends(require_auth),
+) -> StreamSessionResponse:
     try:
         session = _orchestrator(req).get_session(session_id)
     except SessionNotFound as exc:
@@ -149,7 +157,11 @@ async def get_stream_session(session_id: str, req: Request) -> StreamSessionResp
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-async def delete_stream_session(session_id: str, req: Request) -> Response:
+async def delete_stream_session(
+    session_id: str,
+    req: Request,
+    _user: dict = Depends(require_auth),
+) -> Response:
     try:
         await _orchestrator(req).stop_session(session_id)
     except SessionNotFound as exc:
@@ -158,14 +170,19 @@ async def delete_stream_session(session_id: str, req: Request) -> Response:
 
 
 @router.post("/sessions/{session_id}/analyze")
-async def attach_analysis(session_id: str, body: AttachAnalysisRequest, req: Request):
+async def attach_analysis(
+    session_id: str,
+    body: AttachAnalysisRequest,
+    req: Request,
+    _user: dict = Depends(require_auth),
+):
     orchestrator = _orchestrator(req)
     task_id = await orchestrator.attach_analysis(session_id, body.camera_id)
     return {"attached": True, "pipeline_task_id": task_id}
 
 
 @router.delete("/sessions/{session_id}/analyze")
-async def detach_analysis(session_id: str, req: Request):
+async def detach_analysis(session_id: str, req: Request, _user: dict = Depends(require_auth)):
     orchestrator = _orchestrator(req)
     await orchestrator.detach_analysis(session_id)
     return {"detached": True}

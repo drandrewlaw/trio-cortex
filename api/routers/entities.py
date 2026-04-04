@@ -12,14 +12,15 @@ import logging
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from api.routers.auth import require_bearer_auth
 from cortex.entity_tracker import EntityTracker
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["entities"])
+router = APIRouter(tags=["entities"], dependencies=[Depends(require_bearer_auth)])
 
 # Shared entity tracker instance (lazy init)
 _entity_tracker: EntityTracker | None = None

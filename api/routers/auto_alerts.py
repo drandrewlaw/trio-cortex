@@ -6,13 +6,14 @@ import logging
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 
 from api.console_models import sanitize_description
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.auto_alerts")
 
-router = APIRouter(prefix="/api/auto-alerts", tags=["auto-alerts"])
+router = APIRouter(prefix="/api/auto-alerts", tags=["auto-alerts"], dependencies=[Depends(require_bearer_auth)])
 
 # Keywords that trigger alert flagging
 ALERT_KEYWORDS = {

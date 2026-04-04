@@ -19,11 +19,12 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.intelligence")
 
-router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
+router = APIRouter(prefix="/api/intelligence", tags=["intelligence"], dependencies=[Depends(require_bearer_auth)])
 
 # KG memory store path — now directly in trio-cortex
 # intelligence.py → routers/ → api/ → trio-cortex/

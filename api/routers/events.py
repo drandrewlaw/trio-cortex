@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from api.routers.auth import require_bearer_auth
 
 from api.console_models import EventList, EventOut, EventSummary
 
-router = APIRouter(tags=["console-events"])
+router = APIRouter(tags=["console-events"], dependencies=[Depends(require_bearer_auth)])
 
 
 def _get_store(request: Request):

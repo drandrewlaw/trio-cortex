@@ -210,3 +210,24 @@ def test_create_camera_rejects_unauthenticated() -> None:
     assert response.status_code == 401
     assert len(store.created_payloads) == 0
 
+
+def test_create_camera_rejects_api_key_auth(monkeypatch) -> None:
+    store = FakeStore()
+    app = make_app(store)
+    monkeypatch.setattr(
+        "api.routers.auth._lookup_api_key",
+        lambda raw_key: {"id": "ak_test", "user_id": "user-1", "tenant": "test", "enabled": True},
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/cameras",
+            json={
+                "name": "API Key Camera",
+                "source_url": "/tmp/key.mp4",
+            },
+            headers={"X-API-Key": "trio_test_key"},
+        )
+
+    assert response.status_code == 401
+    assert len(store.created_payloads) == 0

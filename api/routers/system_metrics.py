@@ -15,7 +15,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.system_metrics")
 
@@ -219,7 +220,7 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
 
 
 @router.get("/metrics")
-async def system_metrics(request: Request):
+async def system_metrics(request: Request, _user: dict = Depends(require_bearer_auth)):
     """Tenant-filtered — user only sees their own pipelines."""
     store = _get_store(request)
     if not store:
