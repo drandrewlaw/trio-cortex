@@ -37,6 +37,9 @@ class TrioDB:
     Callers never see the difference — same API, same return types.
     """
 
+    _MAX_RETRIES = 2
+    _RETRY_DELAY = 2  # seconds
+
     def __init__(self, db_path: str = _DEFAULT_DB):
         self._database_url = os.environ.get("DATABASE_URL", "")
         self._is_pg = self._database_url.startswith("postgresql://")
@@ -50,13 +53,23 @@ class TrioDB:
         if self._is_pg:
             import psycopg
             self._conn = psycopg.connect(self._database_url, autocommit=False)
-            # PG tables created by init-db.sql, but ensure they exist
             self._ensure_tables_pg()
         else:
             self._conn = sqlite3.connect(self.db_path, timeout=10, check_same_thread=False)
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._ensure_tables_sqlite()
         return self._conn
+
+    def _reconnect(self):
+        """Close dead connection and open a fresh one."""
+        logger.warning("PG connection lost — reconnecting...")
+        try:
+            if self._conn:
+                self._conn.close()
+        except Exception:
+            pass
+        self._conn = None
+        return self._get_conn()
 
     # Cortex-managed tables that live in the cortex schema (PG only)
     _CORTEX_TABLES = frozenset({
@@ -71,44 +84,97 @@ class TrioDB:
             return f"cortex.{table}"
         return table
 
+    def _is_connection_error(self, exc: Exception) -> bool:
+        """Return True if the exception indicates a broken PG connection."""
+        if not self._is_pg:
+            return False
+        import psycopg
+        if isinstance(exc, psycopg.OperationalError):
+            return True
+        if isinstance(exc, psycopg.InterfaceError):
+            return True
+        return False
+
     def _execute(self, sql: str, params: tuple = ()):
-        """Execute SQL, converting placeholders for the active backend."""
-        conn = self._get_conn()
-        if self._is_pg:
-            sql = sql.replace("?", "%s")
-            # INSERT OR REPLACE → handled by callers using _upsert()
-            cur = conn.cursor()
-            cur.execute(sql, params)
-            return cur
-        else:
-            return conn.execute(sql, params)
+        """Execute SQL with auto-reconnect on PG connection errors."""
+        import time as _time
+        last_exc = None
+
+        for attempt in range(self._MAX_RETRIES + 1):
+            try:
+                conn = self._get_conn()
+                if self._is_pg:
+                    converted = sql.replace("?", "%s")
+                    cur = conn.cursor()
+                    cur.execute(converted, params)
+                    return cur
+                else:
+                    return conn.execute(sql, params)
+            except Exception as exc:
+                last_exc = exc
+                if self._is_connection_error(exc) and attempt < self._MAX_RETRIES:
+                    logger.warning("PG execute failed (attempt %d/%d): %s",
+                                   attempt + 1, self._MAX_RETRIES, exc)
+                    _time.sleep(self._RETRY_DELAY * (attempt + 1))
+                    try:
+                        self._reconnect()
+                    except Exception as reconn_exc:
+                        logger.warning("Reconnect failed (attempt %d/%d): %s",
+                                       attempt + 1, self._MAX_RETRIES, reconn_exc)
+                    continue
+                raise
+        raise last_exc  # all retries exhausted
 
     def _upsert(self, table: str, columns: list[str], values: tuple,
                 conflict_cols: list[str], update_cols: list[str] | None = None):
-        """Cross-backend upsert. SQLite: INSERT OR REPLACE. PG: ON CONFLICT DO UPDATE."""
-        conn = self._get_conn()
+        """Cross-backend upsert with auto-reconnect."""
+        import time as _time
+
         qualified = self._tbl(table)
-        placeholders = ", ".join(["%s"] * len(columns)) if self._is_pg else ", ".join(["?"] * len(columns))
         col_list = ", ".join(columns)
 
-        if self._is_pg:
-            if update_cols is None:
-                update_cols = [c for c in columns if c not in conflict_cols]
-            conflict_list = ", ".join(conflict_cols)
-            if update_cols:
-                set_clause = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
-                sql = f"INSERT INTO {qualified} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO UPDATE SET {set_clause}"
-            else:
-                sql = f"INSERT INTO {qualified} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO NOTHING"
-            cur = conn.cursor()
-            cur.execute(sql, values)
-        else:
-            sql = f"INSERT OR REPLACE INTO {table} ({col_list}) VALUES ({placeholders})"
-            conn.execute(sql, values)
+        for attempt in range(self._MAX_RETRIES + 1):
+            try:
+                conn = self._get_conn()
+                if self._is_pg:
+                    placeholders = ", ".join(["%s"] * len(columns))
+                    _update = update_cols if update_cols is not None else [c for c in columns if c not in conflict_cols]
+                    conflict_list = ", ".join(conflict_cols)
+                    if _update:
+                        set_clause = ", ".join(f"{c} = EXCLUDED.{c}" for c in _update)
+                        sql = f"INSERT INTO {qualified} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO UPDATE SET {set_clause}"
+                    else:
+                        sql = f"INSERT INTO {qualified} ({col_list}) VALUES ({placeholders}) ON CONFLICT ({conflict_list}) DO NOTHING"
+                    cur = conn.cursor()
+                    cur.execute(sql, values)
+                else:
+                    placeholders = ", ".join(["?"] * len(columns))
+                    sql = f"INSERT OR REPLACE INTO {table} ({col_list}) VALUES ({placeholders})"
+                    conn.execute(sql, values)
+                return
+            except Exception as exc:
+                if self._is_connection_error(exc) and attempt < self._MAX_RETRIES:
+                    logger.warning("PG upsert failed (attempt %d/%d): %s", attempt + 1, self._MAX_RETRIES, exc)
+                    _time.sleep(self._RETRY_DELAY * (attempt + 1))
+                    try:
+                        self._reconnect()
+                    except Exception as reconn_exc:
+                        logger.warning("Reconnect failed (attempt %d/%d): %s",
+                                       attempt + 1, self._MAX_RETRIES, reconn_exc)
+                    continue
+                raise
 
     def commit(self):
-        if self._conn:
+        if not self._conn:
+            return
+        try:
             self._conn.commit()
+        except Exception as exc:
+            if self._is_connection_error(exc):
+                logger.error("PG commit failed — data may be lost: %s", exc)
+                self._reconnect()  # prepare for next operation
+                raise  # propagate so caller knows the write was lost
+            raise
 
     def _finish_read(self, cur):
         """Close read cursors and end PG read transactions promptly."""

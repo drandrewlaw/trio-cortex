@@ -1167,11 +1167,13 @@ class UnifiedPipeline:
         return tracked
 
     def finish(self):
-        """Final save on shutdown."""
+        """Final save and cleanup on shutdown."""
         self.memory.save()
         self.synthesis.save()
         if self.entity_tracker:
             self.entity_tracker.save()
+        if self.db:
+            self.db.close()
         logger.info("Final save: %d episodes, %d obs, %d insights generated",
                      len(self.memory.episodic),
                      self.memory.get_baseline(self.camera_id, self.camera_name).total_observations,
