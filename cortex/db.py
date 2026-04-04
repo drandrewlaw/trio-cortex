@@ -52,7 +52,7 @@ class TrioDB:
 
         if self._is_pg:
             import psycopg
-            self._conn = psycopg.connect(self._database_url, autocommit=False)
+            self._conn = psycopg.connect(self._database_url, autocommit=True)
             self._ensure_tables_pg()
         else:
             self._conn = sqlite3.connect(self.db_path, timeout=10, check_same_thread=False)
