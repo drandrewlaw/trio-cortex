@@ -71,7 +71,9 @@ def migrate_sqlite(db_path: str = DB_PATH) -> None:
             conn.execute("ALTER TABLE observations ADD COLUMN session_id TEXT")
             print("Added observations.session_id")
         except sqlite3.OperationalError:
-            print("observations.session_id already exists or observations table missing")
+            print(
+                "observations.session_id already exists or observations table missing"
+            )
         conn.commit()
     finally:
         conn.close()

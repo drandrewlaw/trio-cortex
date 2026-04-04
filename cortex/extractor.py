@@ -13,20 +13,22 @@ from dataclasses import dataclass, field
 @dataclass
 class Person:
     """A person observed by a camera."""
+
     id: str
-    attire: str = "unknown"      # business, casual, uniform, athletic
+    attire: str = "unknown"  # business, casual, uniform, athletic
     items: list[str] = field(default_factory=list)
-    age_group: str = "unknown"   # young, middle_aged, elderly
-    gender: str = "unknown"      # male, female
-    drink_size: str = ""         # tall, grande, venti
+    age_group: str = "unknown"  # young, middle_aged, elderly
+    gender: str = "unknown"  # male, female
+    drink_size: str = ""  # tall, grande, venti
     has_badge: bool = False
 
 
 @dataclass
 class Vehicle:
     """A vehicle observed by a camera."""
+
     id: str
-    vehicle_type: str = "car"    # car, suv, truck, van, motorcycle
+    vehicle_type: str = "car"  # car, suv, truck, van, motorcycle
     color: str = ""
     brand: str = ""
 
@@ -34,13 +36,14 @@ class Vehicle:
 @dataclass
 class Entity:
     """An extracted entity from a camera event."""
+
     event_id: str
     timestamp: str
     camera_id: str
     camera_name: str
     person: Person | None = None
     vehicle: Vehicle | None = None
-    action: str = "observed"     # entering, exiting, ordering, sitting, tailgating, patrol
+    action: str = "observed"  # entering, exiting, ordering, sitting, tailgating, patrol
     raw_description: str = ""
 
 
@@ -66,8 +69,15 @@ ITEMS = {
 }
 
 DRINKS = {"tall": r"\btall\b", "grande": r"\bgrande\b", "venti": r"\bventi\b"}
-GENDER = {"male": r"\b(male|man|boy|gentleman|his\b)", "female": r"\b(female|woman|girl|lady|her\b)"}
-AGE = {"young": r"\b(young|youth|teen|child|20s|student)\b", "middle_aged": r"\b(middle.?aged?|30s|40s|50s)\b", "elderly": r"\b(elderly|older|senior|aged|walking stick|wheelchair)\b"}
+GENDER = {
+    "male": r"\b(male|man|boy|gentleman|his\b)",
+    "female": r"\b(female|woman|girl|lady|her\b)",
+}
+AGE = {
+    "young": r"\b(young|youth|teen|child|20s|student)\b",
+    "middle_aged": r"\b(middle.?aged?|30s|40s|50s)\b",
+    "elderly": r"\b(elderly|older|senior|aged|walking stick|wheelchair)\b",
+}
 
 ACTIONS = {
     "entering": r"\b(enter|entering|arriving|walking.*toward|approaching|through.*door|through.*gate)\b",
@@ -91,8 +101,28 @@ VEHICLE_TYPES = {
     "motorcycle": r"\b(motorcycle|bike|cyclist)\b",
 }
 
-VEHICLE_COLORS = ["white", "black", "silver", "gray", "red", "blue", "green", "yellow", "brown"]
-VEHICLE_BRANDS = ["toyota", "honda", "ford", "bmw", "tesla", "mercedes", "hyundai", "chevrolet", "nissan"]
+VEHICLE_COLORS = [
+    "white",
+    "black",
+    "silver",
+    "gray",
+    "red",
+    "blue",
+    "green",
+    "yellow",
+    "brown",
+]
+VEHICLE_BRANDS = [
+    "toyota",
+    "honda",
+    "ford",
+    "bmw",
+    "tesla",
+    "mercedes",
+    "hyundai",
+    "chevrolet",
+    "nissan",
+]
 
 
 def extract_entity(event: dict) -> Entity:
@@ -105,32 +135,56 @@ def extract_entity(event: dict) -> Entity:
     vehicle = None
 
     # Check if this is a person event
-    is_person = bool(re.search(r"\b(person|man|woman|boy|girl|employee|guard|driver|customer|crew|technician|contractor|visitor|couple|group|family)\b", dl))
-    is_vehicle = bool(re.search(r"\b(car|truck|suv|van|vehicle|sedan|motorcycle|tesla|bmw|honda|ford)\b", dl))
+    is_person = bool(
+        re.search(
+            r"\b(person|man|woman|boy|girl|employee|guard|driver|customer|crew|technician|contractor|visitor|couple|group|family)\b",
+            dl,
+        )
+    )
+    is_vehicle = bool(
+        re.search(
+            r"\b(car|truck|suv|van|vehicle|sedan|motorcycle|tesla|bmw|honda|ford)\b", dl
+        )
+    )
 
     if is_person:
         p = Person(id=f"p_{hash(desc) % 100000:05d}")
         for label, pat in ATTIRE.items():
-            if re.search(pat, dl): p.attire = label; break
+            if re.search(pat, dl):
+                p.attire = label
+                break
         for label, pat in ITEMS.items():
-            if re.search(pat, dl): p.items.append(label)
+            if re.search(pat, dl):
+                p.items.append(label)
         for label, pat in DRINKS.items():
-            if re.search(pat, dl): p.drink_size = label; break
+            if re.search(pat, dl):
+                p.drink_size = label
+                break
         for label, pat in GENDER.items():
-            if re.search(pat, dl): p.gender = label; break
+            if re.search(pat, dl):
+                p.gender = label
+                break
         for label, pat in AGE.items():
-            if re.search(pat, dl): p.age_group = label; break
+            if re.search(pat, dl):
+                p.age_group = label
+                break
         p.has_badge = "badge" in p.items
         person = p
 
     if is_vehicle:
         v = Vehicle(id=f"v_{hash(desc) % 100000:05d}")
         for label, pat in VEHICLE_TYPES.items():
-            if re.search(pat, dl): v.vehicle_type = label; break
+            if re.search(pat, dl):
+                v.vehicle_type = label
+                break
         for color in VEHICLE_COLORS:
-            if color in dl: v.color = color; break
+            if color in dl:
+                v.color = color
+                break
         for brand in VEHICLE_BRANDS:
-            if brand in dl: v.brand = brand; break
+            if brand in dl:
+                v.brand = brand
+                break
         vehicle = v
 
     # Action

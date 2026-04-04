@@ -33,7 +33,9 @@ class AnomalyDetector:
     def __init__(self, z_threshold: float = 2.0):
         self.z_threshold = z_threshold
 
-    def detect(self, bins: list[Bin], historical_bins: list[Bin] | None = None) -> list[Anomaly]:
+    def detect(
+        self, bins: list[Bin], historical_bins: list[Bin] | None = None
+    ) -> list[Anomaly]:
         """Detect anomalies in bins.
 
         If historical_bins provided, compare against same-hour/same-dow baselines.
@@ -80,7 +82,9 @@ class AnomalyDetector:
 
         return anomalies
 
-    def _detect_vs_historical(self, bins: list[Bin], historical: list[Bin]) -> list[Anomaly]:
+    def _detect_vs_historical(
+        self, bins: list[Bin], historical: list[Bin]
+    ) -> list[Anomaly]:
         """Compare current bins against historical same-hour/same-dow."""
         # Build baseline: group historical by (dow, hour)
         baselines: dict[str, list[float]] = {}
@@ -107,7 +111,9 @@ class AnomalyDetector:
                 deviation_pct = abs(b.count - mean) / mean * 100
                 direction = "above" if b.count > mean else "below"
                 severity = self._severity(abs(z))
-                dow_name = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][b.start.weekday()]
+                dow_name = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][
+                    b.start.weekday()
+                ]
                 anomalies.append(
                     Anomaly(
                         timestamp=b.start,

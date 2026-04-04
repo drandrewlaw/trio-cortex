@@ -10,7 +10,6 @@ Falls back to basic face detection via OpenCV Haar cascades if unavailable.
 from __future__ import annotations
 
 import logging
-import json
 import numpy as np
 from pathlib import Path
 
@@ -20,7 +19,12 @@ logger = logging.getLogger("trio.face")
 _face_app = None
 _haar_cascade = None
 
-DB_PATH = str(Path(__file__).resolve().parent.parent.parent / "trio-core" / "data" / "trio_console.db")
+DB_PATH = str(
+    Path(__file__).resolve().parent.parent.parent
+    / "trio-core"
+    / "data"
+    / "trio_console.db"
+)
 
 _faces_table_ready = False
 
@@ -31,6 +35,7 @@ def _ensure_faces_table() -> None:
     if _faces_table_ready:
         return
     from cortex.pg import db_conn
+
     with db_conn() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS known_faces (
@@ -52,6 +57,7 @@ def _get_face_app():
 
     try:
         from insightface.app import FaceAnalysis
+
         app = FaceAnalysis(
             name="buffalo_s",
             providers=["CPUExecutionProvider"],
@@ -73,6 +79,7 @@ def _get_haar():
         return _haar_cascade
 
     import cv2
+
     cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     _haar_cascade = cv2.CascadeClassifier(cascade_path)
     return _haar_cascade
@@ -108,7 +115,11 @@ def detect_faces(frame_bgr: np.ndarray) -> list[dict]:
                     "bbox": bbox,
                     "confidence": float(face.det_score),
                     "age": int(face.age) if hasattr(face, "age") else None,
-                    "gender": "M" if (hasattr(face, "gender") and face.gender == 1) else "F" if (hasattr(face, "gender") and face.gender == 0) else None,
+                    "gender": "M"
+                    if (hasattr(face, "gender") and face.gender == 1)
+                    else "F"
+                    if (hasattr(face, "gender") and face.gender == 0)
+                    else None,
                 }
                 if hasattr(face, "embedding") and face.embedding is not None:
                     result["embedding"] = face.embedding.astype(np.float32)
@@ -120,17 +131,22 @@ def detect_faces(frame_bgr: np.ndarray) -> list[dict]:
     else:
         # OpenCV Haar fallback — detection only, no embedding
         import cv2
+
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         cascade = _get_haar()
-        rects = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
+        rects = cascade.detectMultiScale(
+            gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30)
+        )
         results = []
-        for (x, y, w_face, h_face) in rects:
-            results.append({
-                "bbox": [int(x), int(y), int(x + w_face), int(y + h_face)],
-                "confidence": 0.7,  # Haar doesn't give confidence
-                "age": None,
-                "gender": None,
-            })
+        for x, y, w_face, h_face in rects:
+            results.append(
+                {
+                    "bbox": [int(x), int(y), int(x + w_face), int(y + h_face)],
+                    "confidence": 0.7,  # Haar doesn't give confidence
+                    "age": None,
+                    "gender": None,
+                }
+            )
         return results
 
 
@@ -192,10 +208,12 @@ def match_face(
         return None
     _ensure_faces_table()
     from cortex.pg import db_conn
+
     with db_conn() as conn:
         rows = conn.execute(
             "SELECT face_id, name, embedding FROM known_faces WHERE camera_id IN (?, '')",
-            (camera_id,)).fetchall()
+            (camera_id,),
+        ).fetchall()
         if not rows:
             return None
 
@@ -209,7 +227,11 @@ def match_face(
             sim = float(np.dot(emb_norm, known_norm))
             if sim > best_sim:
                 best_sim = sim
-                best_match = {"face_id": face_id, "name": name, "similarity": round(sim, 3)}
+                best_match = {
+                    "face_id": face_id,
+                    "name": name,
+                    "similarity": round(sim, 3),
+                }
 
         return best_match
 
@@ -232,6 +254,7 @@ def register_face(
     face_id = f"face_{uuid.uuid4().hex[:8]}"
     _ensure_faces_table()
     from cortex.pg import db_conn
+
     with db_conn() as conn:
         blob = embedding.astype(np.float32).tobytes()
         conn.execute(

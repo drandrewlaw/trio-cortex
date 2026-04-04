@@ -23,14 +23,15 @@ def _get_reader():
     global _reader
     if _reader is None:
         import easyocr
-        _reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+
+        _reader = easyocr.Reader(["en"], gpu=False, verbose=False)
         logger.info("EasyOCR loaded for LPR")
     return _reader
 
 
 def _is_plate_text(text: str) -> bool:
     """Check if text looks like a license plate (letters + numbers, 4-8 chars)."""
-    clean = re.sub(r'[^A-Z0-9]', '', text.upper())
+    clean = re.sub(r"[^A-Z0-9]", "", text.upper())
     if len(clean) < 3 or len(clean) > 9:
         return False
     has_letter = any(c.isalpha() for c in clean)
@@ -55,10 +56,10 @@ def detect_plate(vehicle_crop: np.ndarray) -> str | None:
         return None
 
     # Focus on bottom half of vehicle crop (where plates usually are)
-    plate_region = vehicle_crop[h // 2:, :]
+    plate_region = vehicle_crop[h // 2 :, :]
 
     # Also try bottom third for tighter crop
-    plate_region_tight = vehicle_crop[2 * h // 3:, :]
+    plate_region_tight = vehicle_crop[2 * h // 3 :, :]
 
     reader = _get_reader()
 
@@ -79,7 +80,7 @@ def detect_plate(vehicle_crop: np.ndarray) -> str | None:
             if len(entry) < 3:
                 continue
             _, text, conf = entry[:3]
-            clean = re.sub(r'[^A-Z0-9]', '', text.upper())
+            clean = re.sub(r"[^A-Z0-9]", "", text.upper())
             if _is_plate_text(clean) and conf > best_confidence and conf > 0.3:
                 best_plate = clean
                 best_confidence = conf
@@ -94,7 +95,9 @@ def detect_plate(vehicle_crop: np.ndarray) -> str | None:
     return best_plate
 
 
-def detect_plates_from_yolo(frame_bgr: np.ndarray, detections: list[dict]) -> dict[str, str]:
+def detect_plates_from_yolo(
+    frame_bgr: np.ndarray, detections: list[dict]
+) -> dict[str, str]:
     """Run LPR on all vehicle detections from YOLO.
 
     Args:
@@ -104,17 +107,17 @@ def detect_plates_from_yolo(frame_bgr: np.ndarray, detections: list[dict]) -> di
     Returns:
         Dict mapping detection index to plate text: {0: "ABC1234", 2: "XYZ789"}
     """
-    vehicle_classes = {'car', 'truck', 'bus', 'motorcycle'}
+    vehicle_classes = {"car", "truck", "bus", "motorcycle"}
     plates = {}
 
     h, w = frame_bgr.shape[:2]
 
     for i, det in enumerate(detections):
-        cls = det.get('class', det.get('label', ''))
+        cls = det.get("class", det.get("label", ""))
         if cls not in vehicle_classes:
             continue
 
-        bbox = det.get('bbox', det.get('xyxy', []))
+        bbox = det.get("bbox", det.get("xyxy", []))
         if len(bbox) != 4:
             continue
 

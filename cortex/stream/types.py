@@ -7,7 +7,7 @@ from typing import Protocol, TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from cortex.stream.providers.base import StreamProvider
+    pass
 
 
 class ProviderType(str, Enum):
@@ -28,7 +28,11 @@ class SessionState(str, Enum):
 
 VALID_TRANSITIONS: dict[SessionState, set[SessionState]] = {
     SessionState.CREATED: {SessionState.CONNECTING, SessionState.CLOSED},
-    SessionState.CONNECTING: {SessionState.ACTIVE, SessionState.FAILED, SessionState.CLOSED},
+    SessionState.CONNECTING: {
+        SessionState.ACTIVE,
+        SessionState.FAILED,
+        SessionState.CLOSED,
+    },
     SessionState.ACTIVE: {SessionState.DRAINING},
     SessionState.DRAINING: {SessionState.CLOSED},
     SessionState.FAILED: {SessionState.CONNECTING, SessionState.CLOSED},

@@ -16,7 +16,9 @@ _READ_CHUNK_SIZE = 64 * 1024
 
 
 class RTSPProvider(StreamProvider):
-    def __init__(self, rtsp_url: str, media_buffer: MediaBuffer, settings: StreamSettings):
+    def __init__(
+        self, rtsp_url: str, media_buffer: MediaBuffer, settings: StreamSettings
+    ):
         self._rtsp_url = rtsp_url
         self._media_buffer = media_buffer
         self._settings = settings

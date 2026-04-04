@@ -138,7 +138,9 @@ async def consume_video_track(
     *,
     receiver=None,
 ) -> None:
-    logger.info("[WebRTC] Session %s ingesting compressed H.264 track", session.session_id)
+    logger.info(
+        "[WebRTC] Session %s ingesting compressed H.264 track", session.session_id
+    )
     watchdog_state = _KeyframeWatchdogState()
     watchdog_task = asyncio.create_task(_watch_keyframe_health(session, watchdog_state))
     media_stream_error = None
@@ -147,6 +149,7 @@ async def consume_video_track(
 
         media_stream_error = _MediaStreamError
     except ModuleNotFoundError:
+
         class _FallbackMediaStreamError(Exception):
             pass
 

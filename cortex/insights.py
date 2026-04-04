@@ -16,7 +16,9 @@ from datetime import datetime
 class Insight:
     """A single actionable insight extracted from event data."""
 
-    insight_type: str  # anomaly, trend, pattern, correlation, recommendation, comparison
+    insight_type: (
+        str  # anomaly, trend, pattern, correlation, recommendation, comparison
+    )
     text: str  # human-readable insight
     evidence: list[str] = field(default_factory=list)  # supporting data points
     hour: int | None = None  # relevant hour if time-specific
@@ -29,7 +31,9 @@ class InsightExtractor:
     # Regex patterns (reused from insights.py)
     ACTIVITY_PATTERNS = {
         "walking": re.compile(r"\b(walk(?:ing|s)?|crossing|strolling|briskly)\b", re.I),
-        "standing": re.compile(r"\b(stand(?:ing|s)?|waiting|stationary|idling)\b", re.I),
+        "standing": re.compile(
+            r"\b(stand(?:ing|s)?|waiting|stationary|idling)\b", re.I
+        ),
         "running": re.compile(r"\b(run(?:ning|s)?|jogging|sprinting)\b", re.I),
         "sitting": re.compile(r"\b(sit(?:ting|s)?|seated)\b", re.I),
         "carrying_bag": re.compile(
@@ -40,7 +44,9 @@ class InsightExtractor:
         "parking": re.compile(r"\b(park(?:ed|ing)|parked)\b", re.I),
         "on_phone": re.compile(r"\b(phone|calling|talking on)\b", re.I),
         "with_laptop": re.compile(r"\blaptop\b", re.I),
-        "group": re.compile(r"\b(group|together|couple|pair|two|three|four|family)\b", re.I),
+        "group": re.compile(
+            r"\b(group|together|couple|pair|two|three|four|family)\b", re.I
+        ),
         "ordering": re.compile(
             r"\b(order(?:ing|s|ed)?|buying|purchasing|paying|mobile order|queue|in line|waiting in)\b",
             re.I,
@@ -56,21 +62,32 @@ class InsightExtractor:
     }
 
     AGE_PATTERNS = {
-        "young": re.compile(r"\b(young|youth|teen|child|kid|20s|young adult|teenager)\b", re.I),
+        "young": re.compile(
+            r"\b(young|youth|teen|child|kid|20s|young adult|teenager)\b", re.I
+        ),
         "middle_aged": re.compile(r"\b(middle.?aged?|30s|40s|50s|mid-\d0s)\b", re.I),
-        "elderly": re.compile(r"\b(elderly|older|senior|aged|walking stick|wheelchair)\b", re.I),
+        "elderly": re.compile(
+            r"\b(elderly|older|senior|aged|walking stick|wheelchair)\b", re.I
+        ),
     }
 
     ATTIRE_PATTERNS = {
-        "business": re.compile(r"\b(suit|business|blazer|tie|professional|attire|polo)\b", re.I),
-        "casual": re.compile(r"\b(hoodie|jeans|t-shirt|casual|sneakers|athletic)\b", re.I),
+        "business": re.compile(
+            r"\b(suit|business|blazer|tie|professional|attire|polo)\b", re.I
+        ),
+        "casual": re.compile(
+            r"\b(hoodie|jeans|t-shirt|casual|sneakers|athletic)\b", re.I
+        ),
         "uniform": re.compile(
-            r"\b(uniform|vest|scrubs|chef|guard|security|construction|maintenance|hard hat)\b", re.I
+            r"\b(uniform|vest|scrubs|chef|guard|security|construction|maintenance|hard hat)\b",
+            re.I,
         ),
     }
 
     VEHICLE_PATTERNS = {
-        "car": re.compile(r"\b(car|sedan|coupe|civic|camry|tesla|bmw|honda|ford|toyota)\b", re.I),
+        "car": re.compile(
+            r"\b(car|sedan|coupe|civic|camry|tesla|bmw|honda|ford|toyota)\b", re.I
+        ),
         "suv": re.compile(r"\b(suv|x5|rav4)\b", re.I),
         "truck": re.compile(r"\b(truck|pickup|f-150)\b", re.I),
         "delivery": re.compile(r"\b(ups|fedex|delivery|dolly|packages)\b", re.I),
@@ -80,7 +97,9 @@ class InsightExtractor:
         "tall": re.compile(r"\btall\b", re.I),
         "grande": re.compile(r"\bgrande\b", re.I),
         "venti": re.compile(r"\bventi\b", re.I),
-        "coffee": re.compile(r"\b(coffee|latte|cappuccino|frappuccino|espresso|cup)\b", re.I),
+        "coffee": re.compile(
+            r"\b(coffee|latte|cappuccino|frappuccino|espresso|cup)\b", re.I
+        ),
     }
 
     SECURITY_PATTERNS = {
@@ -97,11 +116,17 @@ class InsightExtractor:
         "after_hours": re.compile(
             r"\b(after.?hours?|night|02:|03:|04:|05:|01:|00:|late night)\b", re.I
         ),
-        "patrol": re.compile(r"\b(patrol|rounds|guard station|shift change|escort)\b", re.I),
-        "alarm": re.compile(r"\b(alarm|emergency|triggered|blind spot|unattended)\b", re.I),
+        "patrol": re.compile(
+            r"\b(patrol|rounds|guard station|shift change|escort)\b", re.I
+        ),
+        "alarm": re.compile(
+            r"\b(alarm|emergency|triggered|blind spot|unattended)\b", re.I
+        ),
     }
 
-    def extract(self, events: list[dict], scene_type: str | None = None) -> list[Insight]:
+    def extract(
+        self, events: list[dict], scene_type: str | None = None
+    ) -> list[Insight]:
         """Extract all insights from event descriptions.
 
         Args:
@@ -340,7 +365,11 @@ class InsightExtractor:
                     Insight(
                         insight_type="pattern",
                         text=f"Dominant age group: {dominant_age[1]} ({pct:.0f}% of identified visitors) — suggests tailoring product mix and pricing to this demographic",
-                        evidence=[f"young={young}", f"middle_aged={middle}", f"elderly={elderly}"],
+                        evidence=[
+                            f"young={young}",
+                            f"middle_aged={middle}",
+                            f"elderly={elderly}",
+                        ],
                     )
                 )
 
@@ -356,7 +385,11 @@ class InsightExtractor:
                     Insight(
                         insight_type="pattern",
                         text=f"{pct:.0f}% business attire ({business}/{total_attire} identified) indicates professional/high-income visitor profile — opportunity for premium offerings",
-                        evidence=[f"business={business}", f"casual={casual}", f"uniform={uniform}"],
+                        evidence=[
+                            f"business={business}",
+                            f"casual={casual}",
+                            f"uniform={uniform}",
+                        ],
                     )
                 )
             elif uniform > 3:
@@ -497,7 +530,10 @@ class InsightExtractor:
                     Insight(
                         insight_type="recommendation",
                         text=f"Badge compliance rate {badge_rate:.0f}% ({badge_count}/{p['person_events']} people) — below 80% target, recommend enforcing badge-visible policy",
-                        evidence=[f"badge={badge_count}", f"people={p['person_events']}"],
+                        evidence=[
+                            f"badge={badge_count}",
+                            f"people={p['person_events']}",
+                        ],
                     )
                 )
 

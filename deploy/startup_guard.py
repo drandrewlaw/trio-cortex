@@ -80,14 +80,28 @@ def guard_service(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Wait for a background service to stay up and become healthy.")
+    parser = argparse.ArgumentParser(
+        description="Wait for a background service to stay up and become healthy."
+    )
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--url", required=True)
     parser.add_argument("--service-name", default="Service")
     parser.add_argument("--log-file", type=Path, required=True)
-    parser.add_argument("--timeout-seconds", type=float, default=float(os.environ.get("HEALTH_TIMEOUT_SECONDS", "15")))
-    parser.add_argument("--poll-interval-seconds", type=float, default=float(os.environ.get("HEALTH_POLL_SECONDS", "1")))
-    parser.add_argument("--request-timeout-seconds", type=float, default=float(os.environ.get("HEALTH_REQUEST_TIMEOUT_SECONDS", "1")))
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=float(os.environ.get("HEALTH_TIMEOUT_SECONDS", "15")),
+    )
+    parser.add_argument(
+        "--poll-interval-seconds",
+        type=float,
+        default=float(os.environ.get("HEALTH_POLL_SECONDS", "1")),
+    )
+    parser.add_argument(
+        "--request-timeout-seconds",
+        type=float,
+        default=float(os.environ.get("HEALTH_REQUEST_TIMEOUT_SECONDS", "1")),
+    )
     parser.add_argument("--tail-lines", type=int, default=20)
     args = parser.parse_args(argv)
 

@@ -110,7 +110,7 @@ class StreamManager:
                 session.state.value,
                 error=session.error,
                 closed_at=session.closed_at,
-            )
+            ),
         )
 
     async def cleanup_stale_sessions_on_startup(self) -> list[str]:
@@ -163,7 +163,9 @@ class StreamManager:
                     max_bytes=self._settings.stream_buffer_max_bytes,
                     session_id=actual_session_id,
                     provider_type=provider_type.value,
-                    input_format="h264" if provider_type == ProviderType.WEBRTC else "mpegts",
+                    input_format="h264"
+                    if provider_type == ProviderType.WEBRTC
+                    else "mpegts",
                 ),
                 on_persist=self._persist_session_state,
             )

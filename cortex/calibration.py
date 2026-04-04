@@ -16,7 +16,6 @@ Flow:
 from __future__ import annotations
 
 import logging
-import os
 import re
 from dataclasses import dataclass
 
@@ -65,8 +64,10 @@ def get_cloud_count(frame_bgr: np.ndarray, api_key: str | None = None) -> int | 
         image_bytes = jpeg.tobytes()
 
         text = llm_complete_vision(
-            COUNT_PROMPT, image_bytes,
-            temperature=0.1, max_tokens=10,
+            COUNT_PROMPT,
+            image_bytes,
+            temperature=0.1,
+            max_tokens=10,
         ).strip()
         nums = re.findall(r"\d+", text)
         if nums:
@@ -124,11 +125,14 @@ def calibrate_counter(
 
         cloud_counts.append(cloud)
         yolo_counts.append(yolo)
-        logger.info("Frame %d: cloud=%d, YOLO=%d, ratio=%.2f", i, cloud, yolo, cloud / yolo)
+        logger.info(
+            "Frame %d: cloud=%d, YOLO=%d, ratio=%.2f", i, cloud, yolo, cloud / yolo
+        )
 
     if len(cloud_counts) < 2:
         logger.warning(
-            "Not enough valid calibration samples (%d). Using factor 1.0", len(cloud_counts)
+            "Not enough valid calibration samples (%d). Using factor 1.0",
+            len(cloud_counts),
         )
         return CalibrationResult(
             correction_factor=1.0,

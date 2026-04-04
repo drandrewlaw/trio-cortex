@@ -17,7 +17,11 @@ import uuid
 from datetime import datetime, timezone
 
 from cortex.stream.config import StreamSettings
-from cortex.stream.exceptions import MaxSessionsReached, SessionNotFound, WHIPNegotiationError
+from cortex.stream.exceptions import (
+    MaxSessionsReached,
+    SessionNotFound,
+    WHIPNegotiationError,
+)
 from cortex.stream.manager import StreamManager
 from cortex.stream.metrics import record_stream_error
 from cortex.stream.types import ProviderType, SessionState
@@ -126,7 +130,9 @@ async def create_whip_session(
                 return
 
             if session.video_task is not None and not session.video_task.done():
-                logger.warning("[WebRTC] Session %s already has an active video track", session_id)
+                logger.warning(
+                    "[WebRTC] Session %s already has an active video track", session_id
+                )
                 return
 
             receiver = _get_receiver_for_track(pc, track)
@@ -140,14 +146,18 @@ async def create_whip_session(
                     receiver=receiver,
                 )
             )
-            session.video_task.add_done_callback(lambda task: _log_video_task_failure(task, session_id))
+            session.video_task.add_done_callback(
+                lambda task: _log_video_task_failure(task, session_id)
+            )
 
             @track.on("ended")
             async def on_ended() -> None:
                 await delete_whip_session(session_id, stream_manager)
 
         try:
-            await pc.setRemoteDescription(aiortc.RTCSessionDescription(sdp=sdp_offer, type="offer"))
+            await pc.setRemoteDescription(
+                aiortc.RTCSessionDescription(sdp=sdp_offer, type="offer")
+            )
             answer = await pc.createAnswer()
             await pc.setLocalDescription(answer)
             await _wait_for_ice_gathering_complete(pc)
@@ -170,7 +180,9 @@ def _log_video_task_failure(task: asyncio.Task[None], session_id: str) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.exception("[WebRTC] Session %s video ingest task failed", session_id, exc_info=exc)
+        logger.exception(
+            "[WebRTC] Session %s video ingest task failed", session_id, exc_info=exc
+        )
 
 
 async def _teardown_whip_session(
@@ -231,7 +243,9 @@ async def delete_whip_session(
                     _teardown_tasks.pop(session_id, None)
 
 
-async def start_orphan_reaper(stream_manager: StreamManager, settings: StreamSettings) -> None:
+async def start_orphan_reaper(
+    stream_manager: StreamManager, settings: StreamSettings
+) -> None:
     global _orphan_reaper_task
 
     if _orphan_reaper_task is not None and not _orphan_reaper_task.done():
@@ -266,12 +280,19 @@ async def start_orphan_reaper(stream_manager: StreamManager, settings: StreamSet
                     stale_session_ids.append(session_id)
 
                 for session_id in stale_session_ids:
-                    logger.info("[WebRTC] Reaping orphaned WHIP session %s after %ss grace", session_id, grace)
+                    logger.info(
+                        "[WebRTC] Reaping orphaned WHIP session %s after %ss grace",
+                        session_id,
+                        grace,
+                    )
                     record_stream_error(ProviderType.WEBRTC, "orphan_reaped")
                     try:
                         await delete_whip_session(session_id, stream_manager)
                     except Exception:
-                        logger.exception("[WebRTC] Failed to reap orphaned WHIP session %s", session_id)
+                        logger.exception(
+                            "[WebRTC] Failed to reap orphaned WHIP session %s",
+                            session_id,
+                        )
             except asyncio.CancelledError:
                 raise
             except Exception:

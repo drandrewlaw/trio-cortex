@@ -94,7 +94,9 @@ try:
         buffer_bytes.labels(session_id=str(session_id)).set(0)
 
     def observe_frame_latency(provider_type: str, seconds: float, *a, **kw):
-        frame_latency.labels(provider_type=_normalize_label(provider_type)).observe(seconds)
+        frame_latency.labels(provider_type=_normalize_label(provider_type)).observe(
+            seconds
+        )
 
     def record_session_created(provider_type, *a, **kw):
         provider_label = _normalize_label(provider_type)
@@ -110,7 +112,9 @@ try:
     def record_session_failed(provider_type, *a, **kw):
         provider_label = _normalize_label(provider_type)
         sessions_total.labels(provider_type=provider_label, outcome="failed").inc()
-        stream_errors.labels(provider_type=provider_label, error_type="session_failed").inc()
+        stream_errors.labels(
+            provider_type=provider_label, error_type="session_failed"
+        ).inc()
 
     def record_stream_error(provider_type, error_type="unknown", *a, **kw):
         stream_errors.labels(
@@ -143,15 +147,39 @@ try:
         _init_metrics()
 
 except ImportError:
-    def record_frame_received(*a, **kw): pass
-    def record_frame_dropped(*a, **kw): pass
-    def update_buffer_bytes(*a, **kw): pass
-    def clear_buffer_bytes(*a, **kw): pass
-    def observe_frame_latency(*a, **kw): pass
-    def record_session_created(*a, **kw): pass
-    def record_session_closed(*a, **kw): pass
-    def record_session_failed(*a, **kw): pass
-    def record_stream_error(*a, **kw): pass
-    def update_stream_session_state(*a, **kw): pass
-    def update_stream_session_state_sync(*a, **kw): pass
-    def reset_stream_metrics_for_tests(): pass
+
+    def record_frame_received(*a, **kw):
+        pass
+
+    def record_frame_dropped(*a, **kw):
+        pass
+
+    def update_buffer_bytes(*a, **kw):
+        pass
+
+    def clear_buffer_bytes(*a, **kw):
+        pass
+
+    def observe_frame_latency(*a, **kw):
+        pass
+
+    def record_session_created(*a, **kw):
+        pass
+
+    def record_session_closed(*a, **kw):
+        pass
+
+    def record_session_failed(*a, **kw):
+        pass
+
+    def record_stream_error(*a, **kw):
+        pass
+
+    def update_stream_session_state(*a, **kw):
+        pass
+
+    def update_stream_session_state_sync(*a, **kw):
+        pass
+
+    def reset_stream_metrics_for_tests():
+        pass

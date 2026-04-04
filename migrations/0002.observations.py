@@ -3,7 +3,8 @@
 from yoyo import step
 
 steps = [
-    step("""
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.observations (
             id TEXT PRIMARY KEY,
             timestamp TIMESTAMPTZ NOT NULL,
@@ -24,9 +25,18 @@ steps = [
             session_id TEXT
         )
     """,
-    "DROP TABLE IF EXISTS cortex.observations"),
-    step("CREATE INDEX IF NOT EXISTS idx_obs_camera_ts ON cortex.observations(camera_id, timestamp)"),
-    step("CREATE INDEX IF NOT EXISTS idx_obs_camera_hour ON cortex.observations(camera_id, hour, dow)"),
-    step("CREATE INDEX IF NOT EXISTS idx_obs_severity ON cortex.observations(severity, timestamp)"),
-    step("CREATE INDEX IF NOT EXISTS idx_obs_entities ON cortex.observations USING GIN (entities_json)"),
+        "DROP TABLE IF EXISTS cortex.observations",
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_obs_camera_ts ON cortex.observations(camera_id, timestamp)"
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_obs_camera_hour ON cortex.observations(camera_id, hour, dow)"
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_obs_severity ON cortex.observations(severity, timestamp)"
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_obs_entities ON cortex.observations USING GIN (entities_json)"
+    ),
 ]

@@ -102,8 +102,12 @@ def _do_migrate(conn: sqlite3.Connection) -> None:
     print("observations table ready.")
 
     # 2. Check source tables exist
-    tables = {r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    tables = {
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
 
     if "events" not in tables:
         print("ERROR: 'events' table not found. Nothing to migrate.")
@@ -122,13 +126,19 @@ def _do_migrate(conn: sqlite3.Connection) -> None:
         for r in rows:
             cam = r[0]
             entry = {
-                "timestamp": r[1], "hour": r[2], "dow": r[3],
-                "scene_type": r[4] or "", "activity_level": r[5] or "",
-                "people_count": r[6] or 0, "vehicle_count": r[7] or 0,
+                "timestamp": r[1],
+                "hour": r[2],
+                "dow": r[3],
+                "scene_type": r[4] or "",
+                "activity_level": r[5] or "",
+                "people_count": r[6] or 0,
+                "vehicle_count": r[7] or 0,
                 "weather": r[8] or "",
             }
             scene_lookup.setdefault(cam, []).append((r[1], entry))
-        print(f"  Loaded {sum(len(v) for v in scene_lookup.values())} scene_history rows.")
+        print(
+            f"  Loaded {sum(len(v) for v in scene_lookup.values())} scene_history rows."
+        )
     else:
         print("No scene_history table found — will use event metadata only.")
 
@@ -160,9 +170,19 @@ def _do_migrate(conn: sqlite3.Connection) -> None:
                 activity_level = scene["activity_level"]
                 people_count = scene["people_count"]
                 vehicle_count = scene["vehicle_count"]
-                hour = scene["hour"] if scene["hour"] is not None else _extract_hour_dow(evt_ts)[0]
-                dow = scene["dow"] if scene["dow"] is not None else _extract_hour_dow(evt_ts)[1]
-                context_json = json.dumps({"weather": scene["weather"]} if scene["weather"] else {})
+                hour = (
+                    scene["hour"]
+                    if scene["hour"] is not None
+                    else _extract_hour_dow(evt_ts)[0]
+                )
+                dow = (
+                    scene["dow"]
+                    if scene["dow"] is not None
+                    else _extract_hour_dow(evt_ts)[1]
+                )
+                context_json = json.dumps(
+                    {"weather": scene["weather"]} if scene["weather"] else {}
+                )
             else:
                 scene_type = meta.get("scene_type", "")
                 activity_level = meta.get("activity_level", "")
@@ -182,13 +202,26 @@ def _do_migrate(conn: sqlite3.Connection) -> None:
             severity = meta.get("severity", "info")
             entities_json = _build_entities_json(meta)
 
-            rows_to_insert.append((
-                evt_id, evt_ts, cam_id, description or "",
-                scene_type, activity_level, people_count, vehicle_count,
-                trigger_reason, vjepa_score, severity,
-                frame_path or "", entities_json, context_json,
-                hour, dow,
-            ))
+            rows_to_insert.append(
+                (
+                    evt_id,
+                    evt_ts,
+                    cam_id,
+                    description or "",
+                    scene_type,
+                    activity_level,
+                    people_count,
+                    vehicle_count,
+                    trigger_reason,
+                    vjepa_score,
+                    severity,
+                    frame_path or "",
+                    entities_json,
+                    context_json,
+                    hour,
+                    dow,
+                )
+            )
 
         # Bulk insert with INSERT OR IGNORE for duplicate protection
         conn.executemany(
@@ -210,10 +243,9 @@ def _do_migrate(conn: sqlite3.Connection) -> None:
 
     # 5. Final count
     total = conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-    print(f"\nMigration complete.")
+    print("\nMigration complete.")
     print(f"  Events processed: {inserted}")
     print(f"  Total observations in table: {total}")
-
 
 
 def _find_closest_scene(evt_ts: str, scenes: list[tuple[str, dict]]) -> dict | None:
@@ -289,5 +321,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"\nERROR: Migration failed: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)

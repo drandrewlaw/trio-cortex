@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import subprocess
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -62,20 +61,25 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
             since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
             cursor = await store._db.execute(
                 "SELECT camera_id, COUNT(*) FROM events WHERE timestamp >= ? GROUP BY camera_id",
-                (since,))
+                (since,),
+            )
             recent_events = {r[0]: r[1] for r in await cursor.fetchall()}
 
             cursor = await store._db.execute(
-                "SELECT camera_id, COUNT(*), SUM(CASE WHEN n_samples >= 10 THEN 1 ELSE 0 END) FROM baselines GROUP BY camera_id")
-            baselines_info = {r[0]: {"slots": r[1], "sufficient": r[2] or 0}
-                              for r in await cursor.fetchall()}
+                "SELECT camera_id, COUNT(*), SUM(CASE WHEN n_samples >= 10 THEN 1 ELSE 0 END) FROM baselines GROUP BY camera_id"
+            )
+            baselines_info = {
+                r[0]: {"slots": r[1], "sufficient": r[2] or 0}
+                for r in await cursor.fetchall()
+            }
         except Exception:
             pass
 
         # Check for patterns table
         try:
             cursor = await store._db.execute(
-                "SELECT camera_id, COUNT(*) FROM patterns GROUP BY camera_id")
+                "SELECT camera_id, COUNT(*) FROM patterns GROUP BY camera_id"
+            )
             patterns_info = {r[0]: r[1] for r in await cursor.fetchall()}
         except Exception:
             pass
@@ -95,7 +99,11 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
 
         # Baseline coverage: slots with >=10 samples / expected slots
         sufficient_slots = bl.get("sufficient", 0)
-        coverage_pct = round(sufficient_slots / EXPECTED_BASELINE_SLOTS * 100) if EXPECTED_BASELINE_SLOTS else 0
+        coverage_pct = (
+            round(sufficient_slots / EXPECTED_BASELINE_SLOTS * 100)
+            if EXPECTED_BASELINE_SLOTS
+            else 0
+        )
 
         # Synthesis status
         if bl.get("slots", 0) == 0 and events_24h == 0:
@@ -105,48 +113,65 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
         else:
             synth_status = "learning"
 
-        pipeline_metrics.append({
-            "camera_id": cam_id,
-            "camera_name": cam["name"],
-            "perception": {
-                "status": "active" if events_24h > 0 else "idle",
-                "frames_24h": events_24h,  # events count as proxy for frames
-                "motion_rate": "\u2014",    # not available from DB
-            },
-            "extraction": {
-                "vlm_calls_24h": events_24h,  # each event = 1 VLM call
-                "avg_latency": "\u2014",       # not available from DB
-            },
-            "memory": {
-                "entities_learned": entities_learned,
-                "vehicles": vehicles,
-                "regular": regular,
-                "persons": persons,
-                "status": "active" if entities_learned > 0 else "no data",
-            },
-            "synthesis": {
-                "status": synth_status,
-                "baseline_coverage": f"{coverage_pct}%",
-                "insights_today": 0,  # no insights table yet
-                "patterns": patterns_info.get(cam_id, 0),
-            },
-        })
+        pipeline_metrics.append(
+            {
+                "camera_id": cam_id,
+                "camera_name": cam["name"],
+                "perception": {
+                    "status": "active" if events_24h > 0 else "idle",
+                    "frames_24h": events_24h,  # events count as proxy for frames
+                    "motion_rate": "\u2014",  # not available from DB
+                },
+                "extraction": {
+                    "vlm_calls_24h": events_24h,  # each event = 1 VLM call
+                    "avg_latency": "\u2014",  # not available from DB
+                },
+                "memory": {
+                    "entities_learned": entities_learned,
+                    "vehicles": vehicles,
+                    "regular": regular,
+                    "persons": persons,
+                    "status": "active" if entities_learned > 0 else "no data",
+                },
+                "synthesis": {
+                    "status": synth_status,
+                    "baseline_coverage": f"{coverage_pct}%",
+                    "insights_today": 0,  # no insights table yet
+                    "patterns": patterns_info.get(cam_id, 0),
+                },
+            }
+        )
 
     # System metrics
     try:
-        ps = subprocess.check_output(["pgrep", "-f", "pipeline_unified"], timeout=5).decode().strip()
+        ps = (
+            subprocess.check_output(["pgrep", "-f", "pipeline_unified"], timeout=5)
+            .decode()
+            .strip()
+        )
         running = len(ps.split("\n")) if ps else 0
     except Exception:
         running = 0
 
     # Hardware metrics
-    hw = {"cpu_percent": 0, "cpu_idle": 0, "ram_used_gb": 0, "ram_free_gb": 0,
-          "ram_total_gb": 0, "ram_percent": 0, "gpu_percent": 0, "disk_used_gb": 0,
-          "disk_free_gb": 0, "disk_percent": 0, "uptime_hours": 0}
+    hw = {
+        "cpu_percent": 0,
+        "cpu_idle": 0,
+        "ram_used_gb": 0,
+        "ram_free_gb": 0,
+        "ram_total_gb": 0,
+        "ram_percent": 0,
+        "gpu_percent": 0,
+        "disk_used_gb": 0,
+        "disk_free_gb": 0,
+        "disk_percent": 0,
+        "uptime_hours": 0,
+    }
     try:
         # CPU
         top_out = subprocess.check_output(
-            ["top", "-l", "1", "-n", "0"], timeout=5).decode()
+            ["top", "-l", "1", "-n", "0"], timeout=5
+        ).decode()
         for line in top_out.split("\n"):
             if "CPU usage" in line:
                 parts = line.split(",")
@@ -157,16 +182,23 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
                         hw["cpu_percent"] = round(100 - idle, 1)
             if "PhysMem" in line:
                 import re
+
                 used = re.search(r"(\d+)([GM]) used", line)
                 free = re.search(r"(\d+)([GM]) unused", line)
                 if used:
                     val = int(used.group(1))
-                    hw["ram_used_gb"] = round(val / 1024, 1) if used.group(2) == "M" else val
+                    hw["ram_used_gb"] = (
+                        round(val / 1024, 1) if used.group(2) == "M" else val
+                    )
                 if free:
                     val = int(free.group(1))
-                    hw["ram_free_gb"] = round(val / 1024, 1) if free.group(2) == "M" else val
+                    hw["ram_free_gb"] = (
+                        round(val / 1024, 1) if free.group(2) == "M" else val
+                    )
                 hw["ram_total_gb"] = round(hw["ram_used_gb"] + hw["ram_free_gb"], 1)
-                hw["ram_percent"] = round(hw["ram_used_gb"] / max(hw["ram_total_gb"], 1) * 100, 1)
+                hw["ram_percent"] = round(
+                    hw["ram_used_gb"] / max(hw["ram_total_gb"], 1) * 100, 1
+                )
     except Exception:
         pass
 
@@ -180,6 +212,7 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
     try:
         # Disk
         import shutil
+
         disk = shutil.disk_usage("/")
         hw["disk_used_gb"] = round(disk.used / 1024**3, 1)
         hw["disk_free_gb"] = round(disk.free / 1024**3, 1)
@@ -189,11 +222,15 @@ async def _build_metrics(store, cameras: list[dict]) -> dict:
 
     try:
         # Uptime
-        uptime_out = subprocess.check_output(["sysctl", "-n", "kern.boottime"], timeout=5).decode()
+        uptime_out = subprocess.check_output(
+            ["sysctl", "-n", "kern.boottime"], timeout=5
+        ).decode()
         import re
+
         m = re.search(r"sec = (\d+)", uptime_out)
         if m:
             import time
+
             boot = int(m.group(1))
             hw["uptime_hours"] = round((time.time() - boot) / 3600, 1)
     except Exception:
@@ -227,6 +264,7 @@ async def system_metrics(request: Request, _user: dict = Depends(require_bearer_
         return {"pipelines": [], "system": {}}
 
     from api.routers.auth import get_tenant_camera_ids
+
     all_cameras = await store.list_cameras()
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None:

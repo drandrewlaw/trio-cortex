@@ -51,7 +51,9 @@ class CompressedRingBuffer:
             self._next_offset += chunk_len
             self._evict_locked(latest_captured_at=captured_at)
 
-    def slice_last_seconds(self, duration_seconds: float, align_to_keyframe: bool) -> bytes:
+    def slice_last_seconds(
+        self, duration_seconds: float, align_to_keyframe: bool
+    ) -> bytes:
         """Return compressed payload for the trailing time window."""
         if duration_seconds <= 0:
             return b""
@@ -70,7 +72,9 @@ class CompressedRingBuffer:
             align_to_keyframe=align_to_keyframe,
         )
 
-    def slice_by_time(self, start_at: float, end_at: float, align_to_keyframe: bool) -> bytes:
+    def slice_by_time(
+        self, start_at: float, end_at: float, align_to_keyframe: bool
+    ) -> bytes:
         """Return compressed payload bytes within the requested time range."""
         if end_at < start_at:
             return b""
@@ -166,11 +170,7 @@ def _slice_chunks_by_time(
         )
         if keyframe_idx is None:
             keyframe_idx = next(
-                (
-                    idx
-                    for idx in range(start_idx, -1, -1)
-                    if chunks[idx].is_keyframe
-                ),
+                (idx for idx in range(start_idx, -1, -1) if chunks[idx].is_keyframe),
                 None,
             )
         if keyframe_idx is not None:

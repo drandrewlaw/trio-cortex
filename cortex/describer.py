@@ -32,6 +32,7 @@ MAX_WORKING_MEMORY = 5
 @dataclass
 class Observation:
     """A single observation from working memory."""
+
     timestamp: str
     description: str
     people_count: int
@@ -48,9 +49,12 @@ class VLMDescriber:
         self.working_memory: deque[Observation] = deque(maxlen=MAX_WORKING_MEMORY)
 
     def load(self):
-        sys.path.insert(0, str(Path(__file__).parent.parent.parent / "trio-core" / "src"))
+        sys.path.insert(
+            0, str(Path(__file__).parent.parent.parent / "trio-core" / "src")
+        )
         from trio_core.engine import TrioCore
         from trio_core.config import EngineConfig
+
         config = EngineConfig(model=self.model)
         self.engine = TrioCore(config)
         self.engine.load()
@@ -135,9 +139,13 @@ class VLMDescriber:
             logger.debug("Crop describe failed: %s", e)
             return f"{obj_class}: unidentified"
 
-    def describe(self, frame_chw: np.ndarray, timestamp: str = "",
-                 crops: list[dict] | None = None,
-                 max_crops: int = 5) -> tuple[str, dict | None]:
+    def describe(
+        self,
+        frame_chw: np.ndarray,
+        timestamp: str = "",
+        crops: list[dict] | None = None,
+        max_crops: int = 5,
+    ) -> tuple[str, dict | None]:
         """Describe a frame using VLM with working memory context.
 
         Args:
@@ -151,7 +159,9 @@ class VLMDescriber:
         # Phase 1: Describe individual crops for fine-grained recognition
         crop_descriptions = []
         if crops:
-            sorted_crops = sorted(crops, key=lambda c: c.get("confidence", 0), reverse=True)[:max_crops]
+            sorted_crops = sorted(
+                crops, key=lambda c: c.get("confidence", 0), reverse=True
+            )[:max_crops]
             for crop_info in sorted_crops:
                 crop_bgr = crop_info["crop"]
                 obj_class = crop_info["class"]
@@ -173,16 +183,22 @@ class VLMDescriber:
 
         if "DESCRIPTION:" in text:
             parts = text.split("DESCRIPTION:", 1)[1]
-            desc = parts.split("JSON:", 1)[0].strip() if "JSON:" in parts else parts.strip()
+            desc = (
+                parts.split("JSON:", 1)[0].strip()
+                if "JSON:" in parts
+                else parts.strip()
+            )
         else:
-            desc = text.split("JSON:", 1)[0].strip() if "JSON:" in text else text.strip()
+            desc = (
+                text.split("JSON:", 1)[0].strip() if "JSON:" in text else text.strip()
+            )
 
         if "JSON:" in text:
             jtext = text.split("JSON:", 1)[1].strip()
             s, e = jtext.find("{"), jtext.rfind("}")
             if s >= 0 and e > s:
                 try:
-                    entities = json.loads(jtext[s:e + 1])
+                    entities = json.loads(jtext[s : e + 1])
                 except json.JSONDecodeError:
                     pass
 
@@ -193,11 +209,13 @@ class VLMDescriber:
             people = entities.get("people_count", len(entities.get("persons", [])))
             vehicles = len(entities.get("vehicles", []))
 
-        self.working_memory.append(Observation(
-            timestamp=timestamp,
-            description=desc[:200],
-            people_count=people,
-            vehicle_count=vehicles,
-        ))
+        self.working_memory.append(
+            Observation(
+                timestamp=timestamp,
+                description=desc[:200],
+                people_count=people,
+                vehicle_count=vehicles,
+            )
+        )
 
         return desc, entities

@@ -51,6 +51,7 @@ def db_conn():
     if not url:
         raise RuntimeError("DATABASE_URL not set")
     import psycopg
+
     raw = psycopg.connect(url, autocommit=True)
     conn = _PgWrapper(raw)
     try:

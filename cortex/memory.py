@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,6 +22,7 @@ logger = logging.getLogger("trio.kg.memory")
 @dataclass
 class KnownEntity:
     """An entity that has been seen enough times to be 'known'."""
+
     entity_type: str  # vehicle, person
     key: str  # "gray tesla model y", "mail carrier in uniform"
     first_seen: str = ""
@@ -33,6 +34,7 @@ class KnownEntity:
 @dataclass
 class SceneContext:
     """A snapshot of scene-level understanding at a point in time."""
+
     timestamp: str = ""
     hour: int = 0
     dow: int = 0  # 0=Mon
@@ -47,6 +49,7 @@ class SceneContext:
 @dataclass
 class ActivityPattern:
     """A learned recurring activity at a specific time."""
+
     activity: str  # "vendor appears", "taxi queue forms"
     typical_hours: list[int] = field(default_factory=list)
     typical_days: list[int] = field(default_factory=list)  # 0=Mon
@@ -58,6 +61,7 @@ class ActivityPattern:
 @dataclass
 class SceneBaseline:
     """What's 'normal' for a camera location."""
+
     camera_id: str
     camera_name: str
     known_vehicles: list[KnownEntity] = field(default_factory=list)
@@ -69,9 +73,13 @@ class SceneBaseline:
     last_updated: str = ""
 
     # Feature 1: Scene context history — what the scene looks like over time
-    scene_history: list[dict] = field(default_factory=list)  # last N SceneContext snapshots
+    scene_history: list[dict] = field(
+        default_factory=list
+    )  # last N SceneContext snapshots
     learned_scene_type: str = ""  # most common scene_type
-    typical_activity_levels: dict[int, str] = field(default_factory=dict)  # hour → usual level
+    typical_activity_levels: dict[int, str] = field(
+        default_factory=dict
+    )  # hour → usual level
 
     # Feature 2: Activity patterns — what activities happen when
     activity_patterns: list[dict] = field(default_factory=dict)  # ActivityPattern dicts
@@ -95,18 +103,43 @@ class AgentMemory:
 
         # Procedural: learned rules
         self.procedural_path = self.memory_dir / "procedural.json"
-        self.rules: list[dict] = self._load_json(self.procedural_path, [
-            # Default rules
-            {"condition": "person_detected AND quiet_hours", "severity": "high", "label": "After-hours person"},
-            {"condition": "unknown_vehicle AND quiet_hours", "severity": "high", "label": "Unknown vehicle at night"},
-            {"condition": "security_relevant", "severity": "high", "label": "Security event"},
-            {"condition": "unknown_vehicle AND active_hours", "severity": "low", "label": "Unknown vehicle (daytime)"},
-            {"condition": "regular_vehicle_absent", "severity": "info", "label": "Regular vehicle absent"},
-        ])
+        self.rules: list[dict] = self._load_json(
+            self.procedural_path,
+            [
+                # Default rules
+                {
+                    "condition": "person_detected AND quiet_hours",
+                    "severity": "high",
+                    "label": "After-hours person",
+                },
+                {
+                    "condition": "unknown_vehicle AND quiet_hours",
+                    "severity": "high",
+                    "label": "Unknown vehicle at night",
+                },
+                {
+                    "condition": "security_relevant",
+                    "severity": "high",
+                    "label": "Security event",
+                },
+                {
+                    "condition": "unknown_vehicle AND active_hours",
+                    "severity": "low",
+                    "label": "Unknown vehicle (daytime)",
+                },
+                {
+                    "condition": "regular_vehicle_absent",
+                    "severity": "info",
+                    "label": "Regular vehicle absent",
+                },
+            ],
+        )
 
         # Hourly activity patterns (for learning what's normal per hour)
         self.hourly_path = self.memory_dir / "hourly_patterns.json"
-        self.hourly_activity: dict[str, dict[int, list[int]]] = self._load_json(self.hourly_path, {})
+        self.hourly_activity: dict[str, dict[int, list[int]]] = self._load_json(
+            self.hourly_path, {}
+        )
 
     def _load_json(self, path: Path, default):
         if path.exists():
@@ -119,7 +152,9 @@ class AgentMemory:
     def _load_semantic(self):
         data = self._load_json(self.semantic_path, {})
         for cam_id, baseline_data in data.items():
-            known_v = [KnownEntity(**e) for e in baseline_data.get("known_vehicles", [])]
+            known_v = [
+                KnownEntity(**e) for e in baseline_data.get("known_vehicles", [])
+            ]
             known_p = [KnownEntity(**e) for e in baseline_data.get("known_persons", [])]
             self._baselines[cam_id] = SceneBaseline(
                 camera_id=cam_id,
@@ -133,7 +168,10 @@ class AgentMemory:
                 last_updated=baseline_data.get("last_updated", ""),
                 scene_history=baseline_data.get("scene_history", []),
                 learned_scene_type=baseline_data.get("learned_scene_type", ""),
-                typical_activity_levels={int(k): v for k, v in baseline_data.get("typical_activity_levels", {}).items()},
+                typical_activity_levels={
+                    int(k): v
+                    for k, v in baseline_data.get("typical_activity_levels", {}).items()
+                },
                 activity_patterns=baseline_data.get("activity_patterns", []),
             )
 
@@ -142,13 +180,17 @@ class AgentMemory:
         are now written to SQLite in real-time by the pipeline (cortex/db.py).
         This method only saves procedural rules (static, rarely change)."""
         # Procedural rules only — everything else is in DB
-        self.procedural_path.write_text(json.dumps(self.rules, indent=2, ensure_ascii=False))
+        self.procedural_path.write_text(
+            json.dumps(self.rules, indent=2, ensure_ascii=False)
+        )
 
     # ── Semantic Memory: Learn what's normal ──
 
     def get_baseline(self, camera_id: str, camera_name: str = "") -> SceneBaseline:
         if camera_id not in self._baselines:
-            self._baselines[camera_id] = SceneBaseline(camera_id=camera_id, camera_name=camera_name)
+            self._baselines[camera_id] = SceneBaseline(
+                camera_id=camera_id, camera_name=camera_name
+            )
         return self._baselines[camera_id]
 
     def update_baseline(self, camera_id: str, camera_name: str, entities: dict):
@@ -163,34 +205,48 @@ class AgentMemory:
             key = _vehicle_key(v)
             if not key:
                 continue
-            existing = next((kv for kv in baseline.known_vehicles if kv.key == key), None)
+            existing = next(
+                (kv for kv in baseline.known_vehicles if kv.key == key), None
+            )
             if existing:
                 existing.times_seen += 1
                 existing.last_seen = now
                 if existing.times_seen >= 3:
                     existing.is_regular = True
             else:
-                baseline.known_vehicles.append(KnownEntity(
-                    entity_type="vehicle", key=key,
-                    first_seen=now, last_seen=now, times_seen=1,
-                ))
+                baseline.known_vehicles.append(
+                    KnownEntity(
+                        entity_type="vehicle",
+                        key=key,
+                        first_seen=now,
+                        last_seen=now,
+                        times_seen=1,
+                    )
+                )
 
         # Update known persons (by role, since we can't do ReID)
         for p in entities.get("persons", []):
             key = _person_key(p)
             if not key:
                 continue
-            existing = next((kp for kp in baseline.known_persons if kp.key == key), None)
+            existing = next(
+                (kp for kp in baseline.known_persons if kp.key == key), None
+            )
             if existing:
                 existing.times_seen += 1
                 existing.last_seen = now
                 if existing.times_seen >= 5:
                     existing.is_regular = True
             else:
-                baseline.known_persons.append(KnownEntity(
-                    entity_type="person", key=key,
-                    first_seen=now, last_seen=now, times_seen=1,
-                ))
+                baseline.known_persons.append(
+                    KnownEntity(
+                        entity_type="person",
+                        key=key,
+                        first_seen=now,
+                        last_seen=now,
+                        times_seen=1,
+                    )
+                )
 
         # Track typical actions
         action = entities.get("action", "")
@@ -217,7 +273,12 @@ class AgentMemory:
         activity_level = entities.get("activity_level", "")
         mood = entities.get("mood", "")
         if scene_type or activity_level:
-            logger.info("Scene context: type=%s level=%s mood=%s", scene_type, activity_level, mood)
+            logger.info(
+                "Scene context: type=%s level=%s mood=%s",
+                scene_type,
+                activity_level,
+                mood,
+            )
 
         if scene_type or activity_level:
             # Extract activities from VLM persons/vehicles
@@ -232,9 +293,13 @@ class AgentMemory:
                     activities.append(f"vehicle:{a}")
 
             snapshot = {
-                "timestamp": now, "hour": hour, "dow": dow,
-                "scene_type": scene_type, "activity_level": activity_level,
-                "mood": mood, "people_count": people_count,
+                "timestamp": now,
+                "hour": hour,
+                "dow": dow,
+                "scene_type": scene_type,
+                "activity_level": activity_level,
+                "mood": mood,
+                "people_count": people_count,
                 "vehicle_count": len(entities.get("vehicles", [])),
                 "activities": activities[:5],
             }
@@ -244,17 +309,27 @@ class AgentMemory:
 
             # Learn the dominant scene type
             from collections import Counter
+
             if baseline.total_observations >= 5:
-                types = [s.get("scene_type", "") for s in baseline.scene_history if s.get("scene_type")]
+                types = [
+                    s.get("scene_type", "")
+                    for s in baseline.scene_history
+                    if s.get("scene_type")
+                ]
                 if types:
                     baseline.learned_scene_type = Counter(types).most_common(1)[0][0]
 
             # Learn typical activity level per hour
             if activity_level:
-                levels_this_hour = [s.get("activity_level", "") for s in baseline.scene_history
-                                    if s.get("hour") == hour and s.get("activity_level")]
+                levels_this_hour = [
+                    s.get("activity_level", "")
+                    for s in baseline.scene_history
+                    if s.get("hour") == hour and s.get("activity_level")
+                ]
                 if len(levels_this_hour) >= 3:
-                    baseline.typical_activity_levels[hour] = Counter(levels_this_hour).most_common(1)[0][0]
+                    baseline.typical_activity_levels[hour] = Counter(
+                        levels_this_hour
+                    ).most_common(1)[0][0]
 
         # ── Feature 2: Accumulate activity patterns ──
         all_activities = set()
@@ -272,7 +347,14 @@ class AgentMemory:
 
         for activity in all_activities:
             # Find or create pattern
-            existing = next((p for p in baseline.activity_patterns if p.get("activity") == activity), None)
+            existing = next(
+                (
+                    p
+                    for p in baseline.activity_patterns
+                    if p.get("activity") == activity
+                ),
+                None,
+            )
             if existing:
                 existing["times_observed"] = existing.get("times_observed", 0) + 1
                 existing["last_seen"] = now
@@ -281,23 +363,34 @@ class AgentMemory:
                 if dow not in existing.get("typical_days", []):
                     existing.setdefault("typical_days", []).append(dow)
             else:
-                baseline.activity_patterns.append({
-                    "activity": activity,
-                    "typical_hours": [hour],
-                    "typical_days": [dow],
-                    "times_observed": 1,
-                    "first_seen": now,
-                    "last_seen": now,
-                })
+                baseline.activity_patterns.append(
+                    {
+                        "activity": activity,
+                        "typical_hours": [hour],
+                        "typical_days": [dow],
+                        "times_observed": 1,
+                        "first_seen": now,
+                        "last_seen": now,
+                    }
+                )
             # Cap patterns list
             if len(baseline.activity_patterns) > 50:
-                baseline.activity_patterns.sort(key=lambda p: p.get("times_observed", 0), reverse=True)
+                baseline.activity_patterns.sort(
+                    key=lambda p: p.get("times_observed", 0), reverse=True
+                )
                 baseline.activity_patterns = baseline.activity_patterns[:50]
 
     # ── Episodic Memory: What happened ──
 
-    def record_episode(self, camera_id: str, description: str, entities: dict,
-                       change_type: str, change_detail: str, severity: str = "info"):
+    def record_episode(
+        self,
+        camera_id: str,
+        description: str,
+        entities: dict,
+        change_type: str,
+        change_detail: str,
+        severity: str = "info",
+    ):
         """Record a meaningful event (only called when something changed)."""
         episode = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -326,7 +419,9 @@ class AgentMemory:
         hour = datetime.now(timezone.utc).hour
 
         # Check for unknown vehicles
-        current_vehicles = set(_vehicle_key(v) for v in entities.get("vehicles", []) if _vehicle_key(v))
+        current_vehicles = set(
+            _vehicle_key(v) for v in entities.get("vehicles", []) if _vehicle_key(v)
+        )
         known_vehicles = set(kv.key for kv in baseline.known_vehicles if kv.is_regular)
         unknown_vehicles = current_vehicles - known_vehicles
 
@@ -343,13 +438,17 @@ class AgentMemory:
                 if "vehicle" in ep.get("change_detail", "").lower():
                     pass  # we don't track per-vehicle in episodes yet
             # Simple: only alert if we haven't already alerted about this in last 10 episodes
-            already_alerted = any("absent" in ep.get("change_detail", "") for ep in self.episodic[-10:])
+            already_alerted = any(
+                "absent" in ep.get("change_detail", "") for ep in self.episodic[-10:]
+            )
             if missing_regulars and not already_alerted:
-                anomalies.append(f"Regular vehicle(s) absent: {', '.join(missing_regulars)}")
+                anomalies.append(
+                    f"Regular vehicle(s) absent: {', '.join(missing_regulars)}"
+                )
 
         # Check for people during quiet hours
         quiet_start, quiet_end = baseline.quiet_hours
-        is_quiet = (hour >= quiet_start or hour < quiet_end)
+        is_quiet = hour >= quiet_start or hour < quiet_end
         people_count = entities.get("people_count", len(entities.get("persons", [])))
 
         if is_quiet and people_count > 0:
@@ -365,13 +464,25 @@ class AgentMemory:
         for rule in self.rules:
             cond = rule.get("condition", "")
             matched = False
-            if "person_detected AND quiet_hours" in cond and is_quiet and people_count > 0:
+            if (
+                "person_detected AND quiet_hours" in cond
+                and is_quiet
+                and people_count > 0
+            ):
                 matched = True
-            elif "unknown_vehicle AND quiet_hours" in cond and is_quiet and unknown_vehicles:
+            elif (
+                "unknown_vehicle AND quiet_hours" in cond
+                and is_quiet
+                and unknown_vehicles
+            ):
                 matched = True
             elif "security_relevant" in cond and entities.get("security_relevant"):
                 matched = True
-            elif "unknown_vehicle AND active_hours" in cond and not is_quiet and unknown_vehicles:
+            elif (
+                "unknown_vehicle AND active_hours" in cond
+                and not is_quiet
+                and unknown_vehicles
+            ):
                 matched = True
             elif "regular_vehicle_absent" in cond and baseline.total_observations > 10:
                 missing = known_vehicles - current_vehicles
@@ -390,7 +501,9 @@ class AgentMemory:
         if len(hour_data) > 10:
             avg = sum(hour_data) / len(hour_data)
             if people_count > avg * 3 and people_count > 2:
-                anomalies.append(f"Unusual activity: {people_count} people (avg for this hour: {avg:.0f})")
+                anomalies.append(
+                    f"Unusual activity: {people_count} people (avg for this hour: {avg:.0f})"
+                )
                 severity = max(severity, "medium", key=severity_rank)
 
         return {

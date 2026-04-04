@@ -8,7 +8,11 @@ from datetime import date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from api.routers.auth import require_bearer_auth
 
-router = APIRouter(prefix="/api/analytics", tags=["console-analytics"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/analytics",
+    tags=["console-analytics"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 
 def _get_store(request: Request):
@@ -21,7 +25,9 @@ def _get_store(request: Request):
 @router.get("/hourly")
 async def hourly_breakdown(
     request: Request,
-    camera_id: str = Query(None, description="Camera ID (optional, defaults to first camera)"),
+    camera_id: str = Query(
+        None, description="Camera ID (optional, defaults to first camera)"
+    ),
     date_str: str = Query(None, alias="date", description="YYYY-MM-DD, default today"),
 ):
     """Hourly breakdown for dashboard charts."""
@@ -37,12 +43,18 @@ async def hourly_breakdown(
 
     # People in/out by hour from metrics
     people_in_data = await store.query_metrics(
-        camera_id=camera_id, metric_type="people_in",
-        start=day_start, end=day_end, granularity="hour",
+        camera_id=camera_id,
+        metric_type="people_in",
+        start=day_start,
+        end=day_end,
+        granularity="hour",
     )
     people_out_data = await store.query_metrics(
-        camera_id=camera_id, metric_type="people_out",
-        start=day_start, end=day_end, granularity="hour",
+        camera_id=camera_id,
+        metric_type="people_out",
+        start=day_start,
+        end=day_end,
+        granularity="hour",
     )
 
     # Events/alerts by hour from event store
@@ -72,13 +84,15 @@ async def hourly_breakdown(
     hours = []
     for h in range(24):
         ev, al = event_rows.get(h, (0, 0))
-        hours.append({
-            "hour": h,
-            "people_in": in_by_hour.get(h, 0),
-            "people_out": out_by_hour.get(h, 0),
-            "events": ev,
-            "alerts": al,
-        })
+        hours.append(
+            {
+                "hour": h,
+                "people_in": in_by_hour.get(h, 0),
+                "people_out": out_by_hour.get(h, 0),
+                "events": ev,
+                "alerts": al,
+            }
+        )
 
     return {"date": date_str, "camera_id": camera_id, "hours": hours}
 
@@ -114,8 +128,10 @@ async def camera_comparison(
         """,
         params,
     )
-    event_rows = {r[0]: {"camera_name": r[1] or r[0], "events": r[2], "alerts": int(r[3] or 0)}
-                  for r in await cursor.fetchall()}
+    event_rows = {
+        r[0]: {"camera_name": r[1] or r[0], "events": r[2], "alerts": int(r[3] or 0)}
+        for r in await cursor.fetchall()
+    }
 
     # Metrics per camera
     met_where = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
@@ -143,14 +159,16 @@ async def camera_comparison(
     for cid in sorted(all_camera_ids):
         ev = event_rows.get(cid, {"camera_name": cid, "events": 0, "alerts": 0})
         met = met_rows.get(cid, {})
-        cameras.append({
-            "camera_id": cid,
-            "camera_name": cam_names.get(cid) or ev["camera_name"],
-            "total_in": met.get("people_in", 0),
-            "total_out": met.get("people_out", 0),
-            "total_events": ev["events"],
-            "total_alerts": ev["alerts"],
-        })
+        cameras.append(
+            {
+                "camera_id": cid,
+                "camera_name": cam_names.get(cid) or ev["camera_name"],
+                "total_in": met.get("people_in", 0),
+                "total_out": met.get("people_out", 0),
+                "total_events": ev["events"],
+                "total_alerts": ev["alerts"],
+            }
+        )
 
     return {"cameras": cameras}
 
@@ -230,19 +248,22 @@ async def detect_anomalies(
         if deviation > 2 * std:
             deviation_pct = round((deviation / mean) * 100, 1)
             direction = "above" if value > mean else "below"
-            anomalies.append({
-                "timestamp": bucket,
-                "metric_type": "people_in",
-                "expected_value": round(mean, 1),
-                "actual_value": value,
-                "deviation_pct": deviation_pct,
-                "description": f"{deviation_pct}% {direction} average for this time slot",
-            })
+            anomalies.append(
+                {
+                    "timestamp": bucket,
+                    "metric_type": "people_in",
+                    "expected_value": round(mean, 1),
+                    "actual_value": value,
+                    "deviation_pct": deviation_pct,
+                    "description": f"{deviation_pct}% {direction} average for this time slot",
+                }
+            )
 
     return {"anomalies": anomalies}
 
 
 # ── Temporal Aggregation Endpoints (Exp9) ────────────────────────────────────
+
 
 @router.get("/temporal/bins")
 async def temporal_bins(
@@ -250,7 +271,9 @@ async def temporal_bins(
     camera_id: str = Query(..., description="Camera ID"),
     start: str | None = Query(None, description="ISO timestamp lower bound"),
     end: str | None = Query(None, description="ISO timestamp upper bound"),
-    level: str = Query("hourly", description="Aggregation level: bin (15-min), hourly, daily"),
+    level: str = Query(
+        "hourly", description="Aggregation level: bin (15-min), hourly, daily"
+    ),
 ):
     """Temporal aggregation of people count metrics.
 
@@ -307,13 +330,15 @@ async def temporal_bins(
             ts = datetime.fromisoformat(r[0].replace("Z", "+00:00"))
         except (ValueError, TypeError):
             continue
-        samples.append(Sample(
-            timestamp=ts,
-            count=int(r[1]),
-            raw_count=int(r[1]),
-            confidence=float(r[2]) if r[2] else 1.0,
-            camera_id=camera_id,
-        ))
+        samples.append(
+            Sample(
+                timestamp=ts,
+                count=int(r[1]),
+                raw_count=int(r[1]),
+                confidence=float(r[2]) if r[2] else 1.0,
+                camera_id=camera_id,
+            )
+        )
 
     agg = Aggregator(bin_minutes=15, agg_method="mean")
     bins = agg.aggregate(samples, level=level)

@@ -33,6 +33,7 @@ logger = logging.getLogger("trio.stream")
 @dataclass
 class StreamEvent:
     """An event detected from the continuous stream."""
+
     event_type: str  # motion_start, motion_end, object_change
     frame: np.ndarray  # BGR frame
     frame_chw: np.ndarray  # CHW float32 for VLM
@@ -40,30 +41,41 @@ class StreamEvent:
     yolo_people: int
     yolo_vehicles: int
     timestamp: float
-    prev_counts: tuple[int, int] = (-1, -1)  # previous (people, vehicles) for temporal context
+    prev_counts: tuple[int, int] = (
+        -1,
+        -1,
+    )  # previous (people, vehicles) for temporal context
     temporal_context: str = ""  # e.g. "people went from 3 to 5"
 
 
 class ContinuousStreamProcessor:
     """Watch RTSP stream continuously, fire events only on real activity."""
 
-    def __init__(self, rtsp_url: str, fps: int = 5,
-                 min_contour_area: int = 3000,
-                 motion_frames_required: int = 3,
-                 url_refresher: callable = None,
-                 ffmpeg_headers: str = None):
+    def __init__(
+        self,
+        rtsp_url: str,
+        fps: int = 5,
+        min_contour_area: int = 3000,
+        motion_frames_required: int = 3,
+        url_refresher: callable = None,
+        ffmpeg_headers: str = None,
+    ):
         self.rtsp_url = rtsp_url
-        self._url_refresher = url_refresher  # callable that returns fresh URL (for HLS token refresh)
-        self._ffmpeg_headers = ffmpeg_headers  # extra headers for HLS (User-Agent, Referer)
+        self._url_refresher = (
+            url_refresher  # callable that returns fresh URL (for HLS token refresh)
+        )
+        self._ffmpeg_headers = (
+            ffmpeg_headers  # extra headers for HLS (User-Agent, Referer)
+        )
         self.target_fps = fps
         self.min_contour_area = min_contour_area
         self.motion_frames_required = motion_frames_required
 
         # Background subtractor — learns sun/shadow patterns over time
         self.bg_subtractor = cv2.createBackgroundSubtractorMOG2(
-            history=1000,       # longer history = slower adaptation (doesn't absorb cars/people)
-            varThreshold=16,    # more sensitive (default=16, was 25)
-            detectShadows=True, # separate shadows from real objects
+            history=1000,  # longer history = slower adaptation (doesn't absorb cars/people)
+            varThreshold=16,  # more sensitive (default=16, was 25)
+            detectShadows=True,  # separate shadows from real objects
         )
         # Low learning rate: background model updates slowly
         # This prevents a parked car from being absorbed into "background" too quickly
@@ -74,7 +86,9 @@ class ContinuousStreamProcessor:
         self._stop_event = Event()
         self._event_queue: asyncio.Queue | None = None
         self._thread: Thread | None = None
-        self._last_frame: np.ndarray | None = None  # Latest frame for V-JEPA periodic checks
+        self._last_frame: np.ndarray | None = (
+            None  # Latest frame for V-JEPA periodic checks
+        )
         self._motion_count = 0
         self._last_yolo_counts = (-1, -1)
         self._yolo_history: list[tuple[int, int]] = []
@@ -83,6 +97,7 @@ class ContinuousStreamProcessor:
         self._event_cooldown = 30.0
         self._last_hash = None  # perceptual hash for frame dedup
         from collections import deque
+
         self._recent_frames: deque[np.ndarray] = deque(maxlen=5)  # temporal buffer
 
         # Stats
@@ -101,8 +116,11 @@ class ContinuousStreamProcessor:
         self._running = True
         self._thread = Thread(target=self._stream_loop, daemon=True)
         self._thread.start()
-        logger.info("Stream processor started (target %d fps, min_area=%d)",
-                     self.target_fps, self.min_contour_area)
+        logger.info(
+            "Stream processor started (target %d fps, min_area=%d)",
+            self.target_fps,
+            self.min_contour_area,
+        )
 
     def stop(self):
         """Stop the stream processor."""
@@ -146,15 +164,27 @@ class ContinuousStreamProcessor:
                 cmd += ["-rtsp_transport", "tcp"]
             if self._ffmpeg_headers:
                 cmd += ["-headers", self._ffmpeg_headers]
-            cmd += ["-i", stream_url,
-                    "-vf", f"scale={W}:{H},fps={fps}",
-                    "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+            cmd += [
+                "-i",
+                stream_url,
+                "-vf",
+                f"scale={W}:{H},fps={fps}",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "bgr24",
+                "-",
+            ]
 
-            logger.info("Starting persistent ffmpeg connection (fps=%d, %s)...",
-                         fps, "RTSP" if is_rtsp else "HLS")
+            logger.info(
+                "Starting persistent ffmpeg connection (fps=%d, %s)...",
+                fps,
+                "RTSP" if is_rtsp else "HLS",
+            )
             proc = subprocess.Popen(
                 cmd,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 bufsize=frame_size * 2,
             )
 
@@ -164,13 +194,18 @@ class ContinuousStreamProcessor:
                     # Non-blocking read with timeout — detect stalled ffmpeg
                     ready, _, _ = select.select([proc.stdout], [], [], READ_TIMEOUT)
                     if not ready:
-                        logger.warning("Stream stalled (no data for %ds), reconnecting...", READ_TIMEOUT)
+                        logger.warning(
+                            "Stream stalled (no data for %ds), reconnecting...",
+                            READ_TIMEOUT,
+                        )
                         break
 
                     raw = proc.stdout.read(frame_size)
                     last_frame_time = time.monotonic()
                     if len(raw) < frame_size:
-                        logger.warning("Stream broken (got %d/%d bytes)", len(raw), frame_size)
+                        logger.warning(
+                            "Stream broken (got %d/%d bytes)", len(raw), frame_size
+                        )
                         break
 
                     frame = np.frombuffer(raw, dtype=np.uint8).reshape(H, W, 3)
@@ -183,7 +218,7 @@ class ContinuousStreamProcessor:
                     frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                     frame_small = cv2.resize(frame_gray, (16, 16))
                     frame_hash = (frame_small > frame_small.mean()).flatten()
-                    if hasattr(self, '_last_hash') and self._last_hash is not None:
+                    if hasattr(self, "_last_hash") and self._last_hash is not None:
                         hamming = np.count_nonzero(frame_hash != self._last_hash)
                         if hamming < 3:  # nearly identical frame, skip entirely
                             self._frames_since_activity += 1
@@ -192,7 +227,9 @@ class ContinuousStreamProcessor:
                     self._last_hash = frame_hash
 
                     # Filter B: MOG2 background subtraction (~1ms)
-                    fg_mask = self.bg_subtractor.apply(frame, learningRate=self._learning_rate)
+                    fg_mask = self.bg_subtractor.apply(
+                        frame, learningRate=self._learning_rate
+                    )
                     self.stats["bg_updates"] += 1
 
                     # Remove shadows (gray=127) and noise
@@ -202,8 +239,14 @@ class ContinuousStreamProcessor:
                     fg_clean = cv2.morphologyEx(fg_clean, cv2.MORPH_CLOSE, kernel)
 
                     # Find contours
-                    contours, _ = cv2.findContours(fg_clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                    significant_contours = [c for c in contours if cv2.contourArea(c) > self.min_contour_area]
+                    contours, _ = cv2.findContours(
+                        fg_clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+                    )
+                    significant_contours = [
+                        c
+                        for c in contours
+                        if cv2.contourArea(c) > self.min_contour_area
+                    ]
 
                     if significant_contours:
                         self._motion_count += 1
@@ -223,12 +266,14 @@ class ContinuousStreamProcessor:
 
                     # Log periodically
                     if self.stats["frames_processed"] % max(fps * 30, 30) == 0:
-                        logger.info("Stream: %d frames, %d motion, %d YOLO, %d events | idle %.0fs",
-                                     self.stats["frames_processed"],
-                                     self.stats["motion_detected"],
-                                     self.stats["yolo_triggered"],
-                                     self.stats["events_fired"],
-                                     self._frames_since_activity / max(fps, 1))
+                        logger.info(
+                            "Stream: %d frames, %d motion, %d YOLO, %d events | idle %.0fs",
+                            self.stats["frames_processed"],
+                            self.stats["motion_detected"],
+                            self.stats["yolo_triggered"],
+                            self.stats["events_fired"],
+                            self._frames_since_activity / max(fps, 1),
+                        )
 
             except Exception as e:
                 logger.warning("Stream error: %s", e)
@@ -261,9 +306,13 @@ class ContinuousStreamProcessor:
         """Run YOLO on frame, fire event if object counts changed."""
         import sys
         from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).parent.parent.parent / "trio-core" / "src"))
+
+        sys.path.insert(
+            0, str(Path(__file__).parent.parent.parent / "trio-core" / "src")
+        )
 
         from cortex.detector import detect
+
         self.stats["yolo_triggered"] += 1
 
         yolo = detect(frame)
@@ -296,17 +345,33 @@ class ContinuousStreamProcessor:
                 self.stats["events_fired"] += 1
 
                 # Grab high-res frame for VLM (640x360 is too low for good descriptions)
-                import subprocess, tempfile, os
+                import subprocess
+                import tempfile
+                import os
+
                 hires_frame = frame  # fallback to low-res
                 hires_jpeg = None
                 try:
-                    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+                    with tempfile.NamedTemporaryFile(
+                        suffix=".jpg", delete=False
+                    ) as tmp:
                         hires_path = tmp.name
                     subprocess.run(
-                        ["ffmpeg", "-y", "-rtsp_transport", "tcp",
-                         "-i", self.rtsp_url,
-                         "-frames:v", "1", "-q:v", "2", hires_path],
-                        capture_output=True, timeout=10,
+                        [
+                            "ffmpeg",
+                            "-y",
+                            "-rtsp_transport",
+                            "tcp",
+                            "-i",
+                            self.rtsp_url,
+                            "-frames:v",
+                            "1",
+                            "-q:v",
+                            "2",
+                            hires_path,
+                        ],
+                        capture_output=True,
+                        timeout=10,
                     )
                     if os.path.exists(hires_path):
                         hires_frame = cv2.imread(hires_path)
@@ -317,13 +382,17 @@ class ContinuousStreamProcessor:
                     pass
 
                 if not hires_jpeg:  # None or empty bytes
-                    _, jpeg_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    _, jpeg_buf = cv2.imencode(
+                        ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85]
+                    )
                     hires_jpeg = jpeg_buf.tobytes()
 
                 jpeg = hires_jpeg
 
                 # Convert to CHW float32 for VLM
-                frame_rgb = cv2.cvtColor(hires_frame if hires_frame is not None else frame, cv2.COLOR_BGR2RGB)
+                frame_rgb = cv2.cvtColor(
+                    hires_frame if hires_frame is not None else frame, cv2.COLOR_BGR2RGB
+                )
                 frame_chw = frame_rgb.transpose(2, 0, 1).astype(np.float32) / 255.0
 
                 # Build temporal context string
@@ -352,8 +421,12 @@ class ContinuousStreamProcessor:
                 if self._event_queue:
                     try:
                         self._event_queue.put_nowait(event)
-                        logger.info("EVENT: %d→%d people, %d→%d vehicles",
-                                     old_counts[0], most_common[0],
-                                     old_counts[1], most_common[1])
+                        logger.info(
+                            "EVENT: %d→%d people, %d→%d vehicles",
+                            old_counts[0],
+                            most_common[0],
+                            old_counts[1],
+                            most_common[1],
+                        )
                     except asyncio.QueueFull:
                         logger.warning("Event queue full, dropping event")

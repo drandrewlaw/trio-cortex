@@ -24,6 +24,7 @@ logger = logging.getLogger("trio.kg.tracker")
 @dataclass
 class SceneState:
     """Current known state of the scene."""
+
     persons: list[dict] = field(default_factory=list)
     vehicles: list[dict] = field(default_factory=list)
     people_count: int = 0
@@ -33,6 +34,7 @@ class SceneState:
 @dataclass
 class SceneChange:
     """What changed between two frames."""
+
     changed: bool = False
     description: str = ""  # human-readable change description
     new_persons: list[dict] = field(default_factory=list)
@@ -64,7 +66,9 @@ class SceneTracker:
         small_prev = self._prev_frame[:, ::4, ::4]
 
         # Mean absolute difference
-        diff = np.abs(small_curr.astype(np.float32) - small_prev.astype(np.float32)).mean()
+        diff = np.abs(
+            small_curr.astype(np.float32) - small_prev.astype(np.float32)
+        ).mean()
         self._prev_frame = frame
 
         has = diff > self.motion_threshold
@@ -75,7 +79,9 @@ class SceneTracker:
 
         return has
 
-    def detect_changes(self, current_entities: dict, current_description: str) -> SceneChange:
+    def detect_changes(
+        self, current_entities: dict, current_description: str
+    ) -> SceneChange:
         """Compare current entities with previous state. Return what changed."""
         curr_persons = current_entities.get("persons", [])
         curr_vehicles = current_entities.get("vehicles", [])
@@ -110,19 +116,27 @@ class SceneTracker:
 
         if new_vehicles:
             change.changed = True
-            change.new_vehicles = [v for v in curr_vehicles if _vehicle_key(v) in new_vehicles]
+            change.new_vehicles = [
+                v for v in curr_vehicles if _vehicle_key(v) in new_vehicles
+            ]
             if not change.event_type or change.event_type == "none":
                 change.event_type = "vehicle_arrived"
             descs = [f"{_vehicle_key(v)}" for v in change.new_vehicles]
-            change.description += ("; " if change.description else "") + f"Vehicle arrived: {', '.join(descs)}"
+            change.description += (
+                "; " if change.description else ""
+            ) + f"Vehicle arrived: {', '.join(descs)}"
 
         if left_vehicles:
             change.changed = True
-            change.left_vehicles = [v for v in prev.vehicles if _vehicle_key(v) in left_vehicles]
+            change.left_vehicles = [
+                v for v in prev.vehicles if _vehicle_key(v) in left_vehicles
+            ]
             if not change.event_type or change.event_type == "none":
                 change.event_type = "vehicle_left"
             descs = [f"{_vehicle_key(v)}" for v in change.left_vehicles]
-            change.description += ("; " if change.description else "") + f"Vehicle left: {', '.join(descs)}"
+            change.description += (
+                "; " if change.description else ""
+            ) + f"Vehicle left: {', '.join(descs)}"
 
         # NOTE: We intentionally do NOT compare VLM descriptions for change detection.
         # VLM uses different wording each time for the same scene, causing false positives.

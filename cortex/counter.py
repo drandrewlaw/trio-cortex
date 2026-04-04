@@ -59,9 +59,15 @@ class CountResult:
     total_out: int = 0  # cumulative
     current_count: int = 0  # people currently in frame
     detections: int = 0  # raw detection count this frame
-    by_class: dict[str, int] = field(default_factory=dict)  # {"person": 3, "car": 1, "dog": 1}
-    new_track_ids: list[int] = field(default_factory=list)  # IDs that appeared this frame
-    new_crops: list[CropInfo] = field(default_factory=list)  # cropped new targets for VLM
+    by_class: dict[str, int] = field(
+        default_factory=dict
+    )  # {"person": 3, "car": 1, "dog": 1}
+    new_track_ids: list[int] = field(
+        default_factory=list
+    )  # IDs that appeared this frame
+    new_crops: list[CropInfo] = field(
+        default_factory=list
+    )  # cropped new targets for VLM
     velocity: float = 0.0  # Kalman velocity: +increasing, -decreasing (people/frame)
     kalman_confidence: float = 1.0  # 1 - coefficient_of_variation from Kalman P matrix
     raw_count: int = 0  # raw YOLO detections before smoothing/correction
@@ -79,7 +85,9 @@ def _ensure_yolo_model(model_path: str) -> str:
     if p.exists():
         return model_path
 
-    logger.info("YOLO model not found at %s — downloading from HuggingFace...", model_path)
+    logger.info(
+        "YOLO model not found at %s — downloading from HuggingFace...", model_path
+    )
     from huggingface_hub import hf_hub_download
 
     downloaded = hf_hub_download(
@@ -112,7 +120,9 @@ class YOLOv10Detector:
         self.input_shape = input_info.shape  # [1, 3, H, W]
         self.input_h = self.input_shape[2]
         self.input_w = self.input_shape[3]
-        logger.info("YOLOv10 loaded: %s (%dx%d)", model_path, self.input_w, self.input_h)
+        logger.info(
+            "YOLOv10 loaded: %s (%dx%d)", model_path, self.input_w, self.input_h
+        )
 
     def detect(
         self, frame: np.ndarray, class_filter: set[int] | None = None
@@ -210,7 +220,9 @@ class YOLOv10Detector:
         return boxes[keep], confs[keep], classes[keep]
 
     @staticmethod
-    def _nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float = 0.5) -> np.ndarray:
+    def _nms(
+        boxes: np.ndarray, scores: np.ndarray, iou_threshold: float = 0.5
+    ) -> np.ndarray:
         """Non-maximum suppression for merging tiled detections."""
         order = scores.argsort()[::-1]
         keep = []
@@ -226,7 +238,9 @@ class YOLOv10Detector:
             yy2 = np.minimum(boxes[i, 3], boxes[rest, 3])
             inter = np.maximum(0, xx2 - xx1) * np.maximum(0, yy2 - yy1)
             area_i = (boxes[i, 2] - boxes[i, 0]) * (boxes[i, 3] - boxes[i, 1])
-            area_r = (boxes[rest, 2] - boxes[rest, 0]) * (boxes[rest, 3] - boxes[rest, 1])
+            area_r = (boxes[rest, 2] - boxes[rest, 0]) * (
+                boxes[rest, 3] - boxes[rest, 1]
+            )
             iou = inter / (area_i + area_r - inter + 1e-6)
             order = rest[iou < iou_threshold]
         return np.array(keep, dtype=int)
@@ -269,7 +283,9 @@ class PeopleCounter:
         self._recent_raw_counts: list[int] = []  # ring buffer for temporal smoothing
         self._kalman = None  # lazy-init Kalman filter
         self._use_kalman = True  # prefer Kalman over SMA
-        self._correction_samples: list[tuple[int, int]] = []  # (yolo_count, reference_count)
+        self._correction_samples: list[
+            tuple[int, int]
+        ] = []  # (yolo_count, reference_count)
         self._tracker = None
         self._line_zone = None
         self._initialized = False
@@ -305,7 +321,8 @@ class PeopleCounter:
             self._line_zone = sv.LineZone(start=start, end=end)
             self._initialized = True
             logger.info(
-                "Auto-calibrating: observing movement for %d frames...", self._calibration_frames
+                "Auto-calibrating: observing movement for %d frames...",
+                self._calibration_frames,
             )
         else:
             if self._line_start is None or self._line_end is None:
@@ -430,9 +447,13 @@ class PeopleCounter:
                 self._finish_calibration()
 
         # Count line crossings (people only)
-        people_mask = tracked.class_id == 0 if tracked.class_id is not None else np.array([])
+        people_mask = (
+            tracked.class_id == 0 if tracked.class_id is not None else np.array([])
+        )
         people_dets = (
-            tracked[people_mask] if len(people_mask) > 0 and people_mask.any() else tracked
+            tracked[people_mask]
+            if len(people_mask) > 0 and people_mask.any()
+            else tracked
         )
         self._line_zone.trigger(people_dets)
 
@@ -468,7 +489,9 @@ class PeopleCounter:
                     x2 = min(w, x2 + pad_x)
                     y2 = min(h, y2 + pad_y)
                     crop = frame[y1:y2, x1:x2].copy()
-                    cid = int(tracked.class_id[i]) if tracked.class_id is not None else 0
+                    cid = (
+                        int(tracked.class_id[i]) if tracked.class_id is not None else 0
+                    )
                     new_crops.append(
                         CropInfo(
                             track_id=int(tid),
@@ -504,7 +527,9 @@ class PeopleCounter:
             # Fallback: simple moving average
             self._recent_raw_counts.append(raw_person_detections)
             if len(self._recent_raw_counts) > self._smoothing_window:
-                self._recent_raw_counts = self._recent_raw_counts[-self._smoothing_window :]
+                self._recent_raw_counts = self._recent_raw_counts[
+                    -self._smoothing_window :
+                ]
             smoothed_raw = sum(self._recent_raw_counts) / len(self._recent_raw_counts)
 
         # Apply correction factor to smoothed raw person detections

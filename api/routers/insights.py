@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -13,7 +12,11 @@ from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.insights")
 
-router = APIRouter(prefix="/api/insights", tags=["insights"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/insights",
+    tags=["insights"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 GEMINI_MODEL = "gemini-2.0-flash"
 
@@ -30,9 +33,7 @@ AGE_PATTERNS = {
         r"around \d-\d years old|3-5 years|boy|girl)\b",
         re.I,
     ),
-    "middle_aged": re.compile(
-        r"\b(middle.?aged?|30s|40s|50s|mid-\d0s)\b", re.I
-    ),
+    "middle_aged": re.compile(r"\b(middle.?aged?|30s|40s|50s|mid-\d0s)\b", re.I),
     "elderly": re.compile(
         r"\b(elderly|older|senior|aged|gray hair|grey hair|walking stick|"
         r"70s|80s|old man|old woman)\b",
@@ -52,16 +53,30 @@ ACTIVITY_PATTERNS = {
     "standing": re.compile(r"\b(stand(?:ing|s)?|waiting|stationary)\b", re.I),
     "running": re.compile(r"\b(run(?:ning|s)?|jogging|sprinting)\b", re.I),
     "sitting": re.compile(r"\b(sit(?:ting|s)?|seated)\b", re.I),
-    "carrying_bag": re.compile(r"\b(carrying a bag|bag|backpack|carrying.*bag)\b", re.I),
+    "carrying_bag": re.compile(
+        r"\b(carrying a bag|bag|backpack|carrying.*bag)\b", re.I
+    ),
     "carrying_briefcase": re.compile(r"\b(briefcase|attache)\b", re.I),
     "driving": re.compile(r"\b(driv(?:ing|es?))\b", re.I),
     "parking": re.compile(r"\b(park(?:ed|ing))\b", re.I),
 }
 
 ITEM_PATTERNS = [
-    "briefcase", "backpack", "bag", "umbrella", "phone", "laptop",
-    "stroller", "bicycle", "skateboard", "suitcase", "paper",
-    "coffee", "dog", "leash", "package",
+    "briefcase",
+    "backpack",
+    "bag",
+    "umbrella",
+    "phone",
+    "laptop",
+    "stroller",
+    "bicycle",
+    "skateboard",
+    "suitcase",
+    "paper",
+    "coffee",
+    "dog",
+    "leash",
+    "package",
 ]
 
 VEHICLE_TYPE_PATTERNS = {
@@ -75,19 +90,52 @@ VEHICLE_TYPE_PATTERNS = {
 }
 
 COLOR_PATTERNS = [
-    "white", "black", "silver", "gray", "grey", "red", "blue",
-    "green", "yellow", "brown", "beige", "orange", "purple", "gold",
+    "white",
+    "black",
+    "silver",
+    "gray",
+    "grey",
+    "red",
+    "blue",
+    "green",
+    "yellow",
+    "brown",
+    "beige",
+    "orange",
+    "purple",
+    "gold",
 ]
 
 VEHICLE_BRANDS = [
-    "toyota", "honda", "ford", "bmw", "tesla", "mercedes", "audi",
-    "chevrolet", "hyundai", "kia", "volkswagen", "nissan", "subaru",
-    "lexus", "mazda", "jeep", "volvo", "porsche",
-    "corolla", "camry", "civic", "accord", "mustang", "f-150",
+    "toyota",
+    "honda",
+    "ford",
+    "bmw",
+    "tesla",
+    "mercedes",
+    "audi",
+    "chevrolet",
+    "hyundai",
+    "kia",
+    "volkswagen",
+    "nissan",
+    "subaru",
+    "lexus",
+    "mazda",
+    "jeep",
+    "volvo",
+    "porsche",
+    "corolla",
+    "camry",
+    "civic",
+    "accord",
+    "mustang",
+    "f-150",
 ]
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def _get_store(request: Request):
     store = getattr(request.app.state, "event_store", None)
@@ -97,7 +145,9 @@ def _get_store(request: Request):
 
 
 def _time_range(
-    start: str | None, end: str | None, hours: float,
+    start: str | None,
+    end: str | None,
+    hours: float,
 ) -> tuple[str, str]:
     """Compute (start, end) ISO strings."""
     now = datetime.now(timezone.utc)
@@ -125,6 +175,7 @@ async def _fetch_descriptions(
 
     # Tenant isolation
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None:
         if camera_id and camera_id not in allowed_ids:
@@ -133,7 +184,10 @@ async def _fetch_descriptions(
             camera_id = allowed_ids[0] if len(allowed_ids) == 1 else None
 
     result = await store.list_events(
-        camera_id=camera_id, start=t_start, end=t_end, limit=10000,
+        camera_id=camera_id,
+        start=t_start,
+        end=t_end,
+        limit=10000,
     )
     events = result["events"]
     if allowed_ids is not None:
@@ -143,20 +197,26 @@ async def _fetch_descriptions(
 
 def _is_person_event(desc: str) -> bool:
     """Check if description is about a person."""
-    return bool(re.search(
-        r"\b(person|man|woman|boy|girl|child|people|pedestrian|adult|"
-        r"gentleman|lady|he |she |his |her )\b",
-        desc, re.I,
-    ))
+    return bool(
+        re.search(
+            r"\b(person|man|woman|boy|girl|child|people|pedestrian|adult|"
+            r"gentleman|lady|he |she |his |her )\b",
+            desc,
+            re.I,
+        )
+    )
 
 
 def _is_vehicle_event(desc: str) -> bool:
     """Check if description is about a vehicle."""
-    return bool(re.search(
-        r"\b(car|truck|bus|van|suv|vehicle|sedan|pickup|motorcycle|"
-        r"station wagon|driving|parked)\b",
-        desc, re.I,
-    ))
+    return bool(
+        re.search(
+            r"\b(car|truck|bus|van|suv|vehicle|sedan|pickup|motorcycle|"
+            r"station wagon|driving|parked)\b",
+            desc,
+            re.I,
+        )
+    )
 
 
 def _extract_hour(ts: str) -> int | None:
@@ -169,6 +229,7 @@ def _extract_hour(ts: str) -> int | None:
 
 
 # ── Demographics ──────────────────────────────────────────────────────────────
+
 
 @router.get("/demographics")
 async def demographics(
@@ -222,8 +283,7 @@ async def demographics(
 
     # Sort by hour
     hourly_list = [
-        {"hour": h, **demographics_by_hour[h]}
-        for h in sorted(demographics_by_hour)
+        {"hour": h, **demographics_by_hour[h]} for h in sorted(demographics_by_hour)
     ]
 
     return {
@@ -246,6 +306,7 @@ async def demographics(
 
 
 # ── Vehicles ──────────────────────────────────────────────────────────────────
+
 
 @router.get("/vehicles")
 async def vehicles(
@@ -296,6 +357,7 @@ async def vehicles(
 
 # ── Behavioral ────────────────────────────────────────────────────────────────
 
+
 @router.get("/behavioral")
 async def behavioral(
     request: Request,
@@ -331,23 +393,33 @@ async def behavioral(
     total = len(events) or 1
 
     # Bag carrying percentage
-    bag_count = activities.get("carrying_bag", 0) + activities.get("carrying_briefcase", 0)
+    bag_count = activities.get("carrying_bag", 0) + activities.get(
+        "carrying_briefcase", 0
+    )
     if bag_count > 0:
         pct = round(bag_count / total * 100)
-        notable_patterns.append(f"{pct}% of observations involve people carrying bags or briefcases")
+        notable_patterns.append(
+            f"{pct}% of observations involve people carrying bags or briefcases"
+        )
 
     # Walking vs standing ratio
     walking = activities.get("walking", 0)
     standing = activities.get("standing", 0)
     if walking > 0 and standing > 0:
         ratio = round(walking / (walking + standing) * 100)
-        notable_patterns.append(f"{ratio}% of people are in motion (walking) vs {100 - ratio}% stationary")
+        notable_patterns.append(
+            f"{ratio}% of people are in motion (walking) vs {100 - ratio}% stationary"
+        )
 
     # Peak activity hour
     if activity_by_hour:
-        peak_hour = max(activity_by_hour, key=lambda h: sum(activity_by_hour[h].values()))
+        peak_hour = max(
+            activity_by_hour, key=lambda h: sum(activity_by_hour[h].values())
+        )
         peak_total = sum(activity_by_hour[peak_hour].values())
-        notable_patterns.append(f"Peak activity at {peak_hour:02d}:00 with {peak_total} observed behaviors")
+        notable_patterns.append(
+            f"Peak activity at {peak_hour:02d}:00 with {peak_total} observed behaviors"
+        )
 
     # Parking patterns
     parked = activities.get("parking", 0)
@@ -367,6 +439,7 @@ async def behavioral(
 
 
 # ── Actionable Insights (K3) ──────────────────────────────────────────────────
+
 
 @router.get("/actionable")
 async def actionable_insights(
@@ -406,6 +479,7 @@ async def actionable_insights(
 
 
 # ── Executive Summary ─────────────────────────────────────────────────────────
+
 
 @router.get("/executive-summary")
 async def executive_summary(
@@ -465,6 +539,7 @@ async def executive_summary(
 
     try:
         from cortex.llm import llm_complete
+
         summary_text = llm_complete(prompt, temperature=0.4, max_tokens=2048)
         if not summary_text:
             summary_text = _generate_fallback_summary(demo, vehi, behav, "investment")
@@ -495,7 +570,10 @@ async def executive_summary(
 
 
 def _generate_fallback_summary(
-    demo: dict, vehi: dict, behav: dict, report_type: str = "investment",
+    demo: dict,
+    vehi: dict,
+    behav: dict,
+    report_type: str = "investment",
 ) -> str:
     """Stats-based summary when Gemini is not available."""
     lines = []
@@ -542,9 +620,8 @@ def _generate_fallback_summary(
     return " ".join(lines)
 
 
-
-
 # ── Auto-report helpers ──────────────────────────────────────────────────────
+
 
 async def _gather_report_data(
     request: Request,
@@ -558,7 +635,10 @@ async def _gather_report_data(
 
     # K3: extract structured actionable insights
     from cortex.insights import InsightExtractor
-    events_for_insights = await _fetch_descriptions(request, camera_id, None, None, hours)
+
+    events_for_insights = await _fetch_descriptions(
+        request, camera_id, None, None, hours
+    )
     extractor = InsightExtractor()
     k3_insights = extractor.extract(events_for_insights)
 
@@ -582,13 +662,12 @@ async def _gather_report_data(
     # Top 5 descriptions from events
     events = await _fetch_descriptions(request, camera_id, None, None, hours)
     top_descriptions = [
-        e.get("description", "")
-        for e in events[:5]
-        if e.get("description")
+        e.get("description", "") for e in events[:5] if e.get("description")
     ]
 
     # Drink size analysis (Starbucks-specific but useful for any F&B)
     import re
+
     all_descs = " ".join(e.get("description", "").lower() for e in events)
     drink_sizes = {
         "tall": len(re.findall(r"\btall\b", all_descs)),
@@ -597,25 +676,85 @@ async def _gather_report_data(
     }
     # Auto-detect scene type from event descriptions
     scene_keywords = {
-        "retail": ["ordering", "customer", "counter", "register", "bag", "shopping", "store", "buy", "purchase", "latte", "coffee", "drink", "starbucks", "menu"],
-        "security": ["badge", "entrance", "door", "patrol", "authorized", "unauthorized", "security", "access", "perimeter", "gate", "visitor", "contractor", "shift change"],
-        "parking": ["vehicle", "car", "truck", "parking", "parked", "license plate", "garage", "lot", "spot"],
-        "warehouse": ["loading", "dock", "cargo", "forklift", "pallet", "shipment", "delivery", "warehouse"],
+        "retail": [
+            "ordering",
+            "customer",
+            "counter",
+            "register",
+            "bag",
+            "shopping",
+            "store",
+            "buy",
+            "purchase",
+            "latte",
+            "coffee",
+            "drink",
+            "starbucks",
+            "menu",
+        ],
+        "security": [
+            "badge",
+            "entrance",
+            "door",
+            "patrol",
+            "authorized",
+            "unauthorized",
+            "security",
+            "access",
+            "perimeter",
+            "gate",
+            "visitor",
+            "contractor",
+            "shift change",
+        ],
+        "parking": [
+            "vehicle",
+            "car",
+            "truck",
+            "parking",
+            "parked",
+            "license plate",
+            "garage",
+            "lot",
+            "spot",
+        ],
+        "warehouse": [
+            "loading",
+            "dock",
+            "cargo",
+            "forklift",
+            "pallet",
+            "shipment",
+            "delivery",
+            "warehouse",
+        ],
     }
     scene_scores = {}
     for scene_type, keywords in scene_keywords.items():
         score = sum(all_descs.count(kw) for kw in keywords)
         scene_scores[scene_type] = score
-    detected_scene = max(scene_scores, key=scene_scores.get) if max(scene_scores.values()) > 0 else "general"
+    detected_scene = (
+        max(scene_scores, key=scene_scores.get)
+        if max(scene_scores.values()) > 0
+        else "general"
+    )
 
-    food_mentions = len(re.findall(r"\b(pastry|sandwich|muffin|cake|cookie|food|croissant|bagel)\b", all_descs))
+    food_mentions = len(
+        re.findall(
+            r"\b(pastry|sandwich|muffin|cake|cookie|food|croissant|bagel)\b", all_descs
+        )
+    )
     laptop_mentions = len(re.findall(r"\blaptop\b", all_descs))
     phone_mentions = len(re.findall(r"\bphone\b", all_descs))
 
     # Pre-compute ASP (average selling price)
     total_drinks = drink_sizes["tall"] + drink_sizes["grande"] + drink_sizes["venti"]
     if total_drinks > 0:
-        weighted_asp = (drink_sizes["tall"] * 4.25 + drink_sizes["grande"] * 5.45 + drink_sizes["venti"] * 6.25) / total_drinks
+        weighted_asp = (
+            drink_sizes["tall"] * 4.25
+            + drink_sizes["grande"] * 5.45
+            + drink_sizes["venti"] * 6.25
+        ) / total_drinks
         food_attach_rate = food_mentions / total_drinks * 100 if total_drinks > 0 else 0
         estimated_asp_with_food = weighted_asp + (food_attach_rate / 100 * 3.50)
     else:
@@ -625,9 +764,14 @@ async def _gather_report_data(
 
     # Time range string with actual date
     from datetime import datetime, timezone
+
     now = datetime.now(timezone.utc)
     date_str = now.strftime("%B %d, %Y")
-    time_range = f"Last {hours:.0f} hours (as of {date_str})" if hours == int(hours) else f"Last {hours} hours (as of {date_str})"
+    time_range = (
+        f"Last {hours:.0f} hours (as of {date_str})"
+        if hours == int(hours)
+        else f"Last {hours} hours (as of {date_str})"
+    )
 
     return {
         "camera_name": camera_name,
@@ -659,8 +803,7 @@ def _build_investment_prompt(data: dict) -> str:
 
     gender = demo["gender"]
     gender_breakdown = (
-        f"Male={gender['male']}, Female={gender['female']}, "
-        f"Unknown={gender['unknown']}"
+        f"Male={gender['male']}, Female={gender['female']}, Unknown={gender['unknown']}"
     )
     age = demo["age_groups"]
     age_breakdown = (
@@ -693,13 +836,13 @@ def _build_investment_prompt(data: dict) -> str:
         f"- Activity patterns: {behavioral_summary}\n"
         f"- Peak hour: {data['peak_hour']}\n"
         f"\n** DRINK SIZE MIX (CRITICAL FOR ASP ESTIMATION):\n"
-        f"  - Tall (12oz, ~$4.25): {data.get('drink_sizes',{}).get('tall',0)} observations\n"
-        f"  - Grande (16oz, ~$5.45): {data.get('drink_sizes',{}).get('grande',0)} observations\n"
-        f"  - Venti (20oz, ~$6.25): {data.get('drink_sizes',{}).get('venti',0)} observations\n"
-        f"  - Food attach (pastry/sandwich): {data.get('food_mentions',0)} observations (~$3.50 add-on)\n"
-        f"  - Laptop users (dwell time proxy): {data.get('laptop_mentions',0)}\n"
-        f"  ** PRE-COMPUTED ASP: ${data.get('estimated_asp',0):.2f} (drinks only), "
-        f"${data.get('estimated_asp_with_food',0):.2f} (incl food attach at {data.get('food_attach_rate',0):.1f}%)\n"
+        f"  - Tall (12oz, ~$4.25): {data.get('drink_sizes', {}).get('tall', 0)} observations\n"
+        f"  - Grande (16oz, ~$5.45): {data.get('drink_sizes', {}).get('grande', 0)} observations\n"
+        f"  - Venti (20oz, ~$6.25): {data.get('drink_sizes', {}).get('venti', 0)} observations\n"
+        f"  - Food attach (pastry/sandwich): {data.get('food_mentions', 0)} observations (~$3.50 add-on)\n"
+        f"  - Laptop users (dwell time proxy): {data.get('laptop_mentions', 0)}\n"
+        f"  ** PRE-COMPUTED ASP: ${data.get('estimated_asp', 0):.2f} (drinks only), "
+        f"${data.get('estimated_asp_with_food', 0):.2f} (incl food attach at {data.get('food_attach_rate', 0):.1f}%)\n"
         f"  ** vs Starbucks reported ASP: ~$5.50\n"
         f"- Notable observations:\n{top_5}\n\n"
         "AI-EXTRACTED ACTIONABLE INSIGHTS:\n"
@@ -808,12 +951,15 @@ def _build_security_prompt(data: dict) -> str:
 
 # ── Auto-Report Endpoints ────────────────────────────────────────────────────
 
+
 @router.get("/auto-report")
 async def auto_report(
     request: Request,
     camera_id: str | None = Query(None),
     hours: float = Query(24, description="Hours back from now"),
-    report_type: str = Query("investment", description="Report type: investment or security"),
+    report_type: str = Query(
+        "investment", description="Report type: investment or security"
+    ),
 ):
     """Auto-generated intelligence report — zero-config, plug camera and go.
 
@@ -844,6 +990,7 @@ async def auto_report(
     # Call LLM
     try:
         from cortex.llm import llm_complete, _get_model
+
         report_text = llm_complete(prompt, temperature=0.4, max_tokens=4096)
         if not report_text:
             report_text = "Report generation failed."
@@ -902,7 +1049,9 @@ async def auto_security_report(
     hours: float = Query(24, description="Hours back from now"),
 ):
     """Convenience alias — auto-report with report_type=security."""
-    return await auto_report(request, camera_id=camera_id, hours=hours, report_type="security")
+    return await auto_report(
+        request, camera_id=camera_id, hours=hours, report_type="security"
+    )
 
 
 @router.get("/scene-modules")
@@ -912,7 +1061,7 @@ async def scene_modules(
     hours: float = Query(24),
 ):
     """Auto-detect scene type and return appropriate analytics modules.
-    
+
     Instead of showing fixed Demographics/Vehicles/Behavioral sections,
     this endpoint analyzes what the camera actually sees and returns
     only the relevant modules.
@@ -928,55 +1077,209 @@ async def scene_modules(
 
     # Detect scene
     scene_keywords = {
-        "retail": ["ordering", "customer", "counter", "register", "bag", "shopping", "store", "buy", "latte", "coffee", "drink", "starbucks", "menu", "pastry", "tall", "grande", "venti"],
-        "security": ["badge", "entrance", "door", "patrol", "authorized", "unauthorized", "security", "access", "perimeter", "gate", "visitor", "contractor", "shift change", "propped"],
-        "parking": ["vehicle", "car", "truck", "parking", "parked", "license plate", "garage", "lot", "spot", "tesla"],
-        "warehouse": ["loading", "dock", "cargo", "forklift", "pallet", "shipment", "delivery", "warehouse", "inventory"],
-        "office": ["meeting", "conference", "lobby", "reception", "elevator", "floor", "desk", "office"],
+        "retail": [
+            "ordering",
+            "customer",
+            "counter",
+            "register",
+            "bag",
+            "shopping",
+            "store",
+            "buy",
+            "latte",
+            "coffee",
+            "drink",
+            "starbucks",
+            "menu",
+            "pastry",
+            "tall",
+            "grande",
+            "venti",
+        ],
+        "security": [
+            "badge",
+            "entrance",
+            "door",
+            "patrol",
+            "authorized",
+            "unauthorized",
+            "security",
+            "access",
+            "perimeter",
+            "gate",
+            "visitor",
+            "contractor",
+            "shift change",
+            "propped",
+        ],
+        "parking": [
+            "vehicle",
+            "car",
+            "truck",
+            "parking",
+            "parked",
+            "license plate",
+            "garage",
+            "lot",
+            "spot",
+            "tesla",
+        ],
+        "warehouse": [
+            "loading",
+            "dock",
+            "cargo",
+            "forklift",
+            "pallet",
+            "shipment",
+            "delivery",
+            "warehouse",
+            "inventory",
+        ],
+        "office": [
+            "meeting",
+            "conference",
+            "lobby",
+            "reception",
+            "elevator",
+            "floor",
+            "desk",
+            "office",
+        ],
     }
     scene_scores = {}
     for scene_type, keywords in scene_keywords.items():
         score = sum(all_descs.count(kw) for kw in keywords)
         scene_scores[scene_type] = score
-    detected = max(scene_scores, key=scene_scores.get) if max(scene_scores.values()) > 0 else "general"
+    detected = (
+        max(scene_scores, key=scene_scores.get)
+        if max(scene_scores.values()) > 0
+        else "general"
+    )
 
     # Define modules per scene type
     MODULE_MAP = {
         "retail": [
-            {"id": "customer_demographics", "title": "Customer Demographics", "description": "Age, gender, and profile of visitors"},
-            {"id": "order_analysis", "title": "Order Analysis", "description": "Drink sizes, food attach rate, estimated ASP"},
-            {"id": "traffic_pattern", "title": "Foot Traffic Pattern", "description": "Hourly visitor count and peak hours"},
-            {"id": "customer_behavior", "title": "Customer Behavior", "description": "Dwell time, queue length, activities"},
+            {
+                "id": "customer_demographics",
+                "title": "Customer Demographics",
+                "description": "Age, gender, and profile of visitors",
+            },
+            {
+                "id": "order_analysis",
+                "title": "Order Analysis",
+                "description": "Drink sizes, food attach rate, estimated ASP",
+            },
+            {
+                "id": "traffic_pattern",
+                "title": "Foot Traffic Pattern",
+                "description": "Hourly visitor count and peak hours",
+            },
+            {
+                "id": "customer_behavior",
+                "title": "Customer Behavior",
+                "description": "Dwell time, queue length, activities",
+            },
         ],
         "security": [
-            {"id": "access_log", "title": "Access Log Summary", "description": "Personnel entries, badge compliance, visitor tracking"},
-            {"id": "incident_report", "title": "Incident Report", "description": "Unauthorized access, propped doors, suspicious activity"},
-            {"id": "patrol_status", "title": "Patrol & Compliance", "description": "Security rounds, gate checks, perimeter status"},
-            {"id": "vehicle_activity", "title": "Vehicle Activity", "description": "Arrivals, departures, restricted zone violations"},
+            {
+                "id": "access_log",
+                "title": "Access Log Summary",
+                "description": "Personnel entries, badge compliance, visitor tracking",
+            },
+            {
+                "id": "incident_report",
+                "title": "Incident Report",
+                "description": "Unauthorized access, propped doors, suspicious activity",
+            },
+            {
+                "id": "patrol_status",
+                "title": "Patrol & Compliance",
+                "description": "Security rounds, gate checks, perimeter status",
+            },
+            {
+                "id": "vehicle_activity",
+                "title": "Vehicle Activity",
+                "description": "Arrivals, departures, restricted zone violations",
+            },
         ],
         "parking": [
-            {"id": "occupancy", "title": "Lot Occupancy", "description": "Current and peak vehicle count"},
-            {"id": "vehicle_types", "title": "Vehicle Classification", "description": "Cars, trucks, motorcycles by type and color"},
-            {"id": "duration", "title": "Parking Duration", "description": "Average stay time and turnover rate"},
-            {"id": "violations", "title": "Violations", "description": "Unauthorized parking, overstay, restricted zones"},
+            {
+                "id": "occupancy",
+                "title": "Lot Occupancy",
+                "description": "Current and peak vehicle count",
+            },
+            {
+                "id": "vehicle_types",
+                "title": "Vehicle Classification",
+                "description": "Cars, trucks, motorcycles by type and color",
+            },
+            {
+                "id": "duration",
+                "title": "Parking Duration",
+                "description": "Average stay time and turnover rate",
+            },
+            {
+                "id": "violations",
+                "title": "Violations",
+                "description": "Unauthorized parking, overstay, restricted zones",
+            },
         ],
         "warehouse": [
-            {"id": "dock_activity", "title": "Loading Dock Activity", "description": "Truck arrivals, cargo handling, wait times"},
-            {"id": "personnel", "title": "Personnel Tracking", "description": "Worker count, safety gear compliance"},
-            {"id": "inventory_movement", "title": "Inventory Movement", "description": "Shipments in/out, pallet counts"},
-            {"id": "safety", "title": "Safety Compliance", "description": "PPE detection, forklift operations, zone violations"},
+            {
+                "id": "dock_activity",
+                "title": "Loading Dock Activity",
+                "description": "Truck arrivals, cargo handling, wait times",
+            },
+            {
+                "id": "personnel",
+                "title": "Personnel Tracking",
+                "description": "Worker count, safety gear compliance",
+            },
+            {
+                "id": "inventory_movement",
+                "title": "Inventory Movement",
+                "description": "Shipments in/out, pallet counts",
+            },
+            {
+                "id": "safety",
+                "title": "Safety Compliance",
+                "description": "PPE detection, forklift operations, zone violations",
+            },
         ],
         "office": [
-            {"id": "occupancy", "title": "Space Occupancy", "description": "Meeting room usage, desk utilization"},
-            {"id": "visitor_log", "title": "Visitor Log", "description": "Check-ins, escorts, duration of visits"},
-            {"id": "traffic_flow", "title": "Traffic Flow", "description": "Elevator usage, floor distribution, peak hours"},
+            {
+                "id": "occupancy",
+                "title": "Space Occupancy",
+                "description": "Meeting room usage, desk utilization",
+            },
+            {
+                "id": "visitor_log",
+                "title": "Visitor Log",
+                "description": "Check-ins, escorts, duration of visits",
+            },
+            {
+                "id": "traffic_flow",
+                "title": "Traffic Flow",
+                "description": "Elevator usage, floor distribution, peak hours",
+            },
         ],
     }
 
-    modules = MODULE_MAP.get(detected, [
-        {"id": "general_activity", "title": "Activity Summary", "description": "Overview of detected events and patterns"},
-        {"id": "demographics", "title": "People Analysis", "description": "Demographics and behavioral patterns"},
-    ])
+    modules = MODULE_MAP.get(
+        detected,
+        [
+            {
+                "id": "general_activity",
+                "title": "Activity Summary",
+                "description": "Overview of detected events and patterns",
+            },
+            {
+                "id": "demographics",
+                "title": "People Analysis",
+                "description": "Demographics and behavioral patterns",
+            },
+        ],
+    )
 
     return {
         "scene": detected,

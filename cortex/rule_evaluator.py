@@ -17,10 +17,19 @@ import httpx
 
 logger = logging.getLogger("trio.rule_eval")
 
+
 # Reuse VLM API config for text-only LLM calls — read lazily so dotenv can load first
-def _vlm_api_base() -> str: return os.environ.get("VLM_API_BASE", "http://localhost:8899/v1")
-def _vlm_api_key() -> str: return os.environ.get("VLM_API_KEY", "not-needed")
-def _vlm_model() -> str: return os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-8B-Instruct-4bit")
+def _vlm_api_base() -> str:
+    return os.environ.get("VLM_API_BASE", "http://localhost:8899/v1")
+
+
+def _vlm_api_key() -> str:
+    return os.environ.get("VLM_API_KEY", "not-needed")
+
+
+def _vlm_model() -> str:
+    return os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-8B-Instruct-4bit")
+
 
 _COMPLEX_CONDITION_PATTERN = re.compile(
     r"\b(\d{1,2}\s*(am|pm|:\d{2})|morning|evening|night|noon|midnight"
@@ -38,11 +47,46 @@ def _extract_keywords(condition: str) -> list[str]:
     """
     # Remove common filler words
     stopwords = {
-        "alert", "if", "any", "a", "an", "the", "is", "are", "was", "were",
-        "when", "between", "and", "or", "not", "no", "all", "detected",
-        "seen", "observed", "found", "appears", "appears", "present",
-        "at", "in", "on", "to", "for", "of", "with", "from", "by",
-        "than", "more", "less", "above", "below", "after", "before",
+        "alert",
+        "if",
+        "any",
+        "a",
+        "an",
+        "the",
+        "is",
+        "are",
+        "was",
+        "were",
+        "when",
+        "between",
+        "and",
+        "or",
+        "not",
+        "no",
+        "all",
+        "detected",
+        "seen",
+        "observed",
+        "found",
+        "appears",
+        "appears",
+        "present",
+        "at",
+        "in",
+        "on",
+        "to",
+        "for",
+        "of",
+        "with",
+        "from",
+        "by",
+        "than",
+        "more",
+        "less",
+        "above",
+        "below",
+        "after",
+        "before",
     }
     words = re.findall(r"[a-z]+", condition.lower())
     return [w for w in words if w not in stopwords and len(w) > 2]
@@ -121,9 +165,15 @@ def _llm_match(condition: str, description: str) -> bool:
         data = resp.json()
         text = data["choices"][0]["message"]["content"].strip().upper()
         # Strip thinking tags if present
-        text = re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip().upper()
+        text = (
+            re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip().upper()
+        )
         result = "YES" in text
-        logger.info("LLM rule eval: condition=%r → %s", condition[:60], "MATCH" if result else "NO MATCH")
+        logger.info(
+            "LLM rule eval: condition=%r → %s",
+            condition[:60],
+            "MATCH" if result else "NO MATCH",
+        )
         return result
 
     except Exception as e:
@@ -139,7 +189,11 @@ def evaluate_rule(condition: str, event_description: str) -> bool:
     # Fast path: keyword matching
     result = _keyword_match(condition, event_description)
     if result is not None:
-        logger.debug("Rule eval (keyword): condition=%r → %s", condition[:60], "MATCH" if result else "NO MATCH")
+        logger.debug(
+            "Rule eval (keyword): condition=%r → %s",
+            condition[:60],
+            "MATCH" if result else "NO MATCH",
+        )
         return result
 
     # Slow path: LLM semantic matching

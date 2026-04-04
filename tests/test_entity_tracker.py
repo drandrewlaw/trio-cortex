@@ -12,10 +12,7 @@ Tests cover:
   9. Batch processing
 """
 
-import json
-import os
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -25,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from cortex.entity_tracker import (
     EntityTracker,
-    TrackedEntity,
     normalize_appearance_key,
     extract_type,
     _distance,
@@ -43,8 +39,12 @@ def tracker(tmp_path):
 
 def test_same_car_same_position_matches(tracker):
     """Same appearance + nearby position → same entity with 95% confidence."""
-    e1 = tracker.match_or_create("black_tesla_model_y_suv", (100.0, 200.0), "cam1", "vehicle")
-    e2 = tracker.match_or_create("black_tesla_model_y_suv", (110.0, 205.0), "cam1", "vehicle")
+    e1 = tracker.match_or_create(
+        "black_tesla_model_y_suv", (100.0, 200.0), "cam1", "vehicle"
+    )
+    e2 = tracker.match_or_create(
+        "black_tesla_model_y_suv", (110.0, 205.0), "cam1", "vehicle"
+    )
 
     assert e1.entity_id == e2.entity_id, "Same car at same position should match"
     assert e2.confidence == 0.95, "Spatial + appearance match should be 95%"
@@ -59,7 +59,9 @@ def test_same_car_different_position_matches(tracker):
     e1 = tracker.match_or_create("silver_bmw_sedan", (50.0, 50.0), "cam1", "vehicle")
     e2 = tracker.match_or_create("silver_bmw_sedan", (400.0, 300.0), "cam1", "vehicle")
 
-    assert e1.entity_id == e2.entity_id, "Same car at different position should still match"
+    assert e1.entity_id == e2.entity_id, (
+        "Same car at different position should still match"
+    )
     assert e2.confidence == 0.70, "Appearance-only match should be 70%"
     assert e2.times_seen == 2
 
@@ -69,8 +71,12 @@ def test_same_car_different_position_matches(tracker):
 
 def test_different_car_same_position_different_entity(tracker):
     """Different appearance at same position → different entities."""
-    e1 = tracker.match_or_create("black_tesla_model_y_suv", (100.0, 200.0), "cam1", "vehicle")
-    e2 = tracker.match_or_create("white_honda_civic_sedan", (105.0, 202.0), "cam1", "vehicle")
+    e1 = tracker.match_or_create(
+        "black_tesla_model_y_suv", (100.0, 200.0), "cam1", "vehicle"
+    )
+    e2 = tracker.match_or_create(
+        "white_honda_civic_sedan", (105.0, 202.0), "cam1", "vehicle"
+    )
 
     assert e1.entity_id != e2.entity_id, "Different cars should be different entities"
     assert len(tracker.entities) == 2
@@ -81,7 +87,9 @@ def test_different_car_same_position_different_entity(tracker):
 
 def test_user_label_changes_display_name(tracker):
     """Setting a user label should override the display_name."""
-    entity = tracker.match_or_create("black_tesla_model_y_suv", (100.0, 200.0), "cam1", "vehicle")
+    entity = tracker.match_or_create(
+        "black_tesla_model_y_suv", (100.0, 200.0), "cam1", "vehicle"
+    )
     assert entity.display_name == "Black Tesla Model Y Suv"  # auto-formatted
 
     result = tracker.set_label(entity.entity_id, "MY_CAR", "Family Tesla")
@@ -91,7 +99,9 @@ def test_user_label_changes_display_name(tracker):
     assert result.notes == "Family Tesla"
 
     # Verify match still works and uses the label
-    e2 = tracker.match_or_create("black_tesla_model_y_suv", (110.0, 205.0), "cam1", "vehicle")
+    e2 = tracker.match_or_create(
+        "black_tesla_model_y_suv", (110.0, 205.0), "cam1", "vehicle"
+    )
     assert e2.entity_id == entity.entity_id
     assert e2.display_name == "MY_CAR"
 
@@ -102,10 +112,14 @@ def test_user_label_changes_display_name(tracker):
 def test_regular_entity_detection(tracker):
     """Entity seen >= 5 times becomes 'regular'."""
     for i in range(4):
-        e = tracker.match_or_create("gray_honda_accord_sedan", (100.0, 200.0), "cam1", "vehicle")
+        e = tracker.match_or_create(
+            "gray_honda_accord_sedan", (100.0, 200.0), "cam1", "vehicle"
+        )
     assert not e.is_regular, "4 sightings should not be regular yet"
 
-    e = tracker.match_or_create("gray_honda_accord_sedan", (100.0, 200.0), "cam1", "vehicle")
+    e = tracker.match_or_create(
+        "gray_honda_accord_sedan", (100.0, 200.0), "cam1", "vehicle"
+    )
     assert e.is_regular, "5 sightings should mark as regular"
     assert e.times_seen == 5
     assert len(e.visit_timestamps) == 5
@@ -137,16 +151,24 @@ def test_unknown_entity_at_night_flagged(tracker):
 
 def test_normalize_appearance_key():
     """Test various normalization cases."""
-    assert normalize_appearance_key("black Tesla Model Y SUV") == "black_tesla_model_y_suv"
+    assert (
+        normalize_appearance_key("black Tesla Model Y SUV") == "black_tesla_model_y_suv"
+    )
     assert normalize_appearance_key("silver BMW sedan") == "silver_bmw_sedan"
     assert normalize_appearance_key("  unknown  ") == "unknown"
     assert normalize_appearance_key("") == "unknown"
 
     # Person type
-    assert normalize_appearance_key("blue jacket, dark pants", "person") == "person_blue_jacket_dark_pants"
+    assert (
+        normalize_appearance_key("blue jacket, dark pants", "person")
+        == "person_blue_jacket_dark_pants"
+    )
 
     # Noise words stripped
-    assert normalize_appearance_key("a black sedan with unknown brand") == "black_sedan_brand"
+    assert (
+        normalize_appearance_key("a black sedan with unknown brand")
+        == "black_sedan_brand"
+    )
 
     # Special chars stripped
     assert normalize_appearance_key("black & gray SUV!") == "black_gray_suv"
@@ -182,9 +204,21 @@ def test_save_is_noop_without_db(tmp_path):
 def test_batch_processing(tracker):
     """process_detections should handle a batch of detections."""
     detections = [
-        {"description": "black Tesla Model Y SUV", "centroid": (100, 200), "type": "vehicle"},
-        {"description": "silver BMW sedan", "bbox": [50, 50, 150, 150], "type": "vehicle"},
-        {"description": "person in blue jacket", "centroid": (300, 100), "type": "person"},
+        {
+            "description": "black Tesla Model Y SUV",
+            "centroid": (100, 200),
+            "type": "vehicle",
+        },
+        {
+            "description": "silver BMW sedan",
+            "bbox": [50, 50, 150, 150],
+            "type": "vehicle",
+        },
+        {
+            "description": "person in blue jacket",
+            "centroid": (300, 100),
+            "type": "person",
+        },
     ]
 
     results = tracker.process_detections(detections, "cam1")
@@ -214,7 +248,9 @@ def test_cross_camera_isolation(tracker):
     e1 = tracker.match_or_create("black_sedan", (100.0, 200.0), "cam1", "vehicle")
     e2 = tracker.match_or_create("black_sedan", (100.0, 200.0), "cam2", "vehicle")
 
-    assert e1.entity_id != e2.entity_id, "Same car on different cameras should be different"
+    assert e1.entity_id != e2.entity_id, (
+        "Same car on different cameras should be different"
+    )
     assert len(tracker.entities) == 2
 
 

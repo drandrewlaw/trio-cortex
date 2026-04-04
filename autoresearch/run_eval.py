@@ -23,7 +23,9 @@ import numpy as np
 
 # Add trio-core and trio-cortex to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "trio-core" / "src"))
-sys.path.insert(0, str(Path(__file__).parent.parent))  # trio-cortex root for cortex package
+sys.path.insert(
+    0, str(Path(__file__).parent.parent)
+)  # trio-cortex root for cortex package
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger("eval")
@@ -48,6 +50,7 @@ class EvalResult:
 # ---------------------------------------------------------------------------
 # Scoring functions
 # ---------------------------------------------------------------------------
+
 
 def score_people(detected: dict, gt_people: list, gt_count: int) -> float:
     """Score people detection accuracy. 100 if count matches, partial otherwise."""
@@ -160,6 +163,7 @@ def _type_similar(a: str, b: str) -> bool:
 # Main eval
 # ---------------------------------------------------------------------------
 
+
 def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
     """Run evaluation on frozen frames against ground truth."""
 
@@ -180,6 +184,7 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
     # Apply YOLO config overrides
     if config:
         from cortex.detector import _counter
+
         if _counter and config.get("yolo_confidence"):
             _counter.detector.confidence = config["yolo_confidence"]
             logger.info("Override YOLO confidence → %.2f", config["yolo_confidence"])
@@ -218,7 +223,9 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
         max_crops = config.get("max_crops", 5) if config else 5
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         frame_chw = frame_rgb.transpose(2, 0, 1).astype(np.float32) / 255.0
-        desc, entities = describer.describe(frame_chw, f"frame_{i}", crops=crops, max_crops=max_crops)
+        desc, entities = describer.describe(
+            frame_chw, f"frame_{i}", crops=crops, max_crops=max_crops
+        )
         entities = entities or {}
 
         elapsed = time.time() - t0
@@ -229,11 +236,13 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
         v_score = score_vehicles(entities, gt.get("vehicles", []), gt["vehicle_count"])
         d_score = score_details(entities, gt)
 
-        scores.append({
-            "people": p_score,
-            "vehicles": v_score,
-            "details": d_score,
-        })
+        scores.append(
+            {
+                "people": p_score,
+                "vehicles": v_score,
+                "details": d_score,
+            }
+        )
 
         frame_result = {
             "frame": frame_name,
@@ -256,11 +265,21 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
 
         if verbose:
             status = "OK" if p_score >= 80 and v_score >= 80 else "MISS"
-            logger.info("[%d/%d] %s %s | people=%d/%d (%.0f) vehicles=%d/%d (%.0f) detail=%.0f | %.1fs",
-                        i + 1, len(gt_data), status, frame_name,
-                        entities.get("people_count", 0), gt["people_count"], p_score,
-                        len(entities.get("vehicles", [])), gt["vehicle_count"], v_score,
-                        d_score, elapsed)
+            logger.info(
+                "[%d/%d] %s %s | people=%d/%d (%.0f) vehicles=%d/%d (%.0f) detail=%.0f | %.1fs",
+                i + 1,
+                len(gt_data),
+                status,
+                frame_name,
+                entities.get("people_count", 0),
+                gt["people_count"],
+                p_score,
+                len(entities.get("vehicles", [])),
+                gt["vehicle_count"],
+                v_score,
+                d_score,
+                elapsed,
+            )
 
     if not scores:
         logger.error("No frames evaluated!")
@@ -275,7 +294,9 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
     # Speed score: 100 at 0s, 0 at 120s, linear
     speed_score = max(0, min(100, 100 - (avg_time / 120 * 100)))
 
-    total = 0.4 * avg_people + 0.3 * avg_vehicles + 0.2 * avg_details + 0.1 * speed_score
+    total = (
+        0.4 * avg_people + 0.3 * avg_vehicles + 0.2 * avg_details + 0.1 * speed_score
+    )
 
     result = EvalResult(
         total_score=round(total, 2),
@@ -297,7 +318,11 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
     logger.info("  People Accuracy:  %.1f%%", result.people_accuracy)
     logger.info("  Vehicle Accuracy: %.1f%%", result.vehicle_accuracy)
     logger.info("  Detail Accuracy:  %.1f%%", result.detail_accuracy)
-    logger.info("  Speed Score:      %.1f%% (avg %.1fs/frame)", result.speed_score, result.avg_seconds)
+    logger.info(
+        "  Speed Score:      %.1f%% (avg %.1fs/frame)",
+        result.speed_score,
+        result.avg_seconds,
+    )
     logger.info("  Frames Evaluated: %d", result.frames_evaluated)
     logger.info("=" * 60)
 

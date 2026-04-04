@@ -18,13 +18,16 @@ def _get_store(request: Request):
     return store
 
 
-async def _check_camera_access(request: Request, store, camera_id: str | None) -> str | None:
+async def _check_camera_access(
+    request: Request, store, camera_id: str | None
+) -> str | None:
     """Validate camera_id access for tenant. Returns camera_id to use (or None for all allowed).
 
     If tenant has no access to the requested camera_id, returns a sentinel
     that will match nothing ('__none__').
     """
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is None:
         return camera_id  # no auth = internal, allow all
@@ -40,7 +43,9 @@ async def _check_camera_access(request: Request, store, camera_id: str | None) -
     return None
 
 
-def _filter_events_by_tenant(events: list[dict], allowed_ids: list[str] | None) -> list[dict]:
+def _filter_events_by_tenant(
+    events: list[dict], allowed_ids: list[str] | None
+) -> list[dict]:
     """Filter event list to only include events from allowed cameras."""
     if allowed_ids is None:
         return events
@@ -58,6 +63,7 @@ async def events_summary(
     store = _get_store(request)
 
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
 
     if allowed_ids is not None and camera_id and camera_id not in allowed_ids:
@@ -68,8 +74,7 @@ async def events_summary(
     # Filter by_camera to only include tenant's cameras
     if allowed_ids is not None and "by_camera" in result:
         result["by_camera"] = {
-            cid: v for cid, v in result["by_camera"].items()
-            if cid in allowed_ids
+            cid: v for cid, v in result["by_camera"].items() if cid in allowed_ids
         }
 
     # If tenant-filtered and no specific camera, recount from filtered events
@@ -83,8 +88,12 @@ async def events_summary(
     ai_summary = ""
     try:
         from cortex.insights import InsightExtractor
+
         events_data = await store.list_events(
-            camera_id=camera_id, start=start, end=end, limit=500,
+            camera_id=camera_id,
+            start=start,
+            end=end,
+            limit=500,
         )
         events = _filter_events_by_tenant(events_data.get("events", []), allowed_ids)
         if events:
@@ -114,6 +123,7 @@ async def list_events(
     store = _get_store(request)
 
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
 
     if allowed_ids is not None and camera_id and camera_id not in allowed_ids:
@@ -135,7 +145,7 @@ async def list_events(
     if allowed_ids is not None:
         events = _filter_events_by_tenant(events, allowed_ids)
         total = len(events)
-        events = events[offset:offset + limit]
+        events = events[offset : offset + limit]
     else:
         total = result["total"]
 
@@ -152,6 +162,7 @@ async def get_event(request: Request, event_id: str):
 
     # Tenant check
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None and event.get("camera_id") not in allowed_ids:
         raise HTTPException(404, f"Event {event_id} not found")
@@ -168,6 +179,7 @@ async def get_event_frame(request: Request, event_id: str):
     event = await store.get_event(event_id)
     if event:
         from api.routers.auth import get_tenant_camera_ids
+
         allowed_ids = await get_tenant_camera_ids(request, store)
         if allowed_ids is not None and event.get("camera_id") not in allowed_ids:
             raise HTTPException(404, f"No frame for event {event_id}")

@@ -7,9 +7,7 @@ Does NOT import any trio-core code.
 
 from __future__ import annotations
 
-import asyncio
 import os
-import sqlite3
 import json
 from contextlib import asynccontextmanager
 
@@ -26,14 +24,20 @@ from cortex.graph import KnowledgeGraph
 # Path to trio-core's demo database (READ ONLY)
 DB_PATH = os.environ.get(
     "TRIO_DB_PATH",
-    os.path.join(os.path.dirname(__file__), "..", "trio-core", "data", "trio_console.db"),
+    os.path.join(
+        os.path.dirname(__file__), "..", "trio-core", "data", "trio_console.db"
+    ),
 )
 
 _kg: KnowledgeGraph | None = None
 
 
-LLM_ENTITIES_PATH = os.path.join(os.path.dirname(__file__), "results", "extracted_entities.json")
-LIVE_ENTITIES_PATH = os.path.join(os.path.dirname(__file__), "results", "live_entities.json")
+LLM_ENTITIES_PATH = os.path.join(
+    os.path.dirname(__file__), "results", "extracted_entities.json"
+)
+LIVE_ENTITIES_PATH = os.path.join(
+    os.path.dirname(__file__), "results", "live_entities.json"
+)
 
 
 async def _load_events() -> list[dict]:
@@ -98,7 +102,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Trio Knowledge Graph", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
+)
 
 
 def get_kg() -> KnowledgeGraph:
@@ -107,6 +113,7 @@ def get_kg() -> KnowledgeGraph:
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
+
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
@@ -122,7 +129,11 @@ async def reload_kg():
     _kg = KnowledgeGraph()
 
     llm_entities = _load_llm_entities()
-    demo_count = _kg.ingest_llm_entities(llm_entities) if llm_entities else _kg.ingest_events(events)
+    demo_count = (
+        _kg.ingest_llm_entities(llm_entities)
+        if llm_entities
+        else _kg.ingest_events(events)
+    )
 
     live_entities = _load_llm_entities_from(LIVE_ENTITIES_PATH)
     live_count = _kg.ingest_llm_entities(live_entities) if live_entities else 0
@@ -174,13 +185,19 @@ async def intelligence(camera: str = Query("", description="Camera name filter")
 
 
 @app.get("/cortex/query")
-async def natural_query(q: str = Query(..., description="Natural language question"), camera: str = Query("", description="Camera filter")):
+async def natural_query(
+    q: str = Query(..., description="Natural language question"),
+    camera: str = Query("", description="Camera filter"),
+):
     """Answer a natural language question using structured graph data."""
     kg = get_kg()
     question = q.lower()
 
     # Route to appropriate graph query based on question intent
-    if any(w in question for w in ["affluent", "high-end", "wealthy", "premium", "高端", "消费"]):
+    if any(
+        w in question
+        for w in ["affluent", "high-end", "wealthy", "premium", "高端", "消费"]
+    ):
         data = kg.affluence(camera)
         answer = (
             f"Affluence score: {data['affluence_score']}/100 ({data['affluence_label']}). "
@@ -188,23 +205,32 @@ async def natural_query(q: str = Query(..., description="Natural language questi
             f"Laptop users: {data['laptop_pct']}%, "
             f"Average drink spend: ${data['asp']:.2f}."
         )
-    elif any(w in question for w in ["security", "safe", "threat", "badge", "unauthorized", "安全"]):
+    elif any(
+        w in question
+        for w in ["security", "safe", "threat", "badge", "unauthorized", "安全"]
+    ):
         data = kg.security(camera)
         answer = (
             f"Badge compliance: {data['badge_compliance_pct']}%. "
             f"Tailgating: {data['tailgating']}, Propped doors: {data['propped_doors']}, "
             f"After-hours: {data['after_hours']}, Unauthorized: {data['unauthorized']}."
         )
-    elif any(w in question for w in ["busy", "peak", "traffic", "flow", "客流", "高峰"]):
+    elif any(
+        w in question for w in ["busy", "peak", "traffic", "flow", "客流", "高峰"]
+    ):
         data = kg.traffic(camera)
         answer = (
             f"Peak hour: {data['peak_hour']} ({data['peak_count']} events). "
             f"Average: {data['avg_hourly']} events/hour."
         )
-    elif any(w in question for w in ["who", "demographic", "gender", "age", "人群", "画像"]):
+    elif any(
+        w in question for w in ["who", "demographic", "gender", "age", "人群", "画像"]
+    ):
         data = kg.demographics(camera)
         answer = f"Demographics: Gender={data['gender']}, Age={data['age']}, Attire={data['attire']}."
-    elif any(w in question for w in ["asp", "price", "spend", "ticket", "价格", "消费额"]):
+    elif any(
+        w in question for w in ["asp", "price", "spend", "ticket", "价格", "消费额"]
+    ):
         data = kg.affluence(camera)
         answer = (
             f"ASP (average selling price): ${data['asp']:.2f}. "
@@ -214,7 +240,11 @@ async def natural_query(q: str = Query(..., description="Natural language questi
     else:
         # Default: return all intelligence
         intel = kg.intelligence(camera)
-        answer = " | ".join(i["text"] for i in intel) if intel else "No specific pattern found for this query."
+        answer = (
+            " | ".join(i["text"] for i in intel)
+            if intel
+            else "No specific pattern found for this query."
+        )
         data = {"intelligence": intel}
 
     return {"question": q, "answer": answer, "data": data, "source": "knowledge_graph"}

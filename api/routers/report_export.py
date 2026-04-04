@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import io
 import logging
-import os
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -14,7 +13,11 @@ from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.report_export")
 
-router = APIRouter(prefix="/api/reports", tags=["console-reports"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/reports",
+    tags=["console-reports"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 
 def _get_store(request: Request):
@@ -43,7 +46,9 @@ def _generate_executive_summary(report: dict) -> str:
         )
         if report.get("anomalies"):
             descs = [a["description"] for a in report["anomalies"][:10]]
-            prompt += "Alert descriptions:\n" + "\n".join(f"- {d}" for d in descs) + "\n"
+            prompt += (
+                "Alert descriptions:\n" + "\n".join(f"- {d}" for d in descs) + "\n"
+            )
         if report.get("hourly"):
             peak = max(report["hourly"], key=lambda h: h["events"])
             prompt += f"Peak hour: {peak['hour']:02d}:00 with {peak['events']} events\n"
@@ -68,7 +73,9 @@ def _generate_executive_summary(report: dict) -> str:
 
     alert_str = ""
     if alerts > 0:
-        alert_str = f" A total of {alerts} alert(s) were triggered, requiring further review."
+        alert_str = (
+            f" A total of {alerts} alert(s) were triggered, requiring further review."
+        )
 
     return (
         f"During the reporting period of {report['date']}, the monitoring system recorded "
@@ -125,8 +132,19 @@ def _build_detection_rows(events: list[dict]) -> str:
     class_peak_hour: dict[str, dict[int, int]] = {}
 
     keywords = [
-        "person", "people", "car", "truck", "bus", "motorcycle", "bicycle",
-        "dog", "cat", "bird", "vehicle", "package", "bag",
+        "person",
+        "people",
+        "car",
+        "truck",
+        "bus",
+        "motorcycle",
+        "bicycle",
+        "dog",
+        "cat",
+        "bird",
+        "vehicle",
+        "package",
+        "bag",
     ]
     for evt in events:
         desc = (evt.get("description") or "").lower()
@@ -547,7 +565,9 @@ async def export_report(
     request: Request,
     date_str: str = Query(None, alias="date", description="YYYY-MM-DD, default today"),
     camera_id: str | None = Query(None),
-    facility: str = Query("Data Center Operations", description="Facility name for the cover page"),
+    facility: str = Query(
+        "Data Center Operations", description="Facility name for the cover page"
+    ),
     format: str = Query("pdf", description="pdf or html"),
 ):
     """Export a professional intelligence report as PDF (or HTML fallback)."""
@@ -572,8 +592,17 @@ async def export_report(
     # Build HTML
     html = _build_html_report(report, all_events, summary, facility)
     # Sanitize facility name for filename
-    safe_facility = "".join(c if c.isalnum() or c in "-_ " else "" for c in facility).strip().replace(" ", "-").lower()
-    filename = f"trio-report-{safe_facility}-{date_str}" if safe_facility else f"trio-report-{date_str}"
+    safe_facility = (
+        "".join(c if c.isalnum() or c in "-_ " else "" for c in facility)
+        .strip()
+        .replace(" ", "-")
+        .lower()
+    )
+    filename = (
+        f"trio-report-{safe_facility}-{date_str}"
+        if safe_facility
+        else f"trio-report-{date_str}"
+    )
 
     # Try PDF conversion
     if format == "pdf":
@@ -624,12 +653,14 @@ async def export_csv(
     writer = csv.writer(buf)
     writer.writerow(["timestamp", "camera_name", "description", "alert_triggered"])
     for evt in all_events:
-        writer.writerow([
-            evt.get("timestamp", ""),
-            evt.get("camera_name") or evt.get("camera_id", ""),
-            evt.get("description", ""),
-            "yes" if evt.get("alert_triggered") else "no",
-        ])
+        writer.writerow(
+            [
+                evt.get("timestamp", ""),
+                evt.get("camera_name") or evt.get("camera_id", ""),
+                evt.get("description", ""),
+                "yes" if evt.get("alert_triggered") else "no",
+            ]
+        )
 
     filename = f"trio-events-{date_str}.csv"
     return Response(

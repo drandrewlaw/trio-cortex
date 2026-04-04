@@ -6,7 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from api.routers.auth import require_bearer_auth
 from pydantic import BaseModel, Field
 
-router = APIRouter(prefix="/api/alerts", tags=["console-alerts"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/alerts",
+    tags=["console-alerts"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 
 class AlertRuleIn(BaseModel):
@@ -60,9 +64,14 @@ async def list_rules(request: Request):
 
     # Tenant isolation
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None:
-        rows = [r for r in rows if r.get("camera_id") is None or r["camera_id"] in allowed_ids]
+        rows = [
+            r
+            for r in rows
+            if r.get("camera_id") is None or r["camera_id"] in allowed_ids
+        ]
 
     return [AlertRuleOut(**r) for r in rows]
 
@@ -74,6 +83,7 @@ async def create_rule(rule: AlertRuleIn, request: Request):
     # Tenant check: can only create rules for cameras you have access to
     if rule.camera_id:
         from api.routers.auth import get_tenant_camera_ids
+
         allowed_ids = await get_tenant_camera_ids(request, store)
         if allowed_ids is not None and rule.camera_id not in allowed_ids:
             raise HTTPException(403, f"Access denied to camera {rule.camera_id}")
@@ -92,6 +102,7 @@ async def delete_rule(rule_id: str, request: Request):
     store = _get_store(request)
     # Tenant check: only delete rules for cameras you own
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None:
         rules = await store.list_alert_rules()
@@ -115,7 +126,11 @@ async def list_history(
     """List triggered alert history."""
     store = _get_store(request)
     result = await store.list_alert_history(
-        rule_id=rule_id, start=start, end=end, limit=limit, offset=offset,
+        rule_id=rule_id,
+        start=start,
+        end=end,
+        limit=limit,
+        offset=offset,
     )
     return AlertHistoryList(
         items=[AlertHistoryOut(**h) for h in result["items"]],

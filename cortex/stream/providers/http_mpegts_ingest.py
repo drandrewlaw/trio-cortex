@@ -32,7 +32,9 @@ class HttpMpegtsIngestProvider(StreamProvider):
     async def start(self) -> None:
         if self._task is not None:
             return
-        self._task = asyncio.create_task(self._consume(), name="HttpMpegtsIngestProvider")
+        self._task = asyncio.create_task(
+            self._consume(), name="HttpMpegtsIngestProvider"
+        )
 
     async def _consume(self) -> None:
         stream = self._request.stream().__aiter__()

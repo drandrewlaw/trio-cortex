@@ -37,7 +37,9 @@ def test_save_stream_session_and_get_stream_session_round_trip(tmp_path) -> None
     db = make_db(tmp_path)
     manager = StreamManager(StreamSettings(), db=db)
 
-    session = manager.create_session("rtsp://camera", ProviderType.RTSP, session_id="sess-1")
+    session = manager.create_session(
+        "rtsp://camera", ProviderType.RTSP, session_id="sess-1"
+    )
     session.metadata["camera_id"] = "cam-1"
     manager.persist_session(session)
 
@@ -73,9 +75,15 @@ def test_update_stream_session_state_changes_state(tmp_path) -> None:
 def test_get_active_stream_sessions_excludes_closed_and_draining(tmp_path) -> None:
     db = make_db(tmp_path)
     manager = StreamManager(StreamSettings(), db=db)
-    active = manager.create_session("rtsp://active", ProviderType.RTSP, session_id="active")
-    closing = manager.create_session("rtsp://closing", ProviderType.RTSP, session_id="closing")
-    closed = manager.create_session("rtsp://closed", ProviderType.RTSP, session_id="closed")
+    active = manager.create_session(
+        "rtsp://active", ProviderType.RTSP, session_id="active"
+    )
+    closing = manager.create_session(
+        "rtsp://closing", ProviderType.RTSP, session_id="closing"
+    )
+    closed = manager.create_session(
+        "rtsp://closed", ProviderType.RTSP, session_id="closed"
+    )
 
     active.transition_to(SessionState.CONNECTING)
     closing.transition_to(SessionState.CONNECTING)
@@ -106,7 +114,9 @@ def test_manager_create_and_close_persist_closed_state(tmp_path) -> None:
     db = make_db(tmp_path)
     manager = StreamManager(StreamSettings(), db=db)
 
-    session = manager.create_session("rtsp://camera", ProviderType.RTSP, session_id="sess-1")
+    session = manager.create_session(
+        "rtsp://camera", ProviderType.RTSP, session_id="sess-1"
+    )
     session.transition_to(SessionState.CONNECTING)
     session.transition_to(SessionState.ACTIVE)
     manager.close_session("sess-1")
@@ -130,13 +140,17 @@ def test_startup_recovery_marks_stale_sessions_closed(tmp_path, monkeypatch) -> 
     session.transition_to(SessionState.CONNECTING)
     session.transition_to(SessionState.ACTIVE)
 
-    monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.apply_decoder_bypass", lambda: None)
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.apply_decoder_bypass", lambda: None
+    )
 
     async def fake_reaper(stream_manager, settings):
         del stream_manager, settings
         return None
 
-    monkeypatch.setattr("cortex.orchestrator.stream_orchestrator.start_orphan_reaper", fake_reaper)
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.start_orphan_reaper", fake_reaper
+    )
     orchestrator = StreamOrchestrator(manager, FakeBridge(), StreamSettings())
     asyncio.run(orchestrator.startup())
 
@@ -158,8 +172,7 @@ def test_migration_adds_session_id_column_to_observations(tmp_path) -> None:
 
     conn = sqlite3.connect(db_path)
     columns = {
-        row[1]
-        for row in conn.execute("PRAGMA table_info(observations)").fetchall()
+        row[1] for row in conn.execute("PRAGMA table_info(observations)").fetchall()
     }
     conn.close()
 
@@ -262,7 +275,9 @@ def test_background_thread_persistence_uses_bound_runtime_loop(tmp_path) -> None
 
     async def run():
         manager.bind_runtime_loop()
-        session = manager.create_session("rtsp://camera", ProviderType.RTSP, session_id="sess-thread")
+        session = manager.create_session(
+            "rtsp://camera", ProviderType.RTSP, session_id="sess-thread"
+        )
 
         def worker():
             started.set()

@@ -13,7 +13,6 @@ from cortex.stream.media.demux_worker import (
     build_http_demux_cmd,
 )
 from cortex.stream.media.source import MediaBuffer
-from cortex.stream.providers.proxy import resolve_proxy_config
 from cortex.stream.types import ProxyConfig
 
 logger = logging.getLogger(__name__)
@@ -200,9 +199,15 @@ class FfmpegHttpIngest:
                 break
             if worker is not self._worker:
                 continue
-            if worker is not None and worker.process is not None and worker.process.poll() is not None:
+            if (
+                worker is not None
+                and worker.process is not None
+                and worker.process.poll() is not None
+            ):
                 self._connected = False
-                logger.warning("[FfmpegHttpIngest] ffmpeg exited for %s — restarting", self._url)
+                logger.warning(
+                    "[FfmpegHttpIngest] ffmpeg exited for %s — restarting", self._url
+                )
                 self._restart_with_url(self._url, metadata=self._metadata_with_proxy())
                 if not self._stop_event.is_set():
                     time.sleep(0.5)

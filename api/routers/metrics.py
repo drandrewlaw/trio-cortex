@@ -9,7 +9,11 @@ from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.console.metrics")
 
-router = APIRouter(prefix="/api/metrics", tags=["console-metrics"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/metrics",
+    tags=["console-metrics"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 
 def _get_store(request: Request):
@@ -22,6 +26,7 @@ def _get_store(request: Request):
 async def _check_camera_access(request: Request, store, camera_id: str):
     """Verify the tenant has access to the requested camera_id."""
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None and camera_id not in allowed_ids:
         raise HTTPException(403, f"Access denied to camera {camera_id}")
@@ -82,6 +87,7 @@ async def metrics_summary(
 
     if not start:
         from datetime import datetime, timedelta, timezone
+
         start = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     result = await store.metrics_summary(camera_id=camera_id, start=start, end=end)
     result["period"] = {"start": start, "end": end}

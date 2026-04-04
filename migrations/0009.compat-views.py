@@ -3,7 +3,8 @@
 from yoyo import step
 
 steps = [
-    step("""
+    step(
+        """
         CREATE OR REPLACE VIEW cortex.events AS
             SELECT id, timestamp, camera_id, camera_id AS camera_name,
                    description, frame_path,
@@ -11,8 +12,10 @@ steps = [
                    entities_json::text AS metadata_json
             FROM cortex.observations
     """,
-    "DROP VIEW IF EXISTS cortex.events"),
-    step("""
+        "DROP VIEW IF EXISTS cortex.events",
+    ),
+    step(
+        """
         CREATE OR REPLACE VIEW cortex.metrics AS
             SELECT id, timestamp, camera_id,
                    'people_count' AS metric_type,
@@ -22,5 +25,6 @@ steps = [
                    '{}'::text AS metadata_json
             FROM cortex.observations WHERE people_count > 0
     """,
-    "DROP VIEW IF EXISTS cortex.metrics"),
+        "DROP VIEW IF EXISTS cortex.metrics",
+    ),
 ]

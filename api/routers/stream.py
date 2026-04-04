@@ -5,8 +5,16 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.requests import ClientDisconnect
 
-from api.routers.auth import _decode_token, require_auth, require_api_key_auth, get_tenant_camera_ids
-from api.stream_models import AttachAnalysisRequest, CreateStreamSessionRequest, StreamSessionResponse
+from api.routers.auth import (
+    require_auth,
+    require_api_key_auth,
+    get_tenant_camera_ids,
+)
+from api.stream_models import (
+    AttachAnalysisRequest,
+    CreateStreamSessionRequest,
+    StreamSessionResponse,
+)
 from cortex.stream.exceptions import CameraIngestConflict, SessionNotFound
 from cortex.stream.types import ProviderType, SessionState
 
@@ -32,7 +40,9 @@ def _session_response(session) -> StreamSessionResponse:
 def _orchestrator(request: Request):
     orchestrator = getattr(request.app.state, "stream_orchestrator", None)
     if orchestrator is None:
-        raise HTTPException(status_code=503, detail="Stream orchestrator not initialized")
+        raise HTTPException(
+            status_code=503, detail="Stream orchestrator not initialized"
+        )
     return orchestrator
 
 
@@ -74,7 +84,9 @@ async def _require_camera_ingest_access(request: Request, camera_id: str) -> Non
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=401, detail="Missing or invalid X-API-Key header") from exc
+        raise HTTPException(
+            status_code=401, detail="Missing or invalid X-API-Key header"
+        ) from exc
 
     store = getattr(request.app.state, "event_store", None)
     if store is None:
@@ -86,7 +98,9 @@ async def _require_camera_ingest_access(request: Request, camera_id: str) -> Non
 
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None and camera_id not in allowed_ids:
-        raise HTTPException(status_code=403, detail=f"Camera {camera_id} not allowed for this token")
+        raise HTTPException(
+            status_code=403, detail=f"Camera {camera_id} not allowed for this token"
+        )
 
 
 @router.post("/ingest/{camera_id}", status_code=204)
@@ -127,7 +141,9 @@ async def create_stream_session(
             else None
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Unsupported provider_type") from exc
+        raise HTTPException(
+            status_code=400, detail="Unsupported provider_type"
+        ) from exc
 
     session = await _orchestrator(req).create_session(
         request.source_url,
@@ -139,8 +155,12 @@ async def create_stream_session(
 
 
 @router.get("/sessions", response_model=list[StreamSessionResponse])
-async def list_stream_sessions(req: Request, _user: dict = Depends(require_auth)) -> list[StreamSessionResponse]:
-    return [_session_response(session) for session in _orchestrator(req).list_sessions()]
+async def list_stream_sessions(
+    req: Request, _user: dict = Depends(require_auth)
+) -> list[StreamSessionResponse]:
+    return [
+        _session_response(session) for session in _orchestrator(req).list_sessions()
+    ]
 
 
 @router.get("/sessions/{session_id}", response_model=StreamSessionResponse)
@@ -182,7 +202,9 @@ async def attach_analysis(
 
 
 @router.delete("/sessions/{session_id}/analyze")
-async def detach_analysis(session_id: str, req: Request, _user: dict = Depends(require_auth)):
+async def detach_analysis(
+    session_id: str, req: Request, _user: dict = Depends(require_auth)
+):
     orchestrator = _orchestrator(req)
     await orchestrator.detach_analysis(session_id)
     return {"detached": True}

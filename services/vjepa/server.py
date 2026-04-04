@@ -19,7 +19,6 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import numpy as np
 import torch
 from PIL import Image
 from torchvision import transforms
@@ -77,15 +76,21 @@ def _load_encoder():
 
     if backbones_path.exists():
         try:
-            encoder, _predictor = torch.hub.load(local_repo_path, VJEPA_MODEL, source="local")
+            encoder, _predictor = torch.hub.load(
+                local_repo_path, VJEPA_MODEL, source="local"
+            )
         except Exception:
             torch.hub.load(VJEPA_REPO, VJEPA_MODEL, force_reload=False)
             _patch_cached_vjepa_hub_base_url(hub_root)
-            encoder, _predictor = torch.hub.load(local_repo_path, VJEPA_MODEL, source="local")
+            encoder, _predictor = torch.hub.load(
+                local_repo_path, VJEPA_MODEL, source="local"
+            )
     else:
         torch.hub.load(VJEPA_REPO, VJEPA_MODEL, force_reload=False)
         _patch_cached_vjepa_hub_base_url(hub_root)
-        encoder, _predictor = torch.hub.load(local_repo_path, VJEPA_MODEL, source="local")
+        encoder, _predictor = torch.hub.load(
+            local_repo_path, VJEPA_MODEL, source="local"
+        )
 
     _encoder = encoder.to(_device).eval()
     logger.info("V-JEPA 2 encoder loaded (87M params, %s)", _device)
@@ -93,16 +98,19 @@ def _load_encoder():
 
 def _get_transform(resolution: int):
     """Build preprocessing transform for given resolution."""
-    return transforms.Compose([
-        transforms.Resize((resolution, resolution)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
+    return transforms.Compose(
+        [
+            transforms.Resize((resolution, resolution)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------
 # API models
 # ---------------------------------------------------------------------------
+
 
 class EncodeRequest(BaseModel):
     frames_b64: list[str] = Field(..., description="16 base64-encoded JPEG frames")
@@ -117,6 +125,7 @@ class EncodeResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -163,7 +172,12 @@ async def encode(req: EncodeRequest):
     vector = feat.mean(dim=1).squeeze(0).cpu().numpy()
 
     latency_ms = (time.time() - t0) * 1000
-    logger.debug("Encoded %d frames (%dpx) in %.0fms", len(req.frames_b64), req.resolution, latency_ms)
+    logger.debug(
+        "Encoded %d frames (%dpx) in %.0fms",
+        len(req.frames_b64),
+        req.resolution,
+        latency_ms,
+    )
 
     return EncodeResponse(
         vector=vector.tolist(),
@@ -175,9 +189,12 @@ async def encode(req: EncodeRequest):
 # Entry point
 # ---------------------------------------------------------------------------
 
+
 def main():
     port = int(os.environ.get("VJEPA_PORT", "11566"))
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
+    )
     logger.info("Starting V-JEPA service on port %d", port)
     uvicorn.run(app, host="0.0.0.0", port=port)
 

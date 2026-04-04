@@ -73,7 +73,9 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     """OpenAI-compatible chat completion request."""
 
-    model: str = Field(default="default", description="Model ID (ignored, uses loaded model)")
+    model: str = Field(
+        default="default", description="Model ID (ignored, uses loaded model)"
+    )
     messages: list[ChatMessage]
     max_tokens: int | None = None
     temperature: float | None = None
@@ -169,7 +171,9 @@ class WatchCondition(BaseModel):
     """A condition to monitor for in a watch."""
 
     id: str = Field(..., description="Condition identifier (e.g. 'person', 'package')")
-    question: str = Field(..., description="Question to ask the VLM (e.g. 'Is there a person?')")
+    question: str = Field(
+        ..., description="Question to ask the VLM (e.g. 'Is there a person?')"
+    )
 
 
 class WatchRequest(BaseModel):
@@ -178,7 +182,9 @@ class WatchRequest(BaseModel):
     source: str = Field(..., description="RTSP URL or video source")
     conditions: list[WatchCondition] = Field(..., description="Conditions to monitor")
     fps: float = Field(1.0, description="Maximum check rate (frames per second)")
-    resolution: str = Field("672x448", description="Frame resolution WxH (e.g. '672x448', '1280x720')")
+    resolution: str = Field(
+        "672x448", description="Frame resolution WxH (e.g. '672x448', '1280x720')"
+    )
     stream: bool = Field(True, description="Return SSE stream (must be true)")
     camera_id: str = Field("", description="Camera ID for metric storage (optional)")
     camera_name: str = Field("", description="Camera display name (optional)")

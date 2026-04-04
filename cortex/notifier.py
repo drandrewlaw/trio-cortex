@@ -21,8 +21,14 @@ logger = logging.getLogger("trio.notifier")
 
 # ── Resend config (env vars, read lazily so dotenv can load first) ────────
 
-def _resend_api_key() -> str: return os.environ.get("RESEND_API_KEY", "")
-def _resend_from() -> str: return os.environ.get("RESEND_FROM", "Trio Alerts <notifications@trio.dev>")
+
+def _resend_api_key() -> str:
+    return os.environ.get("RESEND_API_KEY", "")
+
+
+def _resend_from() -> str:
+    return os.environ.get("RESEND_FROM", "Trio Alerts <notifications@trio.dev>")
+
 
 # ── PG config cache (refreshed every 60s) ────────────────────────────────
 
@@ -69,6 +75,7 @@ def _get_config(channel: str, db) -> dict:
 
 # ── Public API ───────────────────────────────────────────────────────────
 
+
 def is_channel_configured(channel: str, db) -> bool:
     """Check if a notification channel has the required config."""
     channel = channel.lower()
@@ -95,7 +102,11 @@ def send_telegram(message: str, image_bytes: bytes | None, db) -> bool:
         if image_bytes:
             resp = httpx.post(
                 f"{base}/sendPhoto",
-                data={"chat_id": chat_id, "caption": message[:1024], "parse_mode": "HTML"},
+                data={
+                    "chat_id": chat_id,
+                    "caption": message[:1024],
+                    "parse_mode": "HTML",
+                },
                 files={"photo": ("alert.jpg", image_bytes, "image/jpeg")},
                 timeout=15,
             )
@@ -177,9 +188,14 @@ def send_email(subject: str, body: str, db) -> bool:
         return False
 
 
-def send_notification(channel: str, rule_name: str, event_desc: str,
-                      camera_name: str, image_bytes: bytes | None,
-                      db) -> bool:
+def send_notification(
+    channel: str,
+    rule_name: str,
+    event_desc: str,
+    camera_name: str,
+    image_bytes: bytes | None,
+    db,
+) -> bool:
     """Send a notification via the specified channel.
 
     Args:
@@ -206,7 +222,9 @@ def send_notification(channel: str, rule_name: str, event_desc: str,
     elif channel == "email":
         return send_email(
             subject=f"Trio Alert: {rule_name}",
-            body=f"{event_desc}\n\nCamera: {camera_name}" if camera_name else event_desc,
+            body=f"{event_desc}\n\nCamera: {camera_name}"
+            if camera_name
+            else event_desc,
             db=db,
         )
     else:

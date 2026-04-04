@@ -40,7 +40,9 @@ def health_server():
         server.server_close()
 
 
-def test_guard_service_returns_zero_when_health_comes_up(health_server, tmp_path: Path, capsys) -> None:
+def test_guard_service_returns_zero_when_health_comes_up(
+    health_server, tmp_path: Path, capsys
+) -> None:
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])
     log_file = tmp_path / "cortex.log"
     log_file.write_text("server booting\n")
@@ -63,7 +65,9 @@ def test_guard_service_returns_zero_when_health_comes_up(health_server, tmp_path
     assert '{"status":"ok"}' in capsys.readouterr().out
 
 
-def test_guard_service_returns_nonzero_and_tails_log_when_process_dies(tmp_path: Path, capsys) -> None:
+def test_guard_service_returns_nonzero_and_tails_log_when_process_dies(
+    tmp_path: Path, capsys
+) -> None:
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.05)"])
     log_file = tmp_path / "cortex.log"
     log_file.write_text(
@@ -89,7 +93,9 @@ def test_guard_service_returns_nonzero_and_tails_log_when_process_dies(tmp_path:
     assert "address already in use" in output
 
 
-def test_guard_service_returns_nonzero_when_health_never_comes_up(tmp_path: Path, capsys) -> None:
+def test_guard_service_returns_nonzero_when_health_never_comes_up(
+    tmp_path: Path, capsys
+) -> None:
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])
     log_file = tmp_path / "cortex.log"
     log_file.write_text("still booting\n")

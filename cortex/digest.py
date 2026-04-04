@@ -15,45 +15,63 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 
 from cortex.pg import db_conn
 
 logger = logging.getLogger("trio.digest")
 
 
-def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str = "") -> str | None:
+def generate_digest_prompt(
+    camera_id: str, camera_name: str, db_path: str = ""
+) -> str | None:
     """Build a prompt for the VLM to generate a scene intelligence digest.
 
     Returns None if insufficient data for a meaningful digest.
     db_path is ignored (kept for backward compat) — reads from PG.
     """
     with db_conn() as conn:
-        scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
+        scenes = conn.execute(
+            """SELECT scene_type, activity_level, people_count, vehicle_count,
             context_json
             FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
-            (camera_id,)).fetchall()
+            (camera_id,),
+        ).fetchall()
 
         if len(scenes) < 3:
             logger.warning("Digest: only %d scenes for %s", len(scenes), camera_id)
             return None
 
-        levels = conn.execute("""SELECT hour, activity_level, COUNT(*) as cnt FROM observations
+        levels = conn.execute(
+            """SELECT hour, activity_level, COUNT(*) as cnt FROM observations
             WHERE camera_id=? AND activity_level != '' GROUP BY hour, activity_level
-            ORDER BY hour, cnt DESC""", (camera_id,)).fetchall()
-        patterns = conn.execute("""SELECT activity, times_observed FROM activity_patterns
+            ORDER BY hour, cnt DESC""",
+            (camera_id,),
+        ).fetchall()
+        patterns = conn.execute(
+            """SELECT activity, times_observed FROM activity_patterns
             WHERE camera_id=? ORDER BY times_observed DESC LIMIT 5""",
-            (camera_id,)).fetchall()
-        regulars = conn.execute("""SELECT display_name, entity_type, times_seen FROM tracked_entities
+            (camera_id,),
+        ).fetchall()
+        regulars = conn.execute(
+            """SELECT display_name, entity_type, times_seen FROM tracked_entities
             WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 8""",
-            (camera_id,)).fetchall()
-        latest = conn.execute("""SELECT description FROM observations
+            (camera_id,),
+        ).fetchall()
+        latest = conn.execute(
+            """SELECT description FROM observations
             WHERE camera_id=? AND length(description) > 50
-            ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
-        insights = conn.execute("""SELECT description, severity FROM observations
+            ORDER BY timestamp DESC LIMIT 1""",
+            (camera_id,),
+        ).fetchone()
+        insights = conn.execute(
+            """SELECT description, severity FROM observations
             WHERE camera_id=? AND severity IN ('high', 'critical')
-            ORDER BY timestamp DESC LIMIT 3""", (camera_id,)).fetchall()
-        total_events = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
+            ORDER BY timestamp DESC LIMIT 3""",
+            (camera_id,),
+        ).fetchall()
+        total_events = conn.execute(
+            "SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)
+        ).fetchone()[0]
 
     typical = {}
     for hour, level, cnt in levels:
@@ -66,7 +84,13 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str = "") 
     scene_type = current[0] or "unknown"
     activity = current[1] or "unknown"
     raw_ctx = current[4]
-    ctx = raw_ctx if isinstance(raw_ctx, dict) else json.loads(raw_ctx or "{}") if raw_ctx else {}
+    ctx = (
+        raw_ctx
+        if isinstance(raw_ctx, dict)
+        else json.loads(raw_ctx or "{}")
+        if raw_ctx
+        else {}
+    )
     weather = ctx.get("weather", "")
     local_time = ctx.get("local_time", "")
 
@@ -75,10 +99,18 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str = "") 
     vehicle_trend = [s[3] for s in reversed(scenes)]
 
     # Format patterns
-    pattern_str = ", ".join(f"{p[0]} ({p[1]}x)" for p in patterns) if patterns else "none learned yet"
+    pattern_str = (
+        ", ".join(f"{p[0]} ({p[1]}x)" for p in patterns)
+        if patterns
+        else "none learned yet"
+    )
 
     # Format regulars
-    regular_str = ", ".join(f"{r[0]} ({r[1]}, seen {r[2]}x)" for r in regulars) if regulars else "none identified yet"
+    regular_str = (
+        ", ".join(f"{r[0]} ({r[1]}, seen {r[2]}x)" for r in regulars)
+        if regulars
+        else "none identified yet"
+    )
 
     # Format recent notable observations
     insight_strs = []
@@ -87,7 +119,11 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str = "") 
         insight_strs.append(f"[{row[1]}] {desc_short}")
 
     # Format typical hours
-    typical_str = ", ".join(f"{h}:00={l}" for h, l in sorted(typical.items())) if typical else "not enough data"
+    typical_str = (
+        ", ".join(f"{h}:00={l}" for h, l in sorted(typical.items()))
+        if typical
+        else "not enough data"
+    )
 
     # Current scene description
     current_desc = latest[0][:300] if latest else "no description available"
@@ -98,7 +134,7 @@ def generate_digest_prompt(camera_id: str, camera_name: str, db_path: str = "") 
 LOCATION: {camera_name}
 SCENE TYPE: {scene_type}
 LOCAL TIME: {local_time}
-WEATHER: {weather or 'unknown'}
+WEATHER: {weather or "unknown"}
 TOTAL LEARNING: {total_snapshots} observations from {total_events} events
 
 CURRENT SCENE: {current_desc}
@@ -114,7 +150,7 @@ TYPICAL FOR THIS LOCATION:
 - Regulars: {regular_str}
 
 RECENT ANOMALIES:
-{chr(10).join(insight_strs) if insight_strs else 'None.'}
+{chr(10).join(insight_strs) if insight_strs else "None."}
 
 === YOUR BRIEFING (write exactly 3 sections) ===
 
@@ -134,7 +170,7 @@ Rules:
     return prompt
 
 
-def generate_digest(camera_id: str, camera_name: str, db_path: str = "", inference_url: str = "") -> str | None:
+def generate_digest(camera_id: str, camera_name: str, db_path: str = "") -> str | None:
     """Generate a scene intelligence digest.
 
     First tries VLM for natural language generation.
@@ -142,32 +178,50 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str = "", inferen
     db_path is ignored — reads from PG.
     """
     with db_conn() as conn:
-        scenes = conn.execute("""SELECT scene_type, activity_level, people_count, vehicle_count,
+        scenes = conn.execute(
+            """SELECT scene_type, activity_level, people_count, vehicle_count,
             context_json FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10""",
-            (camera_id,)).fetchall()
+            (camera_id,),
+        ).fetchall()
 
         if len(scenes) < 3:
             return None
 
-        latest = conn.execute("""SELECT description FROM observations
+        latest = conn.execute(
+            """SELECT description FROM observations
             WHERE camera_id=? AND length(description) > 50
-            ORDER BY timestamp DESC LIMIT 1""", (camera_id,)).fetchone()
+            ORDER BY timestamp DESC LIMIT 1""",
+            (camera_id,),
+        ).fetchone()
 
-        patterns = conn.execute("""SELECT activity, times_observed FROM activity_patterns
-            WHERE camera_id=? ORDER BY times_observed DESC LIMIT 3""", (camera_id,)).fetchall()
+        patterns = conn.execute(
+            """SELECT activity, times_observed FROM activity_patterns
+            WHERE camera_id=? ORDER BY times_observed DESC LIMIT 3""",
+            (camera_id,),
+        ).fetchall()
 
-        regulars = conn.execute("""SELECT display_name, times_seen FROM tracked_entities
-            WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 3""", (camera_id,)).fetchall()
+        regulars = conn.execute(
+            """SELECT display_name, times_seen FROM tracked_entities
+            WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 3""",
+            (camera_id,),
+        ).fetchall()
 
-        insight_rows = conn.execute("""SELECT description, severity FROM observations
+        insight_rows = conn.execute(
+            """SELECT description, severity FROM observations
             WHERE camera_id=? AND severity IN ('high', 'critical')
-            ORDER BY timestamp DESC LIMIT 2""", (camera_id,)).fetchall()
+            ORDER BY timestamp DESC LIMIT 2""",
+            (camera_id,),
+        ).fetchall()
 
-        top_type = conn.execute("""SELECT scene_type, COUNT(*) as cnt FROM observations
+        top_type = conn.execute(
+            """SELECT scene_type, COUNT(*) as cnt FROM observations
             WHERE camera_id=? AND scene_type != '' GROUP BY scene_type ORDER BY cnt DESC LIMIT 1""",
-            (camera_id,)).fetchone()
+            (camera_id,),
+        ).fetchone()
 
-        total_obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
+        total_obs = conn.execute(
+            "SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)
+        ).fetchone()[0]
 
     # Build template-based digest
     current = scenes[0]
@@ -175,7 +229,13 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str = "", inferen
     activity = current[1] or "moderate"
     # Extract weather/local_time from context_json
     raw_ctx = current[4]
-    ctx = raw_ctx if isinstance(raw_ctx, dict) else json.loads(raw_ctx or "{}") if raw_ctx else {}
+    ctx = (
+        raw_ctx
+        if isinstance(raw_ctx, dict)
+        else json.loads(raw_ctx or "{}")
+        if raw_ctx
+        else {}
+    )
     weather = ctx.get("weather", "")
     local_time = ctx.get("local_time", "")
 
@@ -220,29 +280,28 @@ def generate_digest(camera_id: str, camera_name: str, db_path: str = "", inferen
     if notable_items:
         parts.append(f"NOTABLE: {notable_items[0]}")
     else:
-        parts.append("NOTABLE: All normal — scene is consistent with typical patterns for this time.")
+        parts.append(
+            "NOTABLE: All normal — scene is consistent with typical patterns for this time."
+        )
 
     template_digest = "\n\n".join(parts)
 
-    # Try VLM for a more natural version (non-blocking, short timeout)
     try:
-        import httpx, base64
+        from cortex.vlm_client import describe_frame
+        import base64
         import numpy as np
         import cv2
+
         dummy = np.zeros((32, 32, 3), dtype=np.uint8)
         _, buf = cv2.imencode(".jpg", dummy)
         dummy_b64 = base64.b64encode(buf.tobytes()).decode()
         prompt = generate_digest_prompt(camera_id, camera_name, db_path)
         if prompt:
-            resp = httpx.post(
-                f"{inference_url}/api/inference/describe",
-                json={"image_b64": dummy_b64, "prompt": prompt},
-                timeout=30)  # short timeout — if VLM busy, use template
-            if resp.status_code == 200:
-                text = resp.json().get("description", "").strip()
-                if len(text) > 50:
-                    return text
+            result = describe_frame(dummy_b64, prompt)
+            text = result.get("text", "").strip()
+            if len(text) > 50 and not text.startswith("ERROR"):
+                return text
     except Exception:
-        pass  # VLM busy — use template
+        pass
 
     return template_digest

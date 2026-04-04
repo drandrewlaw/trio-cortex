@@ -19,9 +19,7 @@ import argparse
 import base64
 import json
 import os
-import random
 import re
-import sys
 import time
 from pathlib import Path
 
@@ -29,7 +27,7 @@ import httpx
 
 FRAME_DIR = Path(__file__).parent.parent.parent / "trio-core" / "data" / "frames"
 RESULTS_DIR = Path(__file__).parent.parent / "experiments" / "vlm_compare"
-API_URL = os.environ.get("INFERENCE_URL", "http://localhost:8000")
+API_URL = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:11565")
 
 # Standard surveillance prompt (same one pipeline uses)
 PROMPT = """Analyze this security camera frame. Respond in JSON:
@@ -63,15 +61,19 @@ def select_frames() -> list[dict]:
             size = f.stat().st_size
             if size < 1000:
                 continue
-            frames.append({
-                "path": str(f),
-                "camera": cam,
-                "filename": f.name,
-                "size_kb": round(size / 1024, 1),
-                "type": "static" if cam == "cam_home_front" else "dynamic",
-            })
+            frames.append(
+                {
+                    "path": str(f),
+                    "camera": cam,
+                    "filename": f.name,
+                    "size_kb": round(size / 1024, 1),
+                    "type": "static" if cam == "cam_home_front" else "dynamic",
+                }
+            )
 
-    print(f"Selected {len(frames)} frames from {len(set(f['camera'] for f in frames))} cameras")
+    print(
+        f"Selected {len(frames)} frames from {len(set(f['camera'] for f in frames))} cameras"
+    )
     return frames
 
 
@@ -113,7 +115,9 @@ def get_yolo_counts(frame_path: str) -> tuple[int, int]:
         return -1, -1
 
 
-def score_result(text: str, yolo_people: int, yolo_vehicles: int, frame_type: str) -> dict:
+def score_result(
+    text: str, yolo_people: int, yolo_vehicles: int, frame_type: str
+) -> dict:
     """Score a single VLM result across all metrics."""
     scores = {}
 
@@ -122,16 +126,18 @@ def score_result(text: str, yolo_people: int, yolo_vehicles: int, frame_type: st
     vlm_vehicles = -1
     try:
         # Try JSON parse
-        json_match = re.search(r'\{[^{}]*"people_count"\s*:\s*(\d+)[^{}]*"vehicle_count"\s*:\s*(\d+)', text)
+        json_match = re.search(
+            r'\{[^{}]*"people_count"\s*:\s*(\d+)[^{}]*"vehicle_count"\s*:\s*(\d+)', text
+        )
         if json_match:
             vlm_people = int(json_match.group(1))
             vlm_vehicles = int(json_match.group(2))
         else:
             # Try "N people" pattern
-            m = re.search(r'(\d+)\s*people', text, re.I)
+            m = re.search(r"(\d+)\s*people", text, re.I)
             if m:
                 vlm_people = int(m.group(1))
-            m = re.search(r'(\d+)\s*vehicle', text, re.I)
+            m = re.search(r"(\d+)\s*vehicle", text, re.I)
             if m:
                 vlm_vehicles = int(m.group(1))
     except Exception:
@@ -140,16 +146,34 @@ def score_result(text: str, yolo_people: int, yolo_vehicles: int, frame_type: st
     if yolo_people >= 0 and vlm_people >= 0:
         people_error = abs(vlm_people - yolo_people)
         scores["people_error"] = people_error
-        scores["people_hallucination"] = 1 if people_error > max(2, yolo_people * 0.5) else 0
+        scores["people_hallucination"] = (
+            1 if people_error > max(2, yolo_people * 0.5) else 0
+        )
     if yolo_vehicles >= 0 and vlm_vehicles >= 0:
         vehicle_error = abs(vlm_vehicles - yolo_vehicles)
         scores["vehicle_error"] = vehicle_error
-        scores["vehicle_hallucination"] = 1 if vehicle_error > max(2, yolo_vehicles * 0.5) else 0
+        scores["vehicle_hallucination"] = (
+            1 if vehicle_error > max(2, yolo_vehicles * 0.5) else 0
+        )
 
     # 2. Entity richness: count distinct attributes extracted
     entity_attrs = 0
-    for attr in ["age", "gender", "clothing", "action", "items", "color", "make", "type",
-                 "jacket", "hoodie", "backpack", "helmet", "umbrella", "bag"]:
+    for attr in [
+        "age",
+        "gender",
+        "clothing",
+        "action",
+        "items",
+        "color",
+        "make",
+        "type",
+        "jacket",
+        "hoodie",
+        "backpack",
+        "helmet",
+        "umbrella",
+        "bag",
+    ]:
         if attr.lower() in text.lower():
             entity_attrs += 1
     scores["entity_richness"] = entity_attrs
@@ -162,8 +186,12 @@ def score_result(text: str, yolo_people: int, yolo_vehicles: int, frame_type: st
         if json_start >= 0 and json_end > json_start:
             parsed = json.loads(text[json_start:json_end])
             scores["json_valid"] = 1
-            scores["has_persons_array"] = 1 if isinstance(parsed.get("persons"), list) else 0
-            scores["has_vehicles_array"] = 1 if isinstance(parsed.get("vehicles"), list) else 0
+            scores["has_persons_array"] = (
+                1 if isinstance(parsed.get("persons"), list) else 0
+            )
+            scores["has_vehicles_array"] = (
+                1 if isinstance(parsed.get("vehicles"), list) else 0
+            )
         else:
             scores["json_valid"] = 0
             scores["has_persons_array"] = 0
@@ -175,7 +203,10 @@ def score_result(text: str, yolo_people: int, yolo_vehicles: int, frame_type: st
 
     # 4. Static scene accuracy (for home camera)
     if frame_type == "static":
-        no_change = any(p in text.lower() for p in ["no change", "no significant", "quiet", "empty", "nothing"])
+        no_change = any(
+            p in text.lower()
+            for p in ["no change", "no significant", "quiet", "empty", "nothing"]
+        )
         scores["static_correct"] = 1 if no_change else 0
 
     # 5. Degenerate output detection
@@ -191,9 +222,9 @@ def run_eval(model_tag: str):
     """Run full eval and save results."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"  VLM EVAL: {model_tag}")
-    print(f"{'='*60}\n")
+    print(f"{'=' * 60}\n")
 
     # Select frames
     frames = select_frames()
@@ -203,7 +234,9 @@ def run_eval(model_tag: str):
 
     results = []
     for i, frame in enumerate(frames):
-        print(f"\n[{i+1}/{len(frames)}] {frame['camera']}/{frame['filename']} ({frame['size_kb']}KB, {frame['type']})")
+        print(
+            f"\n[{i + 1}/{len(frames)}] {frame['camera']}/{frame['filename']} ({frame['size_kb']}KB, {frame['type']})"
+        )
 
         # YOLO ground truth
         yolo_p, yolo_v = get_yolo_counts(frame["path"])
@@ -217,17 +250,21 @@ def run_eval(model_tag: str):
 
         # Score
         scores = score_result(text, yolo_p, yolo_v, frame["type"])
-        print(f"  Score: richness={scores.get('entity_richness',0)}, json={scores.get('json_valid',0)}, "
-              f"people_err={scores.get('people_error','?')}, halluc={scores.get('people_hallucination','?')}")
+        print(
+            f"  Score: richness={scores.get('entity_richness', 0)}, json={scores.get('json_valid', 0)}, "
+            f"people_err={scores.get('people_error', '?')}, halluc={scores.get('people_hallucination', '?')}"
+        )
 
-        results.append({
-            "frame": frame,
-            "yolo_people": yolo_p,
-            "yolo_vehicles": yolo_v,
-            "vlm_text": text,
-            "latency_ms": latency,
-            "scores": scores,
-        })
+        results.append(
+            {
+                "frame": frame,
+                "yolo_people": yolo_p,
+                "yolo_vehicles": yolo_v,
+                "vlm_text": text,
+                "latency_ms": latency,
+                "scores": scores,
+            }
+        )
 
     # Save results
     out_path = RESULTS_DIR / f"results_{model_tag}.json"
@@ -245,23 +282,43 @@ def print_summary(results: list, tag: str):
     latencies = [r["latency_ms"] for r in results]
     richness = [r["scores"].get("entity_richness", 0) for r in results]
     json_valid = [r["scores"].get("json_valid", 0) for r in results]
-    people_err = [r["scores"]["people_error"] for r in results if "people_error" in r["scores"]]
-    halluc = [r["scores"].get("people_hallucination", 0) for r in results if "people_hallucination" in r["scores"]]
-    static = [r["scores"]["static_correct"] for r in results if "static_correct" in r["scores"]]
+    people_err = [
+        r["scores"]["people_error"] for r in results if "people_error" in r["scores"]
+    ]
+    halluc = [
+        r["scores"].get("people_hallucination", 0)
+        for r in results
+        if "people_hallucination" in r["scores"]
+    ]
+    static = [
+        r["scores"]["static_correct"]
+        for r in results
+        if "static_correct" in r["scores"]
+    ]
     degen = [r["scores"].get("degenerate", 0) for r in results]
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"  SUMMARY: {tag} ({n} frames)")
-    print(f"{'='*60}")
-    print(f"  Latency:        avg {sum(latencies)/n:.0f}ms, median {sorted(latencies)[n//2]:.0f}ms, max {max(latencies):.0f}ms")
-    print(f"  Entity richness: avg {sum(richness)/n:.1f} / 14 attributes")
-    print(f"  JSON valid:      {sum(json_valid)}/{n} ({100*sum(json_valid)/n:.0f}%)")
+    print(f"{'=' * 60}")
+    print(
+        f"  Latency:        avg {sum(latencies) / n:.0f}ms, median {sorted(latencies)[n // 2]:.0f}ms, max {max(latencies):.0f}ms"
+    )
+    print(f"  Entity richness: avg {sum(richness) / n:.1f} / 14 attributes")
+    print(
+        f"  JSON valid:      {sum(json_valid)}/{n} ({100 * sum(json_valid) / n:.0f}%)"
+    )
     if people_err:
-        print(f"  People count err: avg {sum(people_err)/len(people_err):.1f} (vs YOLO)")
+        print(
+            f"  People count err: avg {sum(people_err) / len(people_err):.1f} (vs YOLO)"
+        )
     if halluc:
-        print(f"  Hallucination:   {sum(halluc)}/{len(halluc)} ({100*sum(halluc)/len(halluc):.0f}%)")
+        print(
+            f"  Hallucination:   {sum(halluc)}/{len(halluc)} ({100 * sum(halluc) / len(halluc):.0f}%)"
+        )
     if static:
-        print(f"  Static correct:  {sum(static)}/{len(static)} ({100*sum(static)/len(static):.0f}%)")
+        print(
+            f"  Static correct:  {sum(static)}/{len(static)} ({100 * sum(static) / len(static):.0f}%)"
+        )
     print(f"  Degenerate:      {sum(degen)}/{n}")
     print()
 
@@ -273,7 +330,9 @@ def compare():
 
     if not r3b_path.exists() or not r8b_path.exists():
         print("Need both results_3B.json and results_8B.json")
-        print(f"Found: 3B={'YES' if r3b_path.exists() else 'NO'}, 8B={'YES' if r8b_path.exists() else 'NO'}")
+        print(
+            f"Found: 3B={'YES' if r3b_path.exists() else 'NO'}, 8B={'YES' if r8b_path.exists() else 'NO'}"
+        )
         return
 
     with open(r3b_path) as f:
@@ -281,9 +340,9 @@ def compare():
     with open(r8b_path) as f:
         r8b = json.load(f)
 
-    print(f"\n{'='*70}")
-    print(f"  VLM COMPARISON: Qwen2.5-VL-3B-4bit vs Qwen3-VL-8B-4bit")
-    print(f"{'='*70}\n")
+    print(f"\n{'=' * 70}")
+    print("  VLM COMPARISON: Qwen2.5-VL-3B-4bit vs Qwen3-VL-8B-4bit")
+    print(f"{'=' * 70}\n")
 
     def agg(results, key):
         vals = [r["scores"][key] for r in results if key in r["scores"]]
@@ -311,7 +370,10 @@ def compare():
         v8 = fn(r8b)
         delta = v8 - v3
         # Determine winner (lower is better for latency, error, hallucination, degenerate)
-        lower_better = any(k in name.lower() for k in ["latency", "error", "hallucination", "degenerate"])
+        lower_better = any(
+            k in name.lower()
+            for k in ["latency", "error", "hallucination", "degenerate"]
+        )
         if lower_better:
             winner = "3B" if v3 < v8 else "8B" if v8 < v3 else "TIE"
         else:
@@ -321,16 +383,18 @@ def compare():
         print(f"{name:<30} {v3:>10.1f} {v8:>10.1f} {delta_str:>10} {winner:>8}")
 
     # Per-frame comparison for interesting cases
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print("  PER-FRAME HIGHLIGHTS")
-    print(f"{'='*70}\n")
+    print(f"{'=' * 70}\n")
 
     for i in range(min(len(r3b), len(r8b))):
         f3, f8 = r3b[i], r8b[i]
         cam = f3["frame"]["camera"]
         r3_rich = f3["scores"].get("entity_richness", 0)
         r8_rich = f8["scores"].get("entity_richness", 0)
-        if abs(r3_rich - r8_rich) >= 3 or f3["scores"].get("people_hallucination") != f8["scores"].get("people_hallucination"):
+        if abs(r3_rich - r8_rich) >= 3 or f3["scores"].get(
+            "people_hallucination"
+        ) != f8["scores"].get("people_hallucination"):
             print(f"  [{cam}] {f3['frame']['filename']}")
             print(f"    3B: richness={r3_rich}, latency={f3['latency_ms']:.0f}ms")
             print(f"        {f3['vlm_text'][:100]}...")
@@ -344,7 +408,9 @@ def compare():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-tag", help="Tag for this run (e.g. '3B' or '8B')")
-    parser.add_argument("--compare", action="store_true", help="Compare 3B vs 8B results")
+    parser.add_argument(
+        "--compare", action="store_true", help="Compare 3B vs 8B results"
+    )
     args = parser.parse_args()
 
     if args.compare:

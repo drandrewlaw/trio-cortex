@@ -10,7 +10,9 @@ def _write_executable(path: Path, contents: str) -> None:
     path.chmod(0o755)
 
 
-def test_start_script_exits_nonzero_and_cleans_up_when_cortex_dies(tmp_path: Path) -> None:
+def test_start_script_exits_nonzero_and_cleans_up_when_cortex_dies(
+    tmp_path: Path,
+) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     logs_dir = tmp_path / "logs"
@@ -21,20 +23,17 @@ def test_start_script_exits_nonzero_and_cleans_up_when_cortex_dies(tmp_path: Pat
 
     _write_executable(
         bin_dir / "nohup",
-        "#!/usr/bin/env bash\n"
-        "\"$@\"\n",
+        '#!/usr/bin/env bash\n"$@"\n',
     )
     _write_executable(
         bin_dir / "pkill",
-        "#!/usr/bin/env bash\n"
-        "printf '%s\\n' \"$*\" >> \"$TEST_PKILL_LOG\"\n"
-        "exit 0\n",
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$TEST_PKILL_LOG"\nexit 0\n',
     )
     _write_executable(
         bin_dir / "curl",
         "#!/usr/bin/env bash\n"
-        "case \"$*\" in\n"
-        "  *11565/health*) printf '{\"status\":\"ok\"}\\n'; exit 0 ;;\n"
+        'case "$*" in\n'
+        '  *11565/health*) printf \'{"status":"ok"}\\n\'; exit 0 ;;\n'
         "  *8000/health*) exit 7 ;;\n"
         "esac\n"
         "exit 7\n",
@@ -47,7 +46,7 @@ def test_start_script_exits_nonzero_and_cleans_up_when_cortex_dies(tmp_path: Pat
     _write_executable(
         bin_dir / "fake-python",
         "#!/usr/bin/env bash\n"
-        "if [ \"$1\" = \"-m\" ] && [ \"$2\" = \"api.server\" ]; then\n"
+        'if [ "$1" = "-m" ] && [ "$2" = "api.server" ]; then\n'
         "  printf '%s\\n' \"ERROR: [Errno 98] error while attempting to bind on address ('0.0.0.0', 8000): address already in use\" > \"$CORTEX_LOG_FILE\"\n"
         "  exit 1\n"
         "fi\n"

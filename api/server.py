@@ -14,7 +14,6 @@ Runs on port 8000.
 
 from __future__ import annotations
 
-import importlib.util
 import logging
 import os
 import sys
@@ -25,6 +24,7 @@ from pathlib import Path
 _env_file = Path(__file__).resolve().parent.parent / ".env"
 if _env_file.exists():
     from dotenv import load_dotenv
+
     load_dotenv(_env_file)
 
 import uvicorn
@@ -49,22 +49,30 @@ logger = logging.getLogger("trio.cortex")
 
 def register_stream_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(SessionNotFound)
-    async def session_not_found_handler(request: Request, exc: SessionNotFound) -> JSONResponse:
+    async def session_not_found_handler(
+        request: Request, exc: SessionNotFound
+    ) -> JSONResponse:
         del request
         return JSONResponse(status_code=404, content={"error": str(exc)})
 
     @app.exception_handler(MaxSessionsReached)
-    async def max_sessions_handler(request: Request, exc: MaxSessionsReached) -> JSONResponse:
+    async def max_sessions_handler(
+        request: Request, exc: MaxSessionsReached
+    ) -> JSONResponse:
         del request
         return JSONResponse(status_code=503, content={"error": str(exc)})
 
     @app.exception_handler(WHIPNegotiationError)
-    async def whip_error_handler(request: Request, exc: WHIPNegotiationError) -> JSONResponse:
+    async def whip_error_handler(
+        request: Request, exc: WHIPNegotiationError
+    ) -> JSONResponse:
         del request
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
     @app.exception_handler(StreamResolutionError)
-    async def resolution_error_handler(request: Request, exc: StreamResolutionError) -> JSONResponse:
+    async def resolution_error_handler(
+        request: Request, exc: StreamResolutionError
+    ) -> JSONResponse:
         del request
         return JSONResponse(status_code=502, content={"error": str(exc)})
 
@@ -119,35 +127,88 @@ async def lifespan(app: FastAPI):
             cam_id = cam["id"]
             cam_name = cam.get("name", cam_id)
             source_url = cam["source_url"]
-            safe_id = _re.sub(r'[^a-zA-Z0-9_-]', '_', cam_id)
+            safe_id = _re.sub(r"[^a-zA-Z0-9_-]", "_", cam_id)
 
             # Detect source type from URL
             if source_url.startswith("earthcam://"):
                 earthcam_key = source_url.replace("earthcam://", "")
-                cmd = [sys.executable, "pipeline_unified.py",
-                       "--source", "earthcam", "--earthcam-id", earthcam_key,
-                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+                cmd = [
+                    sys.executable,
+                    "pipeline_unified.py",
+                    "--source",
+                    "earthcam",
+                    "--earthcam-id",
+                    earthcam_key,
+                    "--camera-id",
+                    cam_id,
+                    "--camera-name",
+                    cam_name,
+                    "--hours",
+                    "24",
+                ]
             elif "youtube.com" in source_url or "youtu.be" in source_url:
-                cmd = [sys.executable, "pipeline_unified.py",
-                       "--source", "youtube", "--youtube-url", source_url,
-                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+                cmd = [
+                    sys.executable,
+                    "pipeline_unified.py",
+                    "--source",
+                    "youtube",
+                    "--youtube-url",
+                    source_url,
+                    "--camera-id",
+                    cam_id,
+                    "--camera-name",
+                    cam_name,
+                    "--hours",
+                    "24",
+                ]
             elif source_url.endswith(".m3u8") or source_url.startswith("http"):
-                cmd = [sys.executable, "pipeline_unified.py",
-                       "--source", "hls", "--hls-url", source_url,
-                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+                cmd = [
+                    sys.executable,
+                    "pipeline_unified.py",
+                    "--source",
+                    "hls",
+                    "--hls-url",
+                    source_url,
+                    "--camera-id",
+                    cam_id,
+                    "--camera-name",
+                    cam_name,
+                    "--hours",
+                    "24",
+                ]
             elif source_url.startswith("rtsp://"):
-                cmd = [sys.executable, "pipeline_unified.py",
-                       "--source", "rtsp", "--rtsp-url", source_url,
-                       "--camera-id", cam_id, "--camera-name", cam_name, "--hours", "24"]
+                cmd = [
+                    sys.executable,
+                    "pipeline_unified.py",
+                    "--source",
+                    "rtsp",
+                    "--rtsp-url",
+                    source_url,
+                    "--camera-id",
+                    cam_id,
+                    "--camera-name",
+                    cam_name,
+                    "--hours",
+                    "24",
+                ]
             else:
-                logger.warning("Unknown source type for %s: %s", cam_id, source_url[:50])
+                logger.warning(
+                    "Unknown source type for %s: %s", cam_id, source_url[:50]
+                )
                 continue
 
             log_file = f"/tmp/trio_pipe_{safe_id}.log"
             with open(log_file, "w") as log_f:
-                proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)
-            logger.info("Started pipeline for %s [%s] (PID %d, log: %s)",
-                        cam_id, source_url[:30], proc.pid, log_file)
+                proc = subprocess.Popen(
+                    cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True
+                )
+            logger.info(
+                "Started pipeline for %s [%s] (PID %d, log: %s)",
+                cam_id,
+                source_url[:30],
+                proc.pid,
+                log_file,
+            )
             started += 1
 
         if started:
@@ -179,14 +240,16 @@ def create_app() -> FastAPI:
         title="Trio Cortex — Application Server",
         description=(
             "Unified API server for Trio Enterprise. "
-            "Serves console APIs (auth, cameras, events, chat, reports) "
-            "and inference APIs (VLM, YOLO) from a single process."
+            "Serves console APIs (auth, cameras, events, chat, reports, intelligence, stream). "
+            "analytics, alerts, and stream session management."
         ),
         version="0.1.0",
         lifespan=lifespan,
     )
 
-    allowed_origins = os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001").split(",")
+    allowed_origins = os.environ.get(
+        "CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"
+    ).split(",")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
@@ -229,14 +292,6 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(system_metrics.router)
     app.include_router(stream.router)
-    if importlib.util.find_spec("trio_core") is not None:
-        from api.routers import inference
-
-        app.include_router(inference.router)
-    else:
-        logger.warning(
-            "trio_core not installed; skipping /api/inference routes so clients can fall back cleanly"
-        )
 
     register_stream_error_handlers(app)
 

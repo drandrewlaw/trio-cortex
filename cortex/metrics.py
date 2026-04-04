@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from threading import Lock
 
 logger = logging.getLogger("trio.metrics")
@@ -25,6 +25,7 @@ MAX_SAMPLES = 500
 @dataclass
 class StageMetrics:
     """Metrics for a single pipeline stage."""
+
     name: str
     calls: int = 0
     errors: int = 0
@@ -103,9 +104,11 @@ class PipelineMetrics:
         def __init__(self, stage: StageMetrics):
             self.stage = stage
             self.t0 = 0.0
+
         def __enter__(self):
             self.t0 = time.monotonic()
             return self
+
         def __exit__(self, exc_type, exc_val, exc_tb):
             elapsed = (time.monotonic() - self.t0) * 1000
             self.stage.record(elapsed, error=exc_type is not None)
@@ -186,6 +189,7 @@ def save_metrics(path: str):
     """Save all metrics to JSON file (for cross-process access)."""
     import json
     from pathlib import Path
+
     data = all_metrics()
     if data:
         Path(path).write_text(json.dumps(data, indent=2, default=str))
@@ -195,6 +199,7 @@ def load_metrics(path: str) -> dict:
     """Load metrics from JSON file."""
     import json
     from pathlib import Path
+
     p = Path(path)
     if p.exists():
         try:

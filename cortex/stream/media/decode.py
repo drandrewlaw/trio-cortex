@@ -92,7 +92,9 @@ async def decode_one_frame_from_mpegts(
         raise FrameCaptureError("Cannot decode frame from empty payload")
 
     process = await asyncio.create_subprocess_exec(
-        *build_decode_one_frame_cmd(width=width, height=height, input_format=input_format),
+        *build_decode_one_frame_cmd(
+            width=width, height=height, input_format=input_format
+        ),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -159,7 +161,9 @@ def decode_one_frame_blocking(
         raise FrameCaptureError("Cannot decode frame from empty payload")
 
     process = subprocess.Popen(
-        build_decode_one_frame_cmd(width=width, height=height, input_format=input_format),
+        build_decode_one_frame_cmd(
+            width=width, height=height, input_format=input_format
+        ),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

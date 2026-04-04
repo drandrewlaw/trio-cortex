@@ -55,7 +55,9 @@ class Aggregator:
     Median available for raw/unfiltered input.
     """
 
-    def __init__(self, bin_minutes: int = 15, agg_method: Literal["mean", "median"] = "mean"):
+    def __init__(
+        self, bin_minutes: int = 15, agg_method: Literal["mean", "median"] = "mean"
+    ):
         self.bin_minutes = bin_minutes
         self.agg_method = agg_method
 
@@ -174,7 +176,9 @@ class Aggregator:
         for b in bins:
             while b.start >= window_end:
                 if current_group:
-                    result.append(self._sum_bins(current_group, window_start, window_end))
+                    result.append(
+                        self._sum_bins(current_group, window_start, window_end)
+                    )
                 current_group = []
                 window_start = window_end
                 window_end = window_start + delta
@@ -202,7 +206,9 @@ class Aggregator:
             min_count=min(b.count for b in bins) if bins else 0,
             max_count=max(b.count for b in bins) if bins else 0,
             samples=total_samples,
-            confidence=round(statistics.mean(all_confidences), 3) if all_confidences else 0,
+            confidence=round(statistics.mean(all_confidences), 3)
+            if all_confidences
+            else 0,
             velocity=round(statistics.mean(all_velocities), 3) if all_velocities else 0,
             camera_id=bins[0].camera_id if bins else "",
         )

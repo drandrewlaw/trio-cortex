@@ -9,7 +9,6 @@ Much more accurate than regex, but costs ~$0.001/event.
 from __future__ import annotations
 
 import json
-import os
 import logging
 
 logger = logging.getLogger("trio.kg.llm")
@@ -70,7 +69,7 @@ async def extract_with_llm(event: dict) -> dict | None:
         if text.startswith("```"):
             text = text.split("\n", 1)[1] if "\n" in text else text[3:]
         if text.endswith("```"):
-            text = text[:text.rfind("```")]
+            text = text[: text.rfind("```")]
 
         return json.loads(text.strip())
 
@@ -90,17 +89,19 @@ async def batch_extract(events: list[dict], max_events: int = 50) -> list[dict]:
     results = []
     # Process in batches of 5 for concurrency
     for i in range(0, min(len(events), max_events), 5):
-        batch = events[i:i+5]
+        batch = events[i : i + 5]
         tasks = [extract_with_llm(e) for e in batch]
         extractions = await asyncio.gather(*tasks)
         for event, extraction in zip(batch, extractions):
             if extraction:
-                results.append({
-                    "event_id": event.get("id", ""),
-                    "timestamp": event.get("timestamp", ""),
-                    "camera_name": event.get("camera_name", ""),
-                    "raw_description": event.get("description", ""),
-                    "extraction": extraction,
-                })
+                results.append(
+                    {
+                        "event_id": event.get("id", ""),
+                        "timestamp": event.get("timestamp", ""),
+                        "camera_name": event.get("camera_name", ""),
+                        "raw_description": event.get("description", ""),
+                        "extraction": extraction,
+                    }
+                )
 
     return results

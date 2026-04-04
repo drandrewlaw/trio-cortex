@@ -24,12 +24,11 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
-from pathlib import Path
 
 logger = logging.getLogger("trio.context")
 
 WEATHER_CACHE_TTL = 1800  # 30 minutes
-CONTEXT_CACHE_TTL = 300   # 5 minutes
+CONTEXT_CACHE_TTL = 300  # 5 minutes
 
 # Per-scene-type directives — tells VLM what to focus on
 SCENE_DIRECTIVES = {
@@ -142,8 +141,12 @@ def _fetch_plugin_data(plugin_name: str, location: str) -> dict | None:
         # Note: uses UTC hour; caller should pass camera's local time for accuracy
         hour = datetime.now(timezone.utc).hour
         is_open = 8 <= hour <= 21  # rough estimate, UTC-based
-        return {"type": "business_hours", "source": "heuristic",
-                "is_open": is_open, "typical_hours": "8 AM - 9 PM (estimate)"}
+        return {
+            "type": "business_hours",
+            "source": "heuristic",
+            "is_open": is_open,
+            "typical_hours": "8 AM - 9 PM (estimate)",
+        }
 
     # Plugins not yet implemented — return None (graceful degradation)
     # Future: flight_schedule, access_control, shipping_schedule, traffic_incidents
@@ -157,6 +160,7 @@ _cache: dict[str, dict] = {}
 def _fetch_weather(location: str) -> dict:
     """Fetch weather from wttr.in (free, no API key)."""
     import urllib.request
+
     try:
         url = f"https://wttr.in/{location}?format=j1"
         req = urllib.request.Request(url, headers={"User-Agent": "Trio/1.0"})
@@ -177,54 +181,69 @@ def _fetch_weather(location: str) -> dict:
 def _get_knowledge_context(camera_id: str) -> dict:
     """Pull accumulated knowledge from DB for context enrichment."""
     from cortex.pg import db_conn
+
     try:
-      with db_conn() as conn:
-        # Known regulars
-        regulars = []
-        rows = conn.execute(
-            "SELECT display_name, entity_type, times_seen FROM tracked_entities "
-            "WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 5",
-            (camera_id,)).fetchall()
-        for name, etype, seen in rows:
-            regulars.append({"name": name, "type": etype, "times_seen": seen, "source": "knowledge"})
+        with db_conn() as conn:
+            # Known regulars
+            regulars = []
+            rows = conn.execute(
+                "SELECT display_name, entity_type, times_seen FROM tracked_entities "
+                "WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 5",
+                (camera_id,),
+            ).fetchall()
+            for name, etype, seen in rows:
+                regulars.append(
+                    {
+                        "name": name,
+                        "type": etype,
+                        "times_seen": seen,
+                        "source": "knowledge",
+                    }
+                )
 
-        # Recent observations (last 3)
-        recent = []
-        rows = conn.execute(
-            "SELECT timestamp, description, people_count, vehicle_count FROM observations "
-            "WHERE camera_id=? ORDER BY timestamp DESC LIMIT 3",
-            (camera_id,)).fetchall()
-        for ts, desc, ppl, veh in rows:
-            recent.append({
-                "time": ts.strftime("%H:%M") if hasattr(ts, "strftime") else (str(ts)[11:16] if ts and len(str(ts)) > 16 else ""),
-                "summary": (desc or "")[:80],
-                "people": ppl or 0,
-                "vehicles": veh or 0,
-            })
+            # Recent observations (last 3)
+            recent = []
+            rows = conn.execute(
+                "SELECT timestamp, description, people_count, vehicle_count FROM observations "
+                "WHERE camera_id=? ORDER BY timestamp DESC LIMIT 3",
+                (camera_id,),
+            ).fetchall()
+            for ts, desc, ppl, veh in rows:
+                recent.append(
+                    {
+                        "time": ts.strftime("%H:%M")
+                        if hasattr(ts, "strftime")
+                        else (str(ts)[11:16] if ts and len(str(ts)) > 16 else ""),
+                        "summary": (desc or "")[:80],
+                        "people": ppl or 0,
+                        "vehicles": veh or 0,
+                    }
+                )
 
-        # People/vehicle trend (last 10 observations)
-        trend_rows = conn.execute(
-            "SELECT people_count, vehicle_count FROM observations "
-            "WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10",
-            (camera_id,)).fetchall()
-        if len(trend_rows) >= 3:
-            avg_ppl = sum(r[0] or 0 for r in trend_rows) / len(trend_rows)
-            avg_veh = sum(r[1] or 0 for r in trend_rows) / len(trend_rows)
-            trend = f"avg {avg_ppl:.0f} people, {avg_veh:.0f} vehicles over last {len(trend_rows)} observations"
-        else:
-            trend = "insufficient data"
+            # People/vehicle trend (last 10 observations)
+            trend_rows = conn.execute(
+                "SELECT people_count, vehicle_count FROM observations "
+                "WHERE camera_id=? ORDER BY timestamp DESC LIMIT 10",
+                (camera_id,),
+            ).fetchall()
+            if len(trend_rows) >= 3:
+                avg_ppl = sum(r[0] or 0 for r in trend_rows) / len(trend_rows)
+                avg_veh = sum(r[1] or 0 for r in trend_rows) / len(trend_rows)
+                trend = f"avg {avg_ppl:.0f} people, {avg_veh:.0f} vehicles over last {len(trend_rows)} observations"
+            else:
+                trend = "insufficient data"
 
-        # Total observation count
-        total = conn.execute(
-            "SELECT COUNT(*) FROM observations WHERE camera_id=?",
-            (camera_id,)).fetchone()[0]
+            # Total observation count
+            total = conn.execute(
+                "SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)
+            ).fetchone()[0]
 
-        return {
-            "regulars": regulars,
-            "recent_events": recent,
-            "trend": trend,
-            "total_observations": total,
-        }
+            return {
+                "regulars": regulars,
+                "recent_events": recent,
+                "trend": trend,
+                "total_observations": total,
+            }
     except Exception as e:
         logger.debug("Knowledge context fetch failed: %s", e)
         return {}
@@ -239,7 +258,10 @@ def build_context(camera_id: str, camera_name: str = "") -> dict:
 
     # Check cache
     cache_key = f"ctx_{camera_id}"
-    if cache_key in _cache and now - _cache[cache_key].get("_ts", 0) < CONTEXT_CACHE_TTL:
+    if (
+        cache_key in _cache
+        and now - _cache[cache_key].get("_ts", 0) < CONTEXT_CACHE_TTL
+    ):
         return _cache[cache_key]
 
     loc_info = CAMERA_LOCATIONS.get(camera_id, {})
@@ -250,7 +272,10 @@ def build_context(camera_id: str, camera_name: str = "") -> dict:
     tz_offset = loc_info.get("tz_offset", 0)
     try:
         from zoneinfo import ZoneInfo
-        local_dt = datetime.now(ZoneInfo(tz_name)) if tz_name else datetime.now(timezone.utc)
+
+        local_dt = (
+            datetime.now(ZoneInfo(tz_name)) if tz_name else datetime.now(timezone.utc)
+        )
     except Exception:
         tz_offset = loc_info.get("tz_offset", 0)
         local_dt = datetime.now(timezone.utc) + timedelta(hours=tz_offset)
@@ -283,11 +308,16 @@ def build_context(camera_id: str, camera_name: str = "") -> dict:
     for plugin_name in recommended_plugins:
         plugin_cache_key = f"_plugin_{camera_id}_{plugin_name}"
         ttl = WEATHER_CACHE_TTL if plugin_name == "weather" else CONTEXT_CACHE_TTL
-        if plugin_cache_key in _cache and now - _cache[plugin_cache_key].get("_ts", 0) < ttl:
+        if (
+            plugin_cache_key in _cache
+            and now - _cache[plugin_cache_key].get("_ts", 0) < ttl
+        ):
             plugin_data = _cache[plugin_cache_key].get("data")
         else:
             try:
-                plugin_data = _fetch_plugin_data(plugin_name, location) if location else None
+                plugin_data = (
+                    _fetch_plugin_data(plugin_name, location) if location else None
+                )
             except Exception as e:
                 logger.warning("Plugin '%s' error: %s", plugin_name, e)
                 plugin_data = None
@@ -353,7 +383,9 @@ def format_context_for_vlm(camera_id: str, camera_name: str = "") -> str:
             continue  # already handled above
         if pname == "business_hours" and pdata:
             status = "OPEN" if pdata.get("is_open") else "CLOSED"
-            parts.append(f"BUSINESS: {status} (typical: {pdata.get('typical_hours', '')})")
+            parts.append(
+                f"BUSINESS: {status} (typical: {pdata.get('typical_hours', '')})"
+            )
 
     # Knowledge — regulars
     knowledge = ctx.get("knowledge", {})
@@ -405,6 +437,7 @@ def format_context_for_insight(camera_id: str) -> str:
 @dataclass
 class SceneContext:
     """Legacy compatibility wrapper."""
+
     camera_id: str
     location: str = ""
     timezone_offset: int = 0

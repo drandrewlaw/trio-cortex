@@ -81,7 +81,9 @@ def fetch_stream_url(cam_id: str) -> str | None:
     match = re.search(cam["pattern"], html)
     if not match:
         # Try with escaped slashes
-        match = re.search(r'(videos-\d+\.earthcam\.com\\/fecnetwork\\/[^"\']+\.m3u8\?[^"\'\\]+)', html)
+        match = re.search(
+            r'(videos-\d+\.earthcam\.com\\/fecnetwork\\/[^"\']+\.m3u8\?[^"\'\\]+)', html
+        )
 
     if match:
         url = match.group(1).replace("\\/", "/").replace("\\u0026", "&")
@@ -100,6 +102,7 @@ def stream_to_file(cam_id: str, output_dir: str = "/tmp", duration: int = 3600):
     Refreshes token every 30 minutes (EarthCam tokens expire).
     """
     import os
+
     output = os.path.join(output_dir, f"earthcam_{cam_id}.ts")
     refresh_interval = 1800  # 30 min
 
@@ -113,11 +116,16 @@ def stream_to_file(cam_id: str, output_dir: str = "/tmp", duration: int = 3600):
         logger.info("Streaming %s → %s", CAMERAS[cam_id]["name"], output)
 
         cmd = [
-            "ffmpeg", "-y",
-            "-headers", "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
-            "-i", url,
-            "-t", str(refresh_interval),
-            "-c", "copy",
+            "ffmpeg",
+            "-y",
+            "-headers",
+            "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
+            "-i",
+            url,
+            "-t",
+            str(refresh_interval),
+            "-c",
+            "copy",
             output,
         ]
 
@@ -135,10 +143,16 @@ def capture_snapshot(cam_id: str, output_path: str) -> bool:
         return False
 
     cmd = [
-        "ffmpeg", "-y",
-        "-headers", "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
-        "-i", url,
-        "-frames:v", "1", "-q:v", "2",
+        "ffmpeg",
+        "-y",
+        "-headers",
+        "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n",
+        "-i",
+        url,
+        "-frames:v",
+        "1",
+        "-q:v",
+        "2",
         output_path,
     ]
     result = subprocess.run(cmd, capture_output=True, timeout=30)

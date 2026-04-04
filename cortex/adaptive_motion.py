@@ -16,8 +16,7 @@ This is Procedural Memory in action — the system learns its own parameters.
 from __future__ import annotations
 
 import logging
-import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -33,9 +32,12 @@ class CalibrationSample:
 class AdaptiveMotionDetector:
     """Self-calibrating motion detector that learns from VLM feedback."""
 
-    def __init__(self, initial_threshold: float = 0.01,
-                 calibration_cycles: int = 10,
-                 recalibrate_every: int = 50):
+    def __init__(
+        self,
+        initial_threshold: float = 0.01,
+        calibration_cycles: int = 10,
+        recalibrate_every: int = 50,
+    ):
         self.threshold = initial_threshold
         self.calibration_cycles = calibration_cycles
         self.recalibrate_every = recalibrate_every
@@ -73,7 +75,9 @@ class AdaptiveMotionDetector:
         # Downsample for speed
         small_curr = frame[:, ::4, ::4]
         small_prev = self._prev_frame[:, ::4, ::4]
-        diff = float(np.abs(small_curr.astype(np.float32) - small_prev.astype(np.float32)).mean())
+        diff = float(
+            np.abs(small_curr.astype(np.float32) - small_prev.astype(np.float32)).mean()
+        )
 
         self._prev_frame = frame
         self._last_diff = diff
@@ -89,17 +93,29 @@ class AdaptiveMotionDetector:
 
         # During calibration: always run VLM
         if self.is_calibrating:
-            return True, f"calibrating ({self._cycle_count}/{self.calibration_cycles}), diff={diff:.4f}"
+            return (
+                True,
+                f"calibrating ({self._cycle_count}/{self.calibration_cycles}), diff={diff:.4f}",
+            )
 
         # Periodic recalibration check: force VLM
         if self.needs_recalibration:
-            return True, f"recalibration check (cycle {self._cycle_count}), diff={diff:.4f}"
+            return (
+                True,
+                f"recalibration check (cycle {self._cycle_count}), diff={diff:.4f}",
+            )
 
         # Normal operation: use learned threshold
         if diff > self.threshold:
-            return True, f"motion detected (diff={diff:.4f} > threshold={self.threshold:.4f})"
+            return (
+                True,
+                f"motion detected (diff={diff:.4f} > threshold={self.threshold:.4f})",
+            )
         else:
-            return False, f"no motion (diff={diff:.4f} < threshold={self.threshold:.4f})"
+            return (
+                False,
+                f"no motion (diff={diff:.4f} < threshold={self.threshold:.4f})",
+            )
 
     def record_vlm_feedback(self, vlm_says_changed: bool):
         """Record VLM's judgment to improve threshold.
@@ -133,7 +149,9 @@ class AdaptiveMotionDetector:
     def _calibrate(self):
         """Compute optimal threshold from collected samples."""
         changed_diffs = [s.pixel_diff for s in self._samples if s.vlm_says_changed]
-        unchanged_diffs = [s.pixel_diff for s in self._samples if not s.vlm_says_changed]
+        unchanged_diffs = [
+            s.pixel_diff for s in self._samples if not s.vlm_says_changed
+        ]
 
         old_threshold = self.threshold
 
@@ -148,7 +166,9 @@ class AdaptiveMotionDetector:
                 # If we have real change examples, set threshold between noise and real change
                 min_real_change = min(changed_diffs)
                 if min_real_change > noise_ceiling:
-                    self.threshold = noise_ceiling + (min_real_change - noise_ceiling) * 0.3
+                    self.threshold = (
+                        noise_ceiling + (min_real_change - noise_ceiling) * 0.3
+                    )
                 else:
                     # Changed and unchanged overlap — use 1.5x noise ceiling
                     self.threshold = noise_ceiling * 1.5
@@ -168,30 +188,45 @@ class AdaptiveMotionDetector:
         self._calibrated = True
 
         # Log calibration result
-        total = self._true_positives + self._true_negatives + self._false_positives + self._false_negatives
+        total = (
+            self._true_positives
+            + self._true_negatives
+            + self._false_positives
+            + self._false_negatives
+        )
         accuracy = (self._true_positives + self._true_negatives) / max(total, 1) * 100
 
         logger.info(
             "ADAPTIVE THRESHOLD CALIBRATED: %.4f → %.4f | "
             "samples=%d (changed=%d, unchanged=%d) | "
             "accuracy=%.0f%% (TP=%d, TN=%d, FP=%d, FN=%d)",
-            old_threshold, self.threshold,
+            old_threshold,
+            self.threshold,
             len(self._samples),
             len([s for s in self._samples if s.vlm_says_changed]),
             len([s for s in self._samples if not s.vlm_says_changed]),
             accuracy,
-            self._true_positives, self._true_negatives,
-            self._false_positives, self._false_negatives,
+            self._true_positives,
+            self._true_negatives,
+            self._false_positives,
+            self._false_negatives,
         )
 
     @property
     def stats(self) -> dict:
-        total = self._true_positives + self._true_negatives + self._false_positives + self._false_negatives
+        total = (
+            self._true_positives
+            + self._true_negatives
+            + self._false_positives
+            + self._false_negatives
+        )
         return {
             "threshold": round(self.threshold, 5),
             "calibrated": self._calibrated,
             "samples": len(self._samples),
-            "accuracy_pct": round((self._true_positives + self._true_negatives) / max(total, 1) * 100),
+            "accuracy_pct": round(
+                (self._true_positives + self._true_negatives) / max(total, 1) * 100
+            ),
             "false_positive_rate": round(self._false_positives / max(total, 1) * 100),
             "cycle_count": self._cycle_count,
         }

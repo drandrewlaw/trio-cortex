@@ -48,6 +48,7 @@ def _get_base_url() -> str:
 # Sync text completion
 # ---------------------------------------------------------------------------
 
+
 def llm_complete(
     prompt: str,
     *,
@@ -91,6 +92,7 @@ def llm_complete(
 # Async text completion
 # ---------------------------------------------------------------------------
 
+
 async def allm_complete(
     prompt: str,
     *,
@@ -131,6 +133,7 @@ async def allm_complete(
 # Vision completion (image + text)
 # ---------------------------------------------------------------------------
 
+
 def llm_complete_vision(
     prompt: str,
     image_bytes: bytes,
@@ -147,15 +150,20 @@ def llm_complete_vision(
 
     b64 = base64.b64encode(image_bytes).decode()
 
-    messages = [{
-        "role": "user",
-        "content": [
-            {"type": "text", "text": prompt},
-            {"type": "image_url", "image_url": {
-                "url": f"data:{mime_type};base64,{b64}",
-            }},
-        ],
-    }]
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{mime_type};base64,{b64}",
+                    },
+                },
+            ],
+        }
+    ]
 
     payload = {
         "model": model,
@@ -191,15 +199,20 @@ async def allm_complete_vision(
 
     b64 = base64.b64encode(image_bytes).decode()
 
-    messages = [{
-        "role": "user",
-        "content": [
-            {"type": "text", "text": prompt},
-            {"type": "image_url", "image_url": {
-                "url": f"data:{mime_type};base64,{b64}",
-            }},
-        ],
-    }]
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{mime_type};base64,{b64}",
+                    },
+                },
+            ],
+        }
+    ]
 
     payload = {
         "model": model,

@@ -32,7 +32,9 @@ def _patched_decoder_worker(
     global _patch_logged
 
     if not _patch_logged:
-        logger.info("[WebRTC] decoder_worker bypass active; forwarding compressed frames")
+        logger.info(
+            "[WebRTC] decoder_worker bypass active; forwarding compressed frames"
+        )
         _patch_logged = True
 
     while True:

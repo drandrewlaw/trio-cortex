@@ -69,7 +69,9 @@ class MediaBuffer:
             return wider
         return gop or b""
 
-    async def get_frame(self, timeout_seconds: float = 10.0) -> tuple[np.ndarray, float] | None:
+    async def get_frame(
+        self, timeout_seconds: float = 10.0
+    ) -> tuple[np.ndarray, float] | None:
         deadline = time.monotonic() + timeout_seconds
         last_error: FrameCaptureError | None = None
 

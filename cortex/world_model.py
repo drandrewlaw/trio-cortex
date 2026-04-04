@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -25,12 +25,14 @@ logger = logging.getLogger("trio.world_model")
 # Routine Extraction
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class EntityRoutine:
     """Learned temporal pattern for a specific entity."""
+
     entity_id: str
     display_name: str
-    entity_type: str       # vehicle, person
+    entity_type: str  # vehicle, person
     camera_id: str
 
     # Temporal pattern
@@ -38,7 +40,7 @@ class EntityRoutine:
     typical_hours: list[int] = field(default_factory=list)  # [8, 9, 17, 18]
     avg_hour: float = 0.0
     std_hour: float = 24.0  # high = no pattern
-    frequency: str = ""     # "daily", "weekdays", "occasional", "rare"
+    frequency: str = ""  # "daily", "weekdays", "occasional", "rare"
     confidence: float = 0.0
 
     # Spatial pattern
@@ -101,7 +103,9 @@ def extract_routines(entities: list, camera_id: str) -> list[EntityRoutine]:
 
         # Day pattern
         dow_counts = Counter(dows)
-        active_days = [d for d, c in dow_counts.items() if c >= max(1, len(days_seen) * 0.3)]
+        active_days = [
+            d for d, c in dow_counts.items() if c >= max(1, len(days_seen) * 0.3)
+        ]
 
         # Frequency classification
         total_days = len(days_seen)
@@ -141,12 +145,14 @@ def extract_routines(entities: list, camera_id: str) -> list[EntityRoutine]:
 # Scene State Prediction + Comparison
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class ExpectedEntity:
     """An entity expected to be present at a given time."""
+
     entity_id: str
     display_name: str
-    probability: float   # 0-1
+    probability: float  # 0-1
     typical_position: tuple[float, float]
     routine: EntityRoutine
 
@@ -154,9 +160,10 @@ class ExpectedEntity:
 @dataclass
 class SceneAnomaly:
     """A difference between expected and actual scene state."""
-    anomaly_type: str    # "wrong_entity_type", "missing", "unexpected", "wrong_time"
+
+    anomaly_type: str  # "wrong_entity_type", "missing", "unexpected", "wrong_time"
     entity_name: str
-    severity: str        # "info", "medium", "high", "critical"
+    severity: str  # "info", "medium", "high", "critical"
     confidence: float
     explanation: str
 
@@ -164,6 +171,7 @@ class SceneAnomaly:
 @dataclass
 class SceneState:
     """Predicted vs actual scene state."""
+
     camera_id: str
     timestamp: str
     expected_entities: list[ExpectedEntity]
@@ -174,10 +182,18 @@ class SceneState:
 
 # Keywords that indicate non-pedestrian behavior in VLM descriptions
 _VEHICLE_BEHAVIOR_KEYWORDS = [
-    "bicycle", "bike", "cycling", "cyclist",
-    "skateboard", "skating", "skateboarder",
-    "scooter", "cart", "wheelchair",
-    "riding", "driving",
+    "bicycle",
+    "bike",
+    "cycling",
+    "cyclist",
+    "skateboard",
+    "skating",
+    "skateboarder",
+    "scooter",
+    "cart",
+    "wheelchair",
+    "riding",
+    "driving",
 ]
 
 
@@ -204,8 +220,11 @@ class SceneProfile:
     "person" entities walking, a "vehicle" or "cyclist" appearing is a
     behavioral anomaly regardless of count changes.
     """
+
     camera_id: str
-    entity_type_counts: dict[str, int] = field(default_factory=dict)  # type → total observations
+    entity_type_counts: dict[str, int] = field(
+        default_factory=dict
+    )  # type → total observations
     behavior_counts: dict[str, int] = field(default_factory=dict)  # behavior → count
     total_observations: int = 0
 
@@ -214,15 +233,18 @@ class SceneProfile:
         self.total_observations += 1
         for t in entity_types:
             self.entity_type_counts[t] = self.entity_type_counts.get(t, 0) + 1
-        for b in (behaviors or []):
+        for b in behaviors or []:
             self.behavior_counts[b] = self.behavior_counts.get(b, 0) + 1
 
     def expected_types(self, min_frequency: float = 0.05) -> set[str]:
         """Return entity types that appear in at least min_frequency of observations."""
         if self.total_observations < 5:
             return set()  # not enough data to judge
-        return {t for t, c in self.entity_type_counts.items()
-                if c / self.total_observations >= min_frequency}
+        return {
+            t
+            for t, c in self.entity_type_counts.items()
+            if c / self.total_observations >= min_frequency
+        }
 
     def is_anomalous_type(self, entity_type: str) -> bool:
         """Return True if this entity type has never or rarely been seen here."""
@@ -276,13 +298,17 @@ class WorldModel:
         """Load V-JEPA vector history for semantic retrieval."""
         import json
         from pathlib import Path
+
         p = Path(path)
         if p.exists():
             try:
                 data = json.loads(p.read_text())
                 for cam_id, entries in data.items():
                     self._vjepa_history[cam_id] = [(e["ts"], e["vec"]) for e in entries]
-                logger.info("Loaded V-JEPA history: %s", {k: len(v) for k, v in self._vjepa_history.items()})
+                logger.info(
+                    "Loaded V-JEPA history: %s",
+                    {k: len(v) for k, v in self._vjepa_history.items()},
+                )
             except Exception:
                 pass
 
@@ -294,14 +320,20 @@ class WorldModel:
         if len(self._vjepa_history[camera_id]) > 500:
             self._vjepa_history[camera_id] = self._vjepa_history[camera_id][-500:]
 
-    def find_similar_moments(self, camera_id: str, current_vector: list,
-                              top_k: int = 3, exclude_recent: int = 10) -> list[dict]:
+    def find_similar_moments(
+        self,
+        camera_id: str,
+        current_vector: list,
+        top_k: int = 3,
+        exclude_recent: int = 10,
+    ) -> list[dict]:
         """Find past moments with similar scene vectors (semantic retrieval).
 
         Returns the top_k most similar historical moments, excluding the most
         recent `exclude_recent` entries (to avoid matching the current session).
         """
         import numpy as np
+
         history = self._vjepa_history.get(camera_id, [])
         if len(history) < exclude_recent + 5:
             return []
@@ -323,10 +355,12 @@ class WorldModel:
         results.sort(key=lambda x: x["similarity"], reverse=True)
         return results[:top_k]
 
-    def find_most_different_moment(self, camera_id: str, current_vector: list,
-                                     exclude_recent: int = 10) -> dict | None:
+    def find_most_different_moment(
+        self, camera_id: str, current_vector: list, exclude_recent: int = 10
+    ) -> dict | None:
         """Find the historical moment LEAST similar to current (most anomalous contrast)."""
         import numpy as np
+
         history = self._vjepa_history.get(camera_id, [])
         if len(history) < exclude_recent + 5:
             return None
@@ -338,7 +372,9 @@ class WorldModel:
         min_entry = None
         for ts, vec in candidates:
             v = np.array(vec)
-            cos_sim = np.dot(curr, v) / (np.linalg.norm(curr) * np.linalg.norm(v) + 1e-8)
+            cos_sim = np.dot(curr, v) / (
+                np.linalg.norm(curr) * np.linalg.norm(v) + 1e-8
+            )
             if cos_sim < min_sim:
                 min_sim = cos_sim
                 min_entry = {"timestamp": ts, "similarity": round(float(cos_sim), 4)}
@@ -351,8 +387,12 @@ class WorldModel:
             self._scene_profiles[camera_id] = SceneProfile(camera_id=camera_id)
         return self._scene_profiles[camera_id]
 
-    def update_scene_profile(self, camera_id: str, entity_types: list[str],
-                             behaviors: list[str] | None = None):
+    def update_scene_profile(
+        self,
+        camera_id: str,
+        entity_types: list[str],
+        behaviors: list[str] | None = None,
+    ):
         """Update the scene profile with observed entity types and behaviors."""
         self.get_scene_profile(camera_id).update(entity_types, behaviors)
 
@@ -360,6 +400,7 @@ class WorldModel:
         """Load scene profiles from JSON file."""
         import json
         from pathlib import Path
+
         p = Path(path)
         if p.exists():
             try:
@@ -374,11 +415,16 @@ class WorldModel:
         """Save scene profiles to JSON file."""
         import json
         from pathlib import Path
+
         data = {cid: p.to_dict() for cid, p in self._scene_profiles.items()}
         Path(path).write_text(json.dumps(data, indent=2))
 
-    def predict_expected(self, camera_id: str, routines: list[EntityRoutine],
-                         timestamp: datetime | None = None) -> list[ExpectedEntity]:
+    def predict_expected(
+        self,
+        camera_id: str,
+        routines: list[EntityRoutine],
+        timestamp: datetime | None = None,
+    ) -> list[ExpectedEntity]:
         """Predict which entities should be present right now."""
         ts = timestamp or datetime.now(timezone.utc)
         hour = ts.hour
@@ -390,20 +436,25 @@ class WorldModel:
                 continue
             prob = r.is_expected_at(hour, dow)
             if prob > 0.3:  # threshold for "expected"
-                expected.append(ExpectedEntity(
-                    entity_id=r.entity_id,
-                    display_name=r.display_name,
-                    probability=round(prob, 2),
-                    typical_position=r.typical_position,
-                    routine=r,
-                ))
+                expected.append(
+                    ExpectedEntity(
+                        entity_id=r.entity_id,
+                        display_name=r.display_name,
+                        probability=round(prob, 2),
+                        typical_position=r.typical_position,
+                        routine=r,
+                    )
+                )
         return sorted(expected, key=lambda e: e.probability, reverse=True)
 
-    def compare(self, expected: list[ExpectedEntity],
-                actual_entities: list[dict],
-                timestamp: datetime | None = None,
-                camera_id: str = "",
-                description: str = "") -> list[SceneAnomaly]:
+    def compare(
+        self,
+        expected: list[ExpectedEntity],
+        actual_entities: list[dict],
+        timestamp: datetime | None = None,
+        camera_id: str = "",
+        description: str = "",
+    ) -> list[SceneAnomaly]:
         """Compare expected vs actual scene state. Return anomalies."""
         ts = timestamp or datetime.now(timezone.utc)
         hour = ts.hour
@@ -423,17 +474,19 @@ class WorldModel:
                     if profile.is_anomalous_behavior(behavior):
                         is_quiet = hour >= 22 or hour < 6
                         sev = "high" if is_quiet else "medium"
-                        anomalies.append(SceneAnomaly(
-                            anomaly_type="anomalous_behavior",
-                            entity_name=behavior,
-                            severity=sev,
-                            confidence=0.75,
-                            explanation=(
-                                f"Unusual behavior detected: '{behavior}' in a scene where "
-                                f"this activity has been seen in <3% of observations. "
-                                f"{'Night time — elevated concern.' if is_quiet else ''}"
-                            ),
-                        ))
+                        anomalies.append(
+                            SceneAnomaly(
+                                anomaly_type="anomalous_behavior",
+                                entity_name=behavior,
+                                severity=sev,
+                                confidence=0.75,
+                                explanation=(
+                                    f"Unusual behavior detected: '{behavior}' in a scene where "
+                                    f"this activity has been seen in <3% of observations. "
+                                    f"{'Night time — elevated concern.' if is_quiet else ''}"
+                                ),
+                            )
+                        )
             for a in actual_entities:
                 etype = a.get("entity_type", "")
                 name = a.get("display_name", a.get("appearance_key", "Unknown"))
@@ -441,34 +494,38 @@ class WorldModel:
                     expected_types = profile.expected_types()
                     is_quiet = hour >= 22 or hour < 6
                     sev = "critical" if is_quiet else "high"
-                    anomalies.append(SceneAnomaly(
-                        anomaly_type="wrong_entity_type",
-                        entity_name=name,
-                        severity=sev,
-                        confidence=0.85,
-                        explanation=(
-                            f"{etype.title()} detected in a scene that typically has only "
-                            f"{', '.join(sorted(expected_types)) or 'unknown types'}. "
-                            f"This entity type has been seen in <2% of observations. "
-                            f"{'Night time — elevated concern.' if is_quiet else ''}"
-                        ),
-                    ))
+                    anomalies.append(
+                        SceneAnomaly(
+                            anomaly_type="wrong_entity_type",
+                            entity_name=name,
+                            severity=sev,
+                            confidence=0.85,
+                            explanation=(
+                                f"{etype.title()} detected in a scene that typically has only "
+                                f"{', '.join(sorted(expected_types)) or 'unknown types'}. "
+                                f"This entity type has been seen in <2% of observations. "
+                                f"{'Night time — elevated concern.' if is_quiet else ''}"
+                            ),
+                        )
+                    )
 
         # 1. Expected but missing (regular entity didn't show up)
         for e in expected:
             if e.probability > 0.7 and e.entity_id not in actual_ids:
                 sev = "medium" if e.probability > 0.8 else "info"
-                anomalies.append(SceneAnomaly(
-                    anomaly_type="missing",
-                    entity_name=e.display_name,
-                    severity=sev,
-                    confidence=e.probability,
-                    explanation=(
-                        f"{e.display_name} is usually here at this time "
-                        f"({e.routine.frequency}, avg {e.routine.avg_hour:.0f}:00) "
-                        f"but is absent."
-                    ),
-                ))
+                anomalies.append(
+                    SceneAnomaly(
+                        anomaly_type="missing",
+                        entity_name=e.display_name,
+                        severity=sev,
+                        confidence=e.probability,
+                        explanation=(
+                            f"{e.display_name} is usually here at this time "
+                            f"({e.routine.frequency}, avg {e.routine.avg_hour:.0f}:00) "
+                            f"but is absent."
+                        ),
+                    )
+                )
 
         # 2. Present but unexpected (entity here at unusual time)
         for a in actual_entities:
@@ -481,46 +538,56 @@ class WorldModel:
                     # Unknown entity = higher severity
                     is_quiet = hour >= 22 or hour < 6
                     sev = "high" if is_quiet else "medium"
-                    anomalies.append(SceneAnomaly(
-                        anomaly_type="unexpected",
-                        entity_name=name,
-                        severity=sev,
-                        confidence=0.7,
-                        explanation=(
-                            f"{name} detected but has no routine pattern here. "
-                            f"{'Night time detection — elevated concern.' if is_quiet else ''}"
-                            f"Seen {a.get('times_seen', 0)} times total."
-                        ),
-                    ))
+                    anomalies.append(
+                        SceneAnomaly(
+                            anomaly_type="unexpected",
+                            entity_name=name,
+                            severity=sev,
+                            confidence=0.7,
+                            explanation=(
+                                f"{name} detected but has no routine pattern here. "
+                                f"{'Night time detection — elevated concern.' if is_quiet else ''}"
+                                f"Seen {a.get('times_seen', 0)} times total."
+                            ),
+                        )
+                    )
                 else:
                     # Known regular but at unusual time
-                    anomalies.append(SceneAnomaly(
-                        anomaly_type="wrong_time",
-                        entity_name=name,
-                        severity="info",
-                        confidence=0.5,
-                        explanation=(
-                            f"{name} (regular) is here at an unusual time. "
-                            f"Typically seen at different hours."
-                        ),
-                    ))
+                    anomalies.append(
+                        SceneAnomaly(
+                            anomaly_type="wrong_time",
+                            entity_name=name,
+                            severity="info",
+                            confidence=0.5,
+                            explanation=(
+                                f"{name} (regular) is here at an unusual time. "
+                                f"Typically seen at different hours."
+                            ),
+                        )
+                    )
 
         return anomalies
 
-    def predict_and_compare(self, camera_id: str,
-                             routines: list[EntityRoutine],
-                             actual_entities: list[dict],
-                             timestamp: datetime | None = None,
-                             description: str = "") -> SceneState:
+    def predict_and_compare(
+        self,
+        camera_id: str,
+        routines: list[EntityRoutine],
+        actual_entities: list[dict],
+        timestamp: datetime | None = None,
+        description: str = "",
+    ) -> SceneState:
         """Full world model inference: predict → compare → explain."""
         ts = timestamp or datetime.now(timezone.utc)
 
         expected = self.predict_expected(camera_id, routines, ts)
-        anomalies = self.compare(expected, actual_entities, ts,
-                                  camera_id=camera_id, description=description)
+        anomalies = self.compare(
+            expected, actual_entities, ts, camera_id=camera_id, description=description
+        )
 
         # Update scene profile AFTER comparison (so anomaly check uses prior state)
-        entity_types = [a.get("entity_type", "") for a in actual_entities if a.get("entity_type")]
+        entity_types = [
+            a.get("entity_type", "") for a in actual_entities if a.get("entity_type")
+        ]
         behaviors = extract_behaviors(description) if description else []
         if entity_types or behaviors:
             self.update_scene_profile(camera_id, entity_types, behaviors)
@@ -532,9 +599,15 @@ class WorldModel:
             high = [a for a in anomalies if a.severity in ("high", "critical")]
             med = [a for a in anomalies if a.severity == "medium"]
             if high:
-                summary = f"⚠️ {len(high)} high-severity anomalies detected. " + high[0].explanation
+                summary = (
+                    f"⚠️ {len(high)} high-severity anomalies detected. "
+                    + high[0].explanation
+                )
             elif med:
-                summary = f"Notable: {len(med)} deviations from expected scene. " + med[0].explanation
+                summary = (
+                    f"Notable: {len(med)} deviations from expected scene. "
+                    + med[0].explanation
+                )
             else:
                 summary = f"Minor deviations: {len(anomalies)} informational notes."
 

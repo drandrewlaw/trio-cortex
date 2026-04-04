@@ -99,11 +99,15 @@ class StreamURLCache:
         )
         self._refresh_thread.start()
 
-    def subscribe(self, stream_input_url: str, callback: Callable[[str, dict], None]) -> None:
+    def subscribe(
+        self, stream_input_url: str, callback: Callable[[str, dict], None]
+    ) -> None:
         with self._lock:
             self._subscribers.setdefault(stream_input_url, set()).add(callback)
 
-    def unsubscribe(self, stream_input_url: str, callback: Callable[[str, dict], None]) -> None:
+    def unsubscribe(
+        self, stream_input_url: str, callback: Callable[[str, dict], None]
+    ) -> None:
         with self._lock:
             callbacks = self._subscribers.get(stream_input_url)
             if callbacks is None:
@@ -112,7 +116,9 @@ class StreamURLCache:
             if not callbacks:
                 del self._subscribers[stream_input_url]
 
-    def _notify_subscribers(self, stream_input_url: str, direct_url: str, metadata: dict) -> None:
+    def _notify_subscribers(
+        self, stream_input_url: str, direct_url: str, metadata: dict
+    ) -> None:
         with self._lock:
             callbacks = set(self._subscribers.get(stream_input_url, set()))
         for callback in callbacks:
@@ -135,7 +141,9 @@ class StreamURLCache:
                 continue
         return None
 
-    def get_stream_info(self, stream_input_url: str, force_refresh: bool = False) -> tuple[str, dict]:
+    def get_stream_info(
+        self, stream_input_url: str, force_refresh: bool = False
+    ) -> tuple[str, dict]:
         if not force_refresh:
             with self._lock:
                 entry = self._cache.get(stream_input_url)
@@ -160,7 +168,9 @@ class StreamURLCache:
             self._notify_subscribers(stream_input_url, direct_url, metadata or {})
         return direct_url, metadata or {}
 
-    def _fetch(self, stream_input_url: str, force_direct: bool = False) -> tuple[str, str | None, dict]:
+    def _fetch(
+        self, stream_input_url: str, force_direct: bool = False
+    ) -> tuple[str, str | None, dict]:
         proxy_config = None if force_direct else self._proxy_config
         max_retries = 1
         if not proxy_config and self._cookie_rotator and self._cookie_rotator.cookies:
@@ -169,10 +179,16 @@ class StreamURLCache:
         last_error: Exception | None = None
         for _ in range(max_retries):
             cookie_file = None
-            if not proxy_config and self._cookie_rotator and self._cookie_rotator.cookies:
+            if (
+                not proxy_config
+                and self._cookie_rotator
+                and self._cookie_rotator.cookies
+            ):
                 cookie_file = self._cookie_rotator.get_next_cookie()
                 if not cookie_file:
-                    raise StreamResolutionError("All YouTube cookies are rate-limited. Please wait for cooldown.")
+                    raise StreamResolutionError(
+                        "All YouTube cookies are rate-limited. Please wait for cooldown."
+                    )
 
             ydl_opts = {
                 "quiet": True,
@@ -251,11 +267,15 @@ class StreamURLCache:
                 try:
                     self.get_stream_info(url, force_refresh=True)
                 except Exception as exc:
-                    logger.warning("[StreamURLCache] Auto-refresh failed for %s: %s", url, exc)
+                    logger.warning(
+                        "[StreamURLCache] Auto-refresh failed for %s: %s", url, exc
+                    )
 
 
 class YouTubeProvider(StreamProvider):
-    def __init__(self, youtube_url: str, media_buffer: MediaBuffer, settings: StreamSettings):
+    def __init__(
+        self, youtube_url: str, media_buffer: MediaBuffer, settings: StreamSettings
+    ):
         self._youtube_url = youtube_url
         self._media_buffer = media_buffer
         self._settings = settings
@@ -301,7 +321,9 @@ class YouTubeProvider(StreamProvider):
         )
 
     async def start(self) -> None:
-        direct_url, _metadata = await asyncio.to_thread(self._cache.get_stream_info, self._youtube_url)
+        direct_url, _metadata = await asyncio.to_thread(
+            self._cache.get_stream_info, self._youtube_url
+        )
         self._last_direct_url = direct_url
         self._ingest = FfmpegHttpIngest(
             direct_url,
@@ -328,4 +350,6 @@ class YouTubeProvider(StreamProvider):
         self._connected = False
 
     def is_connected(self) -> bool:
-        return self._connected and self._ingest is not None and self._ingest.is_connected()
+        return (
+            self._connected and self._ingest is not None and self._ingest.is_connected()
+        )

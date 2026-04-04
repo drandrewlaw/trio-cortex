@@ -31,21 +31,22 @@ logger = logging.getLogger("trio.entity_tracker")
 @dataclass
 class TrackedEntity:
     """A persistent entity tracked across observations."""
-    entity_id: str                              # "ent_a1b2c3"
+
+    entity_id: str  # "ent_a1b2c3"
     camera_id: str
-    entity_type: str                            # "vehicle" or "person"
-    appearance_key: str                         # "black_tesla_model_y_suv"
-    user_label: str | None = None               # "MY_CAR" (set by user)
-    display_name: str = ""                      # user_label or formatted appearance_key
+    entity_type: str  # "vehicle" or "person"
+    appearance_key: str  # "black_tesla_model_y_suv"
+    user_label: str | None = None  # "MY_CAR" (set by user)
+    display_name: str = ""  # user_label or formatted appearance_key
     spatial_cluster: tuple[float, float] = (0.0, 0.0)  # avg centroid (x, y)
     spatial_history: list[tuple[float, float]] = field(default_factory=list)
-    first_seen: str = ""                        # ISO timestamp
+    first_seen: str = ""  # ISO timestamp
     last_seen: str = ""
     times_seen: int = 0
-    is_regular: bool = False                    # seen >= 5 times
+    is_regular: bool = False  # seen >= 5 times
     visit_timestamps: list[str] = field(default_factory=list)
-    confidence: float = 0.0                     # last match confidence
-    notes: str = ""                             # user notes
+    confidence: float = 0.0  # last match confidence
+    notes: str = ""  # user notes
 
     def __post_init__(self):
         if not self.display_name:
@@ -82,31 +83,104 @@ def normalize_appearance_key(raw_description: str, entity_type: str = "") -> str
 
     # Remove common filler/noise words
     fillers = [
-        r"\bunknown\b", r"\bvisible\b", r"\bno vehicle\b", r"\bnot visible\b",
-        r"\ba\b", r"\ban\b", r"\bthe\b", r"\bin\b", r"\bwith\b", r"\bwearing\b",
-        r"\bperson\b" if entity_type == "person" else r"(?!)",  # keep "person" for vehicles
+        r"\bunknown\b",
+        r"\bvisible\b",
+        r"\bno vehicle\b",
+        r"\bnot visible\b",
+        r"\ba\b",
+        r"\ban\b",
+        r"\bthe\b",
+        r"\bin\b",
+        r"\bwith\b",
+        r"\bwearing\b",
+        r"\bperson\b"
+        if entity_type == "person"
+        else r"(?!)",  # keep "person" for vehicles
         # Strip action/motion words — these change per frame but identity doesn't
-        r"\bmoving\b", r"\bdriving\b", r"\bparked\b", r"\bstopped\b", r"\bwaiting\b",
-        r"\bidling\b", r"\bturning\b", r"\bslowly\b", r"\bthrough\b", r"\balong\b",
-        r"\bnear\b", r"\bat\b", r"\bor\b", r"\bon\b", r"\bfrom\b", r"\bto\b",
-        r"\bintersection\b", r"\bcrosswalk\b", r"\bcurb\b", r"\bstreet\b", r"\btraffic\b",
-        r"\bleft\b", r"\bright\b", r"\bwalking\b", r"\bstanding\b", r"\bsitting\b",
-        r"\bstationary\b", r"\bheading\b",
+        r"\bmoving\b",
+        r"\bdriving\b",
+        r"\bparked\b",
+        r"\bstopped\b",
+        r"\bwaiting\b",
+        r"\bidling\b",
+        r"\bturning\b",
+        r"\bslowly\b",
+        r"\bthrough\b",
+        r"\balong\b",
+        r"\bnear\b",
+        r"\bat\b",
+        r"\bor\b",
+        r"\bon\b",
+        r"\bfrom\b",
+        r"\bto\b",
+        r"\bintersection\b",
+        r"\bcrosswalk\b",
+        r"\bcurb\b",
+        r"\bstreet\b",
+        r"\btraffic\b",
+        r"\bleft\b",
+        r"\bright\b",
+        r"\bwalking\b",
+        r"\bstanding\b",
+        r"\bsitting\b",
+        r"\bstationary\b",
+        r"\bheading\b",
         # Strip pose/action/location context words — keep only appearance
-        r"\bstepping\b", r"\bout\b", r"\bof\b", r"\bdoor\b", r"\bside\b",
-        r"\bdrivers?\b", r"\bpassenger\b", r"\bentering\b", r"\bexiting\b",
-        r"\bcarrying\b", r"\bholding\b", r"\bpulling\b", r"\bpushing\b",
-        r"\bcrossing\b", r"\bapproaching\b", r"\bleaving\b", r"\barriving\b",
-        r"\bcar\b" if entity_type == "person" else r"(?!)",  # strip "car" from person keys
-        r"\binto\b", r"\baway\b", r"\btoward\b", r"\btowards\b", r"\band\b",
+        r"\bstepping\b",
+        r"\bout\b",
+        r"\bof\b",
+        r"\bdoor\b",
+        r"\bside\b",
+        r"\bdrivers?\b",
+        r"\bpassenger\b",
+        r"\bentering\b",
+        r"\bexiting\b",
+        r"\bcarrying\b",
+        r"\bholding\b",
+        r"\bpulling\b",
+        r"\bpushing\b",
+        r"\bcrossing\b",
+        r"\bapproaching\b",
+        r"\bleaving\b",
+        r"\barriving\b",
+        r"\bcar\b"
+        if entity_type == "person"
+        else r"(?!)",  # strip "car" from person keys
+        r"\binto\b",
+        r"\baway\b",
+        r"\btoward\b",
+        r"\btowards\b",
+        r"\band\b",
         # Strip location/scene context — not part of identity
-        r"\bplaza\b", r"\bsidewalk\b", r"\bparking\b", r"\blot\b", r"\bentrance\b",
-        r"\bbackground\b", r"\bforeground\b", r"\bframe\b", r"\bscene\b",
-        r"\bsome\b", r"\bvarious\b", r"\bmultiple\b", r"\bseveral\b",
-        r"\bcasual\b", r"\battire\b", r"\bclothing\b", r"\boutfit\b",
-        r"\bfar\b", r"\bend\b", r"\bpast\b", r"\bfacing\b", r"\bback\b",
-        r"\bcamera\b", r"\bpartially\b", r"\bacross\b", r"\bmaneuvering\b",
-        r"\bshop\b", r"\bstorefront\b", r"\broad\b",
+        r"\bplaza\b",
+        r"\bsidewalk\b",
+        r"\bparking\b",
+        r"\blot\b",
+        r"\bentrance\b",
+        r"\bbackground\b",
+        r"\bforeground\b",
+        r"\bframe\b",
+        r"\bscene\b",
+        r"\bsome\b",
+        r"\bvarious\b",
+        r"\bmultiple\b",
+        r"\bseveral\b",
+        r"\bcasual\b",
+        r"\battire\b",
+        r"\bclothing\b",
+        r"\boutfit\b",
+        r"\bfar\b",
+        r"\bend\b",
+        r"\bpast\b",
+        r"\bfacing\b",
+        r"\bback\b",
+        r"\bcamera\b",
+        r"\bpartially\b",
+        r"\bacross\b",
+        r"\bmaneuvering\b",
+        r"\bshop\b",
+        r"\bstorefront\b",
+        r"\broad\b",
     ]
     for filler in fillers:
         text = re.sub(filler, "", text)
@@ -130,8 +204,19 @@ def normalize_appearance_key(raw_description: str, entity_type: str = "") -> str
 
 def extract_type(appearance_key: str) -> str:
     """Extract entity type from appearance key (heuristic)."""
-    vehicle_words = {"sedan", "suv", "truck", "van", "pickup", "coupe", "hatchback",
-                     "motorcycle", "car", "ambulance", "bus"}
+    vehicle_words = {
+        "sedan",
+        "suv",
+        "truck",
+        "van",
+        "pickup",
+        "coupe",
+        "hatchback",
+        "motorcycle",
+        "car",
+        "ambulance",
+        "bus",
+    }
     parts = set(appearance_key.split("_"))
     if parts & vehicle_words:
         return "vehicle"
@@ -148,11 +233,11 @@ class EntityTracker:
     """
 
     # Matching thresholds (pixels on 640x360 frame)
-    SPATIAL_MATCH_THRESHOLD = 50    # ~2m real world
-    SPATIAL_TIGHT_THRESHOLD = 30    # ~1.2m real world
-    MAX_SPATIAL_HISTORY = 50        # recent positions to keep
-    MAX_VISIT_TIMESTAMPS = 200      # recent visits to keep
-    REGULAR_THRESHOLD = 5           # times_seen to be considered regular
+    SPATIAL_MATCH_THRESHOLD = 50  # ~2m real world
+    SPATIAL_TIGHT_THRESHOLD = 30  # ~1.2m real world
+    MAX_SPATIAL_HISTORY = 50  # recent positions to keep
+    MAX_VISIT_TIMESTAMPS = 200  # recent visits to keep
+    REGULAR_THRESHOLD = 5  # times_seen to be considered regular
 
     def __init__(self, memory_dir: str | Path, db=None):
         self.memory_dir = Path(memory_dir)
@@ -174,7 +259,8 @@ class EntityTracker:
                     visits = edata.get("visit_timestamps", [])
                     eid = edata["entity_id"]
                     self.entities[eid] = TrackedEntity(
-                        entity_id=eid, camera_id=edata.get("camera_id", ""),
+                        entity_id=eid,
+                        camera_id=edata.get("camera_id", ""),
                         entity_type=edata.get("entity_type", ""),
                         appearance_key=edata.get("appearance_key", ""),
                         display_name=edata.get("display_name", ""),
@@ -184,10 +270,14 @@ class EntityTracker:
                         confidence=edata.get("confidence", 0),
                         first_seen=edata.get("first_seen", ""),
                         last_seen=edata.get("last_seen", ""),
-                        spatial_cluster=spatial, visit_timestamps=visits,
-                        notes=edata.get("notes", ""))
+                        spatial_cluster=spatial,
+                        visit_timestamps=visits,
+                        notes=edata.get("notes", ""),
+                    )
                 if self.entities:
-                    logger.info("Loaded %d tracked entities from DB", len(self.entities))
+                    logger.info(
+                        "Loaded %d tracked entities from DB", len(self.entities)
+                    )
                     return
             except Exception as e:
                 logger.debug("DB entity load failed, trying JSON: %s", e)
@@ -198,7 +288,9 @@ class EntityTracker:
             try:
                 data = json.loads(entities_path.read_text())
                 for eid, edata in data.items():
-                    if "spatial_cluster" in edata and isinstance(edata["spatial_cluster"], list):
+                    if "spatial_cluster" in edata and isinstance(
+                        edata["spatial_cluster"], list
+                    ):
                         edata["spatial_cluster"] = tuple(edata["spatial_cluster"])
                     if "spatial_history" in edata:
                         edata["spatial_history"] = [
@@ -240,7 +332,10 @@ class EntityTracker:
         # Tier 1: Exact appearance + spatial match (95% confidence)
         for e in candidates:
             if e.appearance_key == appearance_key:
-                if _distance(centroid_xy, e.spatial_cluster) < self.SPATIAL_MATCH_THRESHOLD:
+                if (
+                    _distance(centroid_xy, e.spatial_cluster)
+                    < self.SPATIAL_MATCH_THRESHOLD
+                ):
                     return e, 0.95
 
         # Tier 2: Appearance-only match (70% confidence)
@@ -255,7 +350,10 @@ class EntityTracker:
         new_words = set(appearance_key.split("_"))
         for e in candidates:
             if e.entity_type == etype and etype != "unknown":
-                if _distance(centroid_xy, e.spatial_cluster) < self.SPATIAL_TIGHT_THRESHOLD:
+                if (
+                    _distance(centroid_xy, e.spatial_cluster)
+                    < self.SPATIAL_TIGHT_THRESHOLD
+                ):
                     existing_words = set(e.appearance_key.split("_"))
                     overlap = new_words & existing_words
                     # Need at least one meaningful word overlap (not just "person"/"vehicle")
@@ -307,15 +405,24 @@ class EntityTracker:
             # Add to spatial history
             matched.spatial_history.append(centroid_xy)
             if len(matched.spatial_history) > self.MAX_SPATIAL_HISTORY:
-                matched.spatial_history = matched.spatial_history[-self.MAX_SPATIAL_HISTORY:]
+                matched.spatial_history = matched.spatial_history[
+                    -self.MAX_SPATIAL_HISTORY :
+                ]
 
             # Add visit timestamp
             matched.visit_timestamps.append(now)
             if len(matched.visit_timestamps) > self.MAX_VISIT_TIMESTAMPS:
-                matched.visit_timestamps = matched.visit_timestamps[-self.MAX_VISIT_TIMESTAMPS:]
+                matched.visit_timestamps = matched.visit_timestamps[
+                    -self.MAX_VISIT_TIMESTAMPS :
+                ]
 
-            logger.debug("Matched entity %s (%s) conf=%.2f seen=%d",
-                         matched.entity_id, matched.display_name, confidence, matched.times_seen)
+            logger.debug(
+                "Matched entity %s (%s) conf=%.2f seen=%d",
+                matched.entity_id,
+                matched.display_name,
+                confidence,
+                matched.times_seen,
+            )
             return matched
 
         # Create new entity
@@ -334,13 +441,21 @@ class EntityTracker:
             visit_timestamps=[now],
         )
         self.entities[eid] = entity
-        logger.info("New entity %s: %s (%s) at (%.0f, %.0f)",
-                     eid, entity.display_name, entity_type, centroid_xy[0], centroid_xy[1])
+        logger.info(
+            "New entity %s: %s (%s) at (%.0f, %.0f)",
+            eid,
+            entity.display_name,
+            entity_type,
+            centroid_xy[0],
+            centroid_xy[1],
+        )
         return entity
 
     # ── User labeling ────────────────────────────────────────────────────────
 
-    def set_label(self, entity_id: str, label: str, notes: str = "") -> TrackedEntity | None:
+    def set_label(
+        self, entity_id: str, label: str, notes: str = ""
+    ) -> TrackedEntity | None:
         """Set a user label on an entity.
 
         Args:
@@ -361,7 +476,9 @@ class EntityTracker:
         entity.update_display_name()
         self.save()
 
-        logger.info("Labeled entity %s → %s (notes: %s)", entity_id, entity.display_name, notes)
+        logger.info(
+            "Labeled entity %s → %s (notes: %s)", entity_id, entity.display_name, notes
+        )
         return entity
 
     # ── Queries ──────────────────────────────────────────────────────────────
@@ -381,10 +498,15 @@ class EntityTracker:
 
     def get_regulars(self, camera_id: str) -> list[TrackedEntity]:
         """Get all regular entities (seen >= 5 times) for a camera."""
-        return [e for e in self.entities.values()
-                if e.camera_id == camera_id and e.is_regular]
+        return [
+            e
+            for e in self.entities.values()
+            if e.camera_id == camera_id and e.is_regular
+        ]
 
-    def get_unknown_at_time(self, camera_id: str, hour: int | None = None) -> list[TrackedEntity]:
+    def get_unknown_at_time(
+        self, camera_id: str, hour: int | None = None
+    ) -> list[TrackedEntity]:
         """Get entities that are NOT regular — potential unknowns/anomalies.
 
         If hour is provided, only return entities last seen during that hour.
@@ -485,7 +607,7 @@ class EntityTracker:
         for i, ea in enumerate(cam_entities):
             if ea.entity_id in merged_ids:
                 continue
-            for eb in cam_entities[i + 1:]:
+            for eb in cam_entities[i + 1 :]:
                 if eb.entity_id in merged_ids:
                     continue
                 if ea.entity_type != eb.entity_type:
@@ -493,10 +615,13 @@ class EntityTracker:
                 sim = _jaccard(ea.appearance_key, eb.appearance_key)
                 if sim >= threshold:
                     # Merge into the one with more sightings
-                    keep, remove = (ea, eb) if ea.times_seen >= eb.times_seen else (eb, ea)
+                    keep, remove = (
+                        (ea, eb) if ea.times_seen >= eb.times_seen else (eb, ea)
+                    )
                     keep.times_seen += remove.times_seen
                     keep.visit_timestamps = sorted(
-                        set(keep.visit_timestamps + remove.visit_timestamps))[-50:]
+                        set(keep.visit_timestamps + remove.visit_timestamps)
+                    )[-50:]
                     if remove.first_seen < keep.first_seen:
                         keep.first_seen = remove.first_seen
                     if remove.last_seen > keep.last_seen:
@@ -504,8 +629,13 @@ class EntityTracker:
                     keep.is_regular = keep.times_seen >= self.REGULAR_THRESHOLD
                     merged_ids.add(remove.entity_id)
                     merge_count += 1
-                    logger.info("Merged entity %s into %s (sim=%.2f, total=%d)",
-                                remove.display_name, keep.display_name, sim, keep.times_seen)
+                    logger.info(
+                        "Merged entity %s into %s (sim=%.2f, total=%d)",
+                        remove.display_name,
+                        keep.display_name,
+                        sim,
+                        keep.times_seen,
+                    )
 
         # Remove merged entities
         for eid in merged_ids:

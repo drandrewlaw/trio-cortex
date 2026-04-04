@@ -39,7 +39,9 @@ class FakeWorker:
 
 def test_http_ingest_restarts_when_ffmpeg_exits(monkeypatch) -> None:
     FakeWorker.instances.clear()
-    monkeypatch.setattr("cortex.stream.providers.ffmpeg_http.FfmpegDemuxWorker", FakeWorker)
+    monkeypatch.setattr(
+        "cortex.stream.providers.ffmpeg_http.FfmpegDemuxWorker", FakeWorker
+    )
     ingest = FfmpegHttpIngest("https://cdn.example/live.m3u8", MediaBuffer())
 
     asyncio.run(ingest.start())

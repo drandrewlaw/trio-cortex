@@ -24,7 +24,9 @@ async def run_stream_session(pipeline, session: StreamSession) -> None:
 
     buffer = session.media_buffer
     if buffer is None:
-        logger.warning("Session %s has no media buffer, skipping analysis", session.session_id)
+        logger.warning(
+            "Session %s has no media buffer, skipping analysis", session.session_id
+        )
         return
 
     consecutive_failures = 0
@@ -58,7 +60,9 @@ async def run_stream_session(pipeline, session: StreamSession) -> None:
             frame_bgr, _timestamp = result
 
             if pipeline is not None:
-                _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                _, jpeg_buf = cv2.imencode(
+                    ".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85]
+                )
                 await pipeline.process_frame(frame_bgr, jpeg_buf.tobytes())
     finally:
         if pipeline is not None and hasattr(pipeline, "finish"):
@@ -76,6 +80,7 @@ class AnalysisBridge:
     def _create_pipeline(camera_id: str):
         """Create and initialize a UnifiedPipeline for analysis."""
         import logging
+
         logger = logging.getLogger("trio.bridge")
         try:
             if UnifiedPipeline is None:
@@ -84,7 +89,10 @@ class AnalysisBridge:
             pipeline.init_components()
             return pipeline
         except Exception:
-            logger.warning("Could not create UnifiedPipeline, running without analysis", exc_info=True)
+            logger.warning(
+                "Could not create UnifiedPipeline, running without analysis",
+                exc_info=True,
+            )
             return None
 
     async def attach(
@@ -99,6 +107,7 @@ class AnalysisBridge:
             if on_complete is not None:
                 on_complete(session.session_id)
             return session.session_id
+
         async def _init_and_run():
             pipeline = await asyncio.to_thread(self._create_pipeline, pipeline_id)
             await run_stream_session(pipeline, session)

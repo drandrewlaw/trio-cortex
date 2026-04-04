@@ -48,7 +48,10 @@ class WhipPeerSession:
 
         now = time.monotonic()
         if self._last_keyframe_request_at is not None:
-            if now - self._last_keyframe_request_at < _KEYFRAME_REQUEST_MIN_INTERVAL_SECONDS:
+            if (
+                now - self._last_keyframe_request_at
+                < _KEYFRAME_REQUEST_MIN_INTERVAL_SECONDS
+            ):
                 return False
         self._last_keyframe_request_at = now
 

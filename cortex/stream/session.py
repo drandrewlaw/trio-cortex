@@ -28,7 +28,9 @@ class StreamSession:
     metadata: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
     retry_count: int = 0
-    on_persist: Callable[["StreamSession"], None] | None = field(default=None, repr=False)
+    on_persist: Callable[["StreamSession"], None] | None = field(
+        default=None, repr=False
+    )
 
     def transition_to(self, new_state: SessionState) -> None:
         allowed = VALID_TRANSITIONS.get(self.state, set())

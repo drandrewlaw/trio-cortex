@@ -4,7 +4,6 @@ import asyncio
 from types import SimpleNamespace
 
 from cortex.orchestrator.analysis_bridge import AnalysisBridge
-from cortex.stream.types import SessionState
 
 
 class FakePipeline:
@@ -62,7 +61,9 @@ def test_finished_task_is_removed_and_calls_completion_callback(monkeypatch) -> 
         del pipeline, session
         return None
 
-    monkeypatch.setattr("cortex.orchestrator.analysis_bridge.run_stream_session", done_immediately)
+    monkeypatch.setattr(
+        "cortex.orchestrator.analysis_bridge.run_stream_session", done_immediately
+    )
     bridge = AnalysisBridge()
     session = SimpleNamespace(session_id="sess-finished")
     completed = []

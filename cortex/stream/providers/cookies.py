@@ -39,7 +39,10 @@ class CookieRotator:
             for _ in range(len(self.cookies)):
                 cookie = self.cookies[self._current_index]
                 self._current_index = (self._current_index + 1) % len(self.cookies)
-                if cookie not in self.blocked_until or now >= self.blocked_until[cookie]:
+                if (
+                    cookie not in self.blocked_until
+                    or now >= self.blocked_until[cookie]
+                ):
                     return cookie
         return None
 

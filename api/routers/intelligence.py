@@ -13,7 +13,6 @@ retail shows demographics/ASP, security shows incidents.
 from __future__ import annotations
 
 import json
-import os
 import logging
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -24,7 +23,11 @@ from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.intelligence")
 
-router = APIRouter(prefix="/api/intelligence", tags=["intelligence"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/intelligence",
+    tags=["intelligence"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 # KG memory store path — now directly in trio-cortex
 # intelligence.py → routers/ → api/ → trio-cortex/
@@ -52,7 +55,9 @@ def _utc_hours_to_local(utc_hours: list[int]) -> list[int]:
     if not utc_hours:
         return []
     now = datetime.now(timezone.utc)
-    local_offset_hours = round((datetime.now().astimezone().utcoffset().total_seconds()) / 3600)
+    local_offset_hours = round(
+        (datetime.now().astimezone().utcoffset().total_seconds()) / 3600
+    )
     return sorted(set((h + local_offset_hours) % 24 for h in utc_hours))
 
 
@@ -88,27 +93,29 @@ async def intelligence_digest(
     3. Notable (anomalies or all-clear)
     """
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     if store:
         allowed = await get_tenant_camera_ids(request, store)
         if allowed is not None and camera_id not in allowed:
             raise HTTPException(403, "Access denied")
 
-    import os
+    from cortex.digest import generate_digest
 
     # Get camera name
     with _db_conn() as conn:
-        cam = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
+        cam = conn.execute(
+            "SELECT name FROM cameras WHERE id=?", (camera_id,)
+        ).fetchone()
         cam_name = cam[0] if cam else camera_id
 
-    from cortex.digest import generate_digest
-    inference_url = os.environ.get("TRIO_INFERENCE_URL", "http://localhost:8000")
-    digest = generate_digest(camera_id, cam_name, inference_url=inference_url)
+    digest = generate_digest(camera_id, cam_name)
 
     return {
         "camera_id": camera_id,
         "camera_name": cam_name,
-        "digest": digest or "Insufficient data for digest. Need at least 3 scene observations.",
+        "digest": digest
+        or "Insufficient data for digest. Need at least 3 scene observations.",
     }
 
 
@@ -125,6 +132,7 @@ async def intelligence_feed(
     and confidence score.
     """
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     if not store or not store._db:
         return {"insights": [], "total": 0, "by_type": {}, "by_severity": {}}
@@ -140,7 +148,8 @@ async def intelligence_feed(
                WHERE timestamp >= ? AND metadata_json LIKE '%insight%'
                ORDER BY timestamp DESC
                LIMIT ?""",
-            (since, limit * 3))
+            (since, limit * 3),
+        )
         rows = await cursor.fetchall()
     except Exception:
         return {"insights": [], "total": 0, "by_type": {}, "by_severity": {}}
@@ -158,18 +167,20 @@ async def intelligence_feed(
             continue
 
         for ins in meta.get("insights", []):
-            insights.append({
-                "id": f"{eid}_{ins.get('type', 'unknown')}",
-                "event_id": eid,
-                "timestamp": ts,
-                "camera_id": cam_id,
-                "camera_name": cam_name or cam_id,
-                "type": ins.get("type", "unknown"),
-                "severity": ins.get("severity", "info"),
-                "narrative": ins.get("narrative", ""),
-                "confidence": ins.get("confidence", 0),
-                "frame_path": frame,
-            })
+            insights.append(
+                {
+                    "id": f"{eid}_{ins.get('type', 'unknown')}",
+                    "event_id": eid,
+                    "timestamp": ts,
+                    "camera_id": cam_id,
+                    "camera_name": cam_name or cam_id,
+                    "type": ins.get("type", "unknown"),
+                    "severity": ins.get("severity", "info"),
+                    "narrative": ins.get("narrative", ""),
+                    "confidence": ins.get("confidence", 0),
+                    "frame_path": frame,
+                }
+            )
 
         if len(insights) >= limit:
             break
@@ -198,6 +209,7 @@ async def scene_summary(request: Request):
     Falls back to JSON files if DB tables are empty.
     """
     from api.routers.auth import get_tenant_camera_ids, get_camera_filter
+
     store = getattr(request.app.state, "event_store", None)
     allowed_ids = None
     if store:
@@ -207,14 +219,21 @@ async def scene_summary(request: Request):
         cam_filter = get_camera_filter(request)
         if cam_filter is not None:
             with _db_conn() as _conn:
-                all_cams = _conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
-            allowed_ids = [c[0] for c in all_cams if any(kw in c[1].lower() for kw in cam_filter)]
+                all_cams = _conn.execute(
+                    "SELECT id, name FROM cameras WHERE enabled=1"
+                ).fetchall()
+            allowed_ids = [
+                c[0] for c in all_cams if any(kw in c[1].lower() for kw in cam_filter)
+            ]
 
     # Read from DB
     import re as _re
+
     with _db_conn() as conn:
         try:
-            cam_rows = conn.execute("SELECT id, name FROM cameras WHERE enabled=1").fetchall()
+            cam_rows = conn.execute(
+                "SELECT id, name FROM cameras WHERE enabled=1"
+            ).fetchall()
         except Exception:
             return {"cameras": []}
 
@@ -226,7 +245,8 @@ async def scene_summary(request: Request):
             # Read from observations table (unified view)
             latest_obs = conn.execute(
                 "SELECT scene_type, activity_level FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT 1",
-                (cam_id,)).fetchone()
+                (cam_id,),
+            ).fetchone()
             current_level = latest_obs[1] if latest_obs else ""
             scene_type = latest_obs[0] if latest_obs else ""
 
@@ -234,7 +254,8 @@ async def scene_summary(request: Request):
             top_type = conn.execute(
                 """SELECT scene_type, COUNT(*) as cnt FROM observations
                    WHERE camera_id=? AND scene_type != '' GROUP BY scene_type ORDER BY cnt DESC LIMIT 1""",
-                (cam_id,)).fetchone()
+                (cam_id,),
+            ).fetchone()
             if top_type:
                 scene_type = top_type[0]
 
@@ -243,26 +264,42 @@ async def scene_summary(request: Request):
             hour_rows = conn.execute(
                 """SELECT hour, activity_level, COUNT(*) as cnt FROM observations
                    WHERE camera_id=? AND activity_level != '' GROUP BY hour, activity_level ORDER BY hour, cnt DESC""",
-                (cam_id,)).fetchall()
+                (cam_id,),
+            ).fetchall()
             for hour, level, cnt in hour_rows:
                 if hour not in typical_levels:
                     typical_levels[hour] = level
 
-            obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (cam_id,)).fetchone()[0]
+            obs = conn.execute(
+                "SELECT COUNT(*) FROM observations WHERE camera_id=?", (cam_id,)
+            ).fetchone()[0]
 
             # Activity patterns — top 5 from DB
             pattern_rows = conn.execute(
                 """SELECT activity, times_observed, typical_hours_json FROM activity_patterns
                    WHERE camera_id=? ORDER BY times_observed DESC LIMIT 5""",
-                (cam_id,)).fetchall()
-            top_patterns = [{"activity": r[0], "count": r[1], "hours": r[2] if isinstance(r[2], list) else json.loads(r[2] or "[]")} for r in pattern_rows]
+                (cam_id,),
+            ).fetchall()
+            top_patterns = [
+                {
+                    "activity": r[0],
+                    "count": r[1],
+                    "hours": r[2]
+                    if isinstance(r[2], list)
+                    else json.loads(r[2] or "[]"),
+                }
+                for r in pattern_rows
+            ]
 
             # Tracked entities — regulars from DB
             entity_rows = conn.execute(
                 """SELECT display_name, entity_type, times_seen FROM tracked_entities
                    WHERE camera_id=? AND is_regular=1 ORDER BY times_seen DESC LIMIT 10""",
-                (cam_id,)).fetchall()
-            regulars = [{"name": r[0], "type": r[1], "times_seen": r[2]} for r in entity_rows]
+                (cam_id,),
+            ).fetchall()
+            regulars = [
+                {"name": r[0], "type": r[1], "times_seen": r[2]} for r in entity_rows
+            ]
 
             # Entity counts — single query instead of 4 separate ones
             count_row = conn.execute(
@@ -271,7 +308,8 @@ async def scene_summary(request: Request):
                           SUM(CASE WHEN is_regular=1 AND entity_type='vehicle' THEN 1 ELSE 0 END),
                           SUM(CASE WHEN is_regular=1 AND entity_type='person' THEN 1 ELSE 0 END)
                    FROM tracked_entities WHERE camera_id=?""",
-                (cam_id,)).fetchone()
+                (cam_id,),
+            ).fetchone()
             total_entities = count_row[0] or 0
             regular_count = int(count_row[1] or 0)
             vehicle_count = int(count_row[2] or 0)
@@ -285,21 +323,38 @@ async def scene_summary(request: Request):
                     obs = cam_data["total_observations"]
                     scene_type = cam_data.get("learned_scene_type", "")
                     json_patterns = cam_data.get("activity_patterns", [])
-                    top_patterns = [{"activity": p["activity"], "count": p.get("times_observed", 0),
-                                     "hours": p.get("typical_hours", [])}
-                                    for p in sorted(json_patterns, key=lambda x: x.get("times_observed", 0), reverse=True)[:5]]
+                    top_patterns = [
+                        {
+                            "activity": p["activity"],
+                            "count": p.get("times_observed", 0),
+                            "hours": p.get("typical_hours", []),
+                        }
+                        for p in sorted(
+                            json_patterns,
+                            key=lambda x: x.get("times_observed", 0),
+                            reverse=True,
+                        )[:5]
+                    ]
 
             # Build natural language summary
             summary_parts = []
             if scene_type:
                 summary_parts.append(f"This is a {scene_type}.")
             if typical_levels:
-                busy_hours = [str(h) for h, l in sorted(typical_levels.items()) if l == "busy"]
-                quiet_hours = [str(h) for h, l in sorted(typical_levels.items()) if l == "quiet"]
+                busy_hours = [
+                    str(h) for h, l in sorted(typical_levels.items()) if l == "busy"
+                ]
+                quiet_hours = [
+                    str(h) for h, l in sorted(typical_levels.items()) if l == "quiet"
+                ]
                 if busy_hours:
-                    summary_parts.append(f"Usually busy at {', '.join(f'{h}:00' for h in busy_hours[:3])}.")
+                    summary_parts.append(
+                        f"Usually busy at {', '.join(f'{h}:00' for h in busy_hours[:3])}."
+                    )
                 if quiet_hours:
-                    summary_parts.append(f"Quiet at {', '.join(f'{h}:00' for h in quiet_hours[:3])}.")
+                    summary_parts.append(
+                        f"Quiet at {', '.join(f'{h}:00' for h in quiet_hours[:3])}."
+                    )
             if regulars:
                 names = [r["name"] for r in regulars[:3]]
                 summary_parts.append(f"Regulars: {', '.join(names)}.")
@@ -316,53 +371,68 @@ async def scene_summary(request: Request):
                         OR description LIKE '%New vehicle%' OR description LIKE '%New person%'
                         OR description LIKE '%increased%' OR description LIKE '%decreased%')
                    ORDER BY timestamp DESC LIMIT 5""",
-                (cam_id,)).fetchall()
+                (cam_id,),
+            ).fetchall()
             # Latest description
             latest_desc = conn.execute(
                 "SELECT timestamp, description FROM observations WHERE camera_id=? AND length(description) > 50 ORDER BY timestamp DESC LIMIT 1",
-                (cam_id,)).fetchone()
+                (cam_id,),
+            ).fetchone()
 
             notable_events = []
             for ts, desc in recent_events:
                 clean = desc.split("\n\n--- Intelligence ---")[0].strip()
-                clean = _re.sub(r'^EVENT:\s*', '', clean)
-                clean = _re.sub(r'\s*\|\s*WHO:[^|]*\|', ' — ', clean)
-                clean = _re.sub(r'\s*\|\s*WHO:[^|]*$', '', clean)
-                clean = _re.sub(r'\s*\|\s*DETAIL:\s*', ': ', clean)
-                clean = _re.sub(r'\s*—\s*DETAIL:\s*', ': ', clean)
-                clean = _re.sub(r'<\d+\.?\d*\s*se\w*>?', '', clean)
+                clean = _re.sub(r"^EVENT:\s*", "", clean)
+                clean = _re.sub(r"\s*\|\s*WHO:[^|]*\|", " — ", clean)
+                clean = _re.sub(r"\s*\|\s*WHO:[^|]*$", "", clean)
+                clean = _re.sub(r"\s*\|\s*DETAIL:\s*", ": ", clean)
+                clean = _re.sub(r"\s*—\s*DETAIL:\s*", ": ", clean)
+                clean = _re.sub(r"<\d+\.?\d*\s*se\w*>?", "", clean)
                 clean = clean.strip()[:200]
                 if clean and "No change from normal state" not in clean:
-                    ts_str = ts.isoformat() if hasattr(ts, 'isoformat') else str(ts)
-                    notable_events.append({
-                        "timestamp": ts_str,
-                        "time": ts.strftime("%H:%M") if hasattr(ts, 'strftime') else ts_str[11:16] if len(ts_str) > 16 else ts_str,
-                        "description": clean,
-                    })
+                    ts_str = ts.isoformat() if hasattr(ts, "isoformat") else str(ts)
+                    notable_events.append(
+                        {
+                            "timestamp": ts_str,
+                            "time": ts.strftime("%H:%M")
+                            if hasattr(ts, "strftime")
+                            else ts_str[11:16]
+                            if len(ts_str) > 16
+                            else ts_str,
+                            "description": clean,
+                        }
+                    )
 
-            cameras.append({
-                "camera_id": cam_id,
-                "camera_name": cam_name or cam_id,
-                "scene_type": scene_type,
-                "observations": obs,
-                "summary": " ".join(summary_parts),
-                "current_activity_level": current_level,
-                "typical_activity_levels": {str(k): v for k, v in typical_levels.items()},
-                "regulars": regulars[:10],
-                "top_patterns": [
-                    {"activity": p["activity"], "count": p.get("count", p.get("times_observed", 0)),
-                     "hours": p.get("hours", p.get("typical_hours", []))}
-                    for p in top_patterns
-                ],
-                "entity_counts": {
-                    "total": total_entities,
-                    "regular": regular_count,
-                    "vehicles": vehicle_count,
-                    "persons": person_count,
-                },
-                "recent_events": notable_events[:5],
-                "latest_description": latest_desc[1][:200] if latest_desc else "",
-            })
+            cameras.append(
+                {
+                    "camera_id": cam_id,
+                    "camera_name": cam_name or cam_id,
+                    "scene_type": scene_type,
+                    "observations": obs,
+                    "summary": " ".join(summary_parts),
+                    "current_activity_level": current_level,
+                    "typical_activity_levels": {
+                        str(k): v for k, v in typical_levels.items()
+                    },
+                    "regulars": regulars[:10],
+                    "top_patterns": [
+                        {
+                            "activity": p["activity"],
+                            "count": p.get("count", p.get("times_observed", 0)),
+                            "hours": p.get("hours", p.get("typical_hours", [])),
+                        }
+                        for p in top_patterns
+                    ],
+                    "entity_counts": {
+                        "total": total_entities,
+                        "regular": regular_count,
+                        "vehicles": vehicle_count,
+                        "persons": person_count,
+                    },
+                    "recent_events": notable_events[:5],
+                    "latest_description": latest_desc[1][:200] if latest_desc else "",
+                }
+            )
 
     return {"cameras": cameras}
 
@@ -374,6 +444,7 @@ async def known_entities(
 ):
     """Known entities (vehicles, persons) from tracked_entities table."""
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     if store:
         allowed = await get_tenant_camera_ids(request, store)
@@ -386,16 +457,23 @@ async def known_entities(
         rows = conn.execute(
             """SELECT display_name, entity_type, times_seen, is_regular, first_seen, last_seen
                FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
-            (camera_id,)).fetchall()
+            (camera_id,),
+        ).fetchall()
         for r in rows:
-            entry = {"description": r[0], "times_seen": r[2], "is_regular": bool(r[3]),
-                     "first_seen": r[4], "last_seen": r[5]}
+            entry = {
+                "description": r[0],
+                "times_seen": r[2],
+                "is_regular": bool(r[3]),
+                "first_seen": r[4],
+                "last_seen": r[5],
+            }
             if r[1] == "vehicle":
                 vehicles.append(entry)
             else:
                 persons.append(entry)
-        obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
-
+        obs = conn.execute(
+            "SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)
+        ).fetchone()[0]
 
     return {
         "camera_id": camera_id,
@@ -413,6 +491,7 @@ async def activity_timeline(
 ):
     """Recent observations timeline."""
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     if store:
         allowed = await get_tenant_camera_ids(request, store)
@@ -424,16 +503,23 @@ async def activity_timeline(
             """SELECT timestamp, scene_type, activity_level, people_count, vehicle_count,
                       context_json, severity
                FROM observations WHERE camera_id=? ORDER BY timestamp DESC LIMIT ?""",
-            (camera_id, limit)).fetchall()
+            (camera_id, limit),
+        ).fetchall()
         events = [
-            {"timestamp": r[0], "scene_type": r[1], "activity_level": r[2],
-             "people_count": r[3], "vehicle_count": r[4],
-             "weather": json.loads(r[5] or "{}").get("weather", ""),
-             "severity": r[6]}
+            {
+                "timestamp": r[0],
+                "scene_type": r[1],
+                "activity_level": r[2],
+                "people_count": r[3],
+                "vehicle_count": r[4],
+                "weather": json.loads(r[5] or "{}").get("weather", ""),
+                "severity": r[6],
+            }
             for r in rows
         ]
-        total = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
-
+        total = conn.execute(
+            "SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)
+        ).fetchone()[0]
 
     return {
         "camera_id": camera_id,
@@ -452,6 +538,7 @@ async def detected_patterns(
     Returns learned routines, trends, and anomaly clusters.
     """
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     if store:
         allowed = await get_tenant_camera_ids(request, store)
@@ -481,6 +568,7 @@ async def intelligence_brief(
     Returns a structured summary tailored to the scene type.
     """
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     if store:
         allowed = await get_tenant_camera_ids(request, store)
@@ -490,22 +578,47 @@ async def intelligence_brief(
     # Read from DB (observations + tracked_entities)
     with _db_conn() as conn:
         # Camera name
-        cam_row = conn.execute("SELECT name FROM cameras WHERE id=?", (camera_id,)).fetchone()
+        cam_row = conn.execute(
+            "SELECT name FROM cameras WHERE id=?", (camera_id,)
+        ).fetchone()
         camera_name = cam_row[0] if cam_row else camera_id
 
         # Total observations
-        total_obs = conn.execute("SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)).fetchone()[0]
+        total_obs = conn.execute(
+            "SELECT COUNT(*) FROM observations WHERE camera_id=?", (camera_id,)
+        ).fetchone()[0]
 
         # Entities from tracked_entities table
         entity_rows = conn.execute(
             """SELECT display_name, entity_type, times_seen, is_regular, first_seen, last_seen
                FROM tracked_entities WHERE camera_id=? ORDER BY times_seen DESC""",
-            (camera_id,)).fetchall()
+            (camera_id,),
+        ).fetchall()
 
-        vehicles = [{"description": r[0], "type": r[1], "times_seen": r[2], "is_regular": bool(r[3]),
-                      "first_seen": r[4], "last_seen": r[5]} for r in entity_rows if r[1] == "vehicle"]
-        persons = [{"description": r[0], "type": r[1], "times_seen": r[2], "is_regular": bool(r[3]),
-                     "first_seen": r[4], "last_seen": r[5]} for r in entity_rows if r[1] == "person"]
+        vehicles = [
+            {
+                "description": r[0],
+                "type": r[1],
+                "times_seen": r[2],
+                "is_regular": bool(r[3]),
+                "first_seen": r[4],
+                "last_seen": r[5],
+            }
+            for r in entity_rows
+            if r[1] == "vehicle"
+        ]
+        persons = [
+            {
+                "description": r[0],
+                "type": r[1],
+                "times_seen": r[2],
+                "is_regular": bool(r[3]),
+                "first_seen": r[4],
+                "last_seen": r[5],
+            }
+            for r in entity_rows
+            if r[1] == "person"
+        ]
 
         regular_vehicles = [v for v in vehicles if v["is_regular"]]
         unknown_vehicles = [v for v in vehicles if not v["is_regular"]]
@@ -514,7 +627,8 @@ async def intelligence_brief(
         # Severity distribution from observations
         sev_rows = conn.execute(
             "SELECT severity, COUNT(*) FROM observations WHERE camera_id=? GROUP BY severity",
-            (camera_id,)).fetchall()
+            (camera_id,),
+        ).fetchall()
         severity_counts = {r[0]: r[1] for r in sev_rows}
 
         # Recent anomalies
@@ -522,16 +636,19 @@ async def intelligence_brief(
             """SELECT timestamp, description, severity FROM observations
                WHERE camera_id=? AND severity IN ('high','critical')
                ORDER BY timestamp DESC LIMIT 5""",
-            (camera_id,)).fetchall()
-        recent_anomalies = [{"timestamp": r[0], "description": r[1][:200], "severity": r[2]} for r in anom_rows]
+            (camera_id,),
+        ).fetchall()
+        recent_anomalies = [
+            {"timestamp": r[0], "description": r[1][:200], "severity": r[2]}
+            for r in anom_rows
+        ]
 
         # Peak hour
         peak_row = conn.execute(
             "SELECT hour, COUNT(*) as c FROM observations WHERE camera_id=? GROUP BY hour ORDER BY c DESC LIMIT 1",
-            (camera_id,)).fetchone()
+            (camera_id,),
+        ).fetchone()
         peak_hour = peak_row[0] if peak_row else None
-
-
 
     return {
         "camera_id": camera_id,
@@ -558,6 +675,7 @@ async def intelligence_brief(
 async def hourly_events(request: Request):
     """Hourly event distribution for today — tenant-filtered."""
     from api.routers.auth import get_tenant_camera_ids
+
     store = getattr(request.app.state, "event_store", None)
     allowed_ids = None
     if store:
@@ -571,8 +689,11 @@ async def hourly_events(request: Request):
             rows = []
         else:
             placeholders = ",".join("?" * len(allowed_ids))
-            rows = conn.execute(f"""SELECT hour, COUNT(*)
+            rows = conn.execute(
+                f"""SELECT hour, COUNT(*)
                 FROM observations WHERE timestamp >= date('now') AND camera_id IN ({placeholders})
-                GROUP BY hour ORDER BY hour""", allowed_ids).fetchall()
+                GROUP BY hour ORDER BY hour""",
+                allowed_ids,
+            ).fetchall()
 
     return {"hours": {h: c for h, c in rows}}

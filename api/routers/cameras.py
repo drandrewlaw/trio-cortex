@@ -19,11 +19,12 @@ from fastapi.responses import Response
 from api.routers.auth import require_bearer_auth
 
 from api.console_models import CameraIn, CameraOut, IntentConfigOut, IntentRequest
-from api.routers.auth import get_tenant_from_request
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["console-cameras"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    tags=["console-cameras"], dependencies=[Depends(require_bearer_auth)]
+)
 
 
 # ── In-memory caches ─────────────────────────────────────────────────────────
@@ -134,18 +135,19 @@ async def _capture_snapshot(source_url: str) -> bytes:
             pass
 
 
-
 async def _verify_camera_ownership(camera_id: str, request: Request, store) -> dict:
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
     if allowed_ids is not None and camera_id not in allowed_ids:
         raise HTTPException(404, f"Camera {camera_id} not found")
-    
+
     cameras = await store.list_cameras()
     cam = next((c for c in cameras if c["id"] == camera_id), None)
     if cam is None:
         raise HTTPException(404, f"Camera {camera_id} not found")
     return cam
+
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
@@ -166,6 +168,7 @@ async def list_cameras(request: Request):
 
     # Get recent event counts per camera (last 24h, so demo data always shows)
     from datetime import datetime, timedelta, timezone
+
     recent_start = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
     db = store._db
     event_counts: dict[str, int] = {}
@@ -199,7 +202,9 @@ async def list_cameras(request: Request):
 
 
 @router.post("/api/cameras", response_model=CameraOut, status_code=201)
-async def create_camera(request: Request, body: CameraIn, user: dict = Depends(require_bearer_auth)):
+async def create_camera(
+    request: Request, body: CameraIn, user: dict = Depends(require_bearer_auth)
+):
     """Register a new camera."""
     store = _get_store(request)
     camera_payload = body.model_dump()
@@ -215,7 +220,9 @@ async def create_camera(request: Request, body: CameraIn, user: dict = Depends(r
 
 
 @router.delete("/api/cameras/{camera_id}", status_code=204)
-async def delete_camera(request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)):
+async def delete_camera(
+    request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)
+):
     """Delete a camera."""
     store = _get_store(request)
     await _verify_camera_ownership(camera_id, request, store)
@@ -278,7 +285,9 @@ async def _call_llm_intent(intent: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/start-watch")
-async def start_camera_watch(request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)):
+async def start_camera_watch(
+    request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)
+):
     """Start watching a registered camera with auto-configured conditions.
 
     Uses the camera's intent_config to generate VLM conditions.
@@ -293,8 +302,10 @@ async def start_camera_watch(request: Request, camera_id: str, user: dict = Depe
         intent_config = json.loads(intent_config) if intent_config else {}
 
     # Generate watch condition from intent
-    customer_prompt = intent_config.get("customer_prompt",
-        "Describe this person: age, gender, clothing, items carried, activity. One sentence.")
+    customer_prompt = intent_config.get(
+        "customer_prompt",
+        "Describe this person: age, gender, clothing, items carried, activity. One sentence.",
+    )
     watch_condition = cam.get("watch_condition", "")
     if not watch_condition:
         watch_condition = customer_prompt
@@ -321,8 +332,15 @@ async def start_camera_watch(request: Request, camera_id: str, user: dict = Depe
     }
 
 
-@router.post("/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut)
-async def configure_intent(request: Request, camera_id: str, body: IntentRequest, user: dict = Depends(require_bearer_auth)):
+@router.post(
+    "/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut
+)
+async def configure_intent(
+    request: Request,
+    camera_id: str,
+    body: IntentRequest,
+    user: dict = Depends(require_bearer_auth),
+):
     """Translate a natural language monitoring intent into structured VLM config via Gemini."""
     store = _get_store(request)
     cam = await _verify_camera_ownership(camera_id, request, store)
@@ -342,7 +360,9 @@ async def configure_intent(request: Request, camera_id: str, body: IntentRequest
 
 
 @router.get("/api/cameras/{camera_id}/snapshot")
-async def camera_snapshot(request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)):
+async def camera_snapshot(
+    request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)
+):
     """Capture a live snapshot from a camera, with in-memory + disk caching."""
     store = _get_store(request)
     cam = await _verify_camera_ownership(camera_id, request, store)
@@ -378,7 +398,9 @@ async def camera_snapshot(request: Request, camera_id: str, user: dict = Depends
 
 
 @router.post("/api/cameras/{camera_id}/calibrate")
-async def calibrate_camera(request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)):
+async def calibrate_camera(
+    request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)
+):
     """Auto-calibrate counting correction factor using Gemini cloud vision.
 
     Captures 5 frames from the camera, sends to Gemini for accurate counting,
@@ -464,19 +486,25 @@ async def _auto_detect_scene(source_url: str) -> dict:
         jpeg_bytes = await _capture_snapshot(source_url)
 
         from cortex.llm import allm_complete_vision
+
         text = await allm_complete_vision(
-            _SCENE_DETECT_PROMPT, jpeg_bytes,
-            temperature=0.2, max_tokens=512,
+            _SCENE_DETECT_PROMPT,
+            jpeg_bytes,
+            temperature=0.2,
+            max_tokens=512,
         )
         text = text.strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[1] if "\n" in text else text[3:]
         if text.endswith("```"):
-            text = text[:text.rfind("```")]
+            text = text[: text.rfind("```")]
 
         config = json.loads(text.strip())
-        logger.info("Auto-detected scene: %s (angle: %s)",
-                     config.get("scene_type"), config.get("camera_angle"))
+        logger.info(
+            "Auto-detected scene: %s (angle: %s)",
+            config.get("scene_type"),
+            config.get("camera_angle"),
+        )
         return config
 
     except Exception as e:
@@ -485,7 +513,9 @@ async def _auto_detect_scene(source_url: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/auto-setup")
-async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)):
+async def auto_setup_camera(
+    request: Request, camera_id: str, user: dict = Depends(require_bearer_auth)
+):
     """Zero-config camera setup: auto-detect scene + auto-calibrate.
 
     1. Captures a frame → Gemini detects scene type → configures intent/prompts
@@ -526,6 +556,7 @@ async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depen
         if len(frames) >= 2:
             from cortex.calibration import calibrate_counter
             from trio_core.counter import PeopleCounter
+
             counter = PeopleCounter()
             cal = await asyncio.to_thread(calibrate_counter, counter, frames)
             calibration_result = {
@@ -560,21 +591,27 @@ async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depen
 
 def _iso_now() -> str:
     from datetime import datetime, timezone
+
     return datetime.now(timezone.utc).isoformat()
 
 
 @router.post("/api/cameras/refresh-snapshots", status_code=202)
-async def refresh_snapshots(request: Request, background_tasks: BackgroundTasks, user: dict = Depends(require_bearer_auth)):
+async def refresh_snapshots(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(require_bearer_auth),
+):
     """Trigger background snapshot refresh for all cameras.
 
     Returns 202 immediately. Snapshots are captured in the background
     and cached for subsequent requests.
     """
     store = _get_store(request)
-    
+
     from api.routers.auth import get_tenant_camera_ids
+
     allowed_ids = await get_tenant_camera_ids(request, store)
-    
+
     cameras = await store.list_cameras()
     if allowed_ids is not None:
         cameras = [c for c in cameras if c["id"] in allowed_ids]
@@ -584,6 +621,7 @@ async def refresh_snapshots(request: Request, background_tasks: BackgroundTasks,
 
     async def _refresh_all(camera_list: list[dict], st) -> None:
         """Capture snapshots for all cameras concurrently."""
+
         async def _refresh_one(cam: dict) -> None:
             cam_id = cam["id"]
             try:
@@ -592,7 +630,9 @@ async def refresh_snapshots(request: Request, background_tasks: BackgroundTasks,
                 await st.save_camera_snapshot(cam_id, frame_bytes)
                 logger.info("Refreshed snapshot for camera %s", cam_id)
             except Exception:
-                logger.warning("Failed to refresh snapshot for camera %s", cam_id, exc_info=True)
+                logger.warning(
+                    "Failed to refresh snapshot for camera %s", cam_id, exc_info=True
+                )
 
         await asyncio.gather(*[_refresh_one(c) for c in camera_list])
 

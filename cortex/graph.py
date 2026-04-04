@@ -6,7 +6,6 @@ Can be swapped to Graphiti/Neo4j later without changing the API.
 
 from __future__ import annotations
 
-import statistics
 from collections import Counter, defaultdict
 from datetime import datetime
 
@@ -68,7 +67,9 @@ class KnowledgeGraph:
                     items=p.get("items", []),
                     age_group=self._normalize(p.get("age_group", "unknown"), VALID_AGE),
                     gender=self._normalize(p.get("gender", "unknown"), VALID_GENDER),
-                    drink_size=self._normalize(p.get("drink_size", ""), VALID_DRINK, ""),
+                    drink_size=self._normalize(
+                        p.get("drink_size", ""), VALID_DRINK, ""
+                    ),
                     has_badge=p.get("has_badge", False),
                 )
 
@@ -115,14 +116,52 @@ class KnowledgeGraph:
         total = len(persons) or 1
 
         attire = Counter(p.attire for p in persons if p.attire != "unknown")
-        attire_all = Counter(p.attire for p in persons)  # including unknown, for display
+        attire_all = Counter(
+            p.attire for p in persons
+        )  # including unknown, for display
         # Clean items: filter out drink orders and non-items
-        VALID_ITEMS = {"laptop", "bag", "backpack", "phone", "badge", "briefcase", "stroller",
-                       "shopping bag", "headphones", "umbrella", "suitcase", "camera", "skateboard",
-                       "bicycle", "dog", "leash", "package", "packages", "clipboard", "hard hat",
-                       "flashlight", "radio", "server rails", "dolly", "boxes"}
-        FOOD_ITEMS = {"croissant", "sandwich", "muffin", "cake", "cookie", "pastry", "bagel",
-                      "protein box", "breakfast wrap", "cake pop", "lemon loaf", "food", "blueberry muffin"}
+        VALID_ITEMS = {
+            "laptop",
+            "bag",
+            "backpack",
+            "phone",
+            "badge",
+            "briefcase",
+            "stroller",
+            "shopping bag",
+            "headphones",
+            "umbrella",
+            "suitcase",
+            "camera",
+            "skateboard",
+            "bicycle",
+            "dog",
+            "leash",
+            "package",
+            "packages",
+            "clipboard",
+            "hard hat",
+            "flashlight",
+            "radio",
+            "server rails",
+            "dolly",
+            "boxes",
+        }
+        FOOD_ITEMS = {
+            "croissant",
+            "sandwich",
+            "muffin",
+            "cake",
+            "cookie",
+            "pastry",
+            "bagel",
+            "protein box",
+            "breakfast wrap",
+            "cake pop",
+            "lemon loaf",
+            "food",
+            "blueberry muffin",
+        }
         items_all = Counter()
         food_count = 0
         for p in persons:
@@ -133,7 +172,12 @@ class KnowledgeGraph:
                 if any(f in item_lower for f in FOOD_ITEMS):
                     food_count += 1
         # Only count actual drink sizes, exclude "none", "", "unknown"
-        drinks = Counter(p.drink_size for p in persons if p.drink_size and p.drink_size.lower() not in ("none", "unknown", "", "n/a"))
+        drinks = Counter(
+            p.drink_size
+            for p in persons
+            if p.drink_size
+            and p.drink_size.lower() not in ("none", "unknown", "", "n/a")
+        )
 
         known_attire = sum(attire.values()) or 1
         business_pct = attire.get("business", 0) / known_attire
@@ -143,15 +187,24 @@ class KnowledgeGraph:
 
         asp = 0
         if total_drinks > 0:
-            asp = (drinks.get("tall", 0) * 4.25 + drinks.get("grande", 0) * 5.45 + drinks.get("venti", 0) * 6.25) / total_drinks
+            asp = (
+                drinks.get("tall", 0) * 4.25
+                + drinks.get("grande", 0) * 5.45
+                + drinks.get("venti", 0) * 6.25
+            ) / total_drinks
 
         score = min(100, round(business_pct * 40 + laptop_pct * 30 + large_pct * 30))
 
-        food_attach_pct = round(food_count / total_drinks * 100, 1) if total_drinks > 0 else 0
+        food_attach_pct = (
+            round(food_count / total_drinks * 100, 1) if total_drinks > 0 else 0
+        )
 
         return {
             "total_persons": len(persons),
-            "attire": {k: {"count": v, "pct": round(v/total*100, 1)} for k, v in attire_all.most_common()},
+            "attire": {
+                k: {"count": v, "pct": round(v / total * 100, 1)}
+                for k, v in attire_all.most_common()
+            },
             "items": {k: v for k, v in items_all.most_common(10)},
             "drinks": {k: v for k, v in drinks.most_common()},
             "asp": round(asp, 2),
@@ -159,7 +212,11 @@ class KnowledgeGraph:
             "food_attach_pct": food_attach_pct,
             "laptop_pct": round(laptop_pct * 100, 1),
             "affluence_score": score,
-            "affluence_label": "High" if score > 60 else "Medium" if score > 25 else "Low",
+            "affluence_label": "High"
+            if score > 60
+            else "Medium"
+            if score > 25
+            else "Low",
         }
 
     def security(self, camera: str = "") -> dict:
@@ -215,9 +272,18 @@ class KnowledgeGraph:
 
         return {
             "total": len(persons),
-            "gender": {k: {"count": v, "pct": round(v/total*100, 1)} for k, v in Counter(p.gender for p in persons).most_common()},
-            "age": {k: {"count": v, "pct": round(v/total*100, 1)} for k, v in Counter(p.age_group for p in persons).most_common()},
-            "attire": {k: {"count": v, "pct": round(v/total*100, 1)} for k, v in Counter(p.attire for p in persons).most_common()},
+            "gender": {
+                k: {"count": v, "pct": round(v / total * 100, 1)}
+                for k, v in Counter(p.gender for p in persons).most_common()
+            },
+            "age": {
+                k: {"count": v, "pct": round(v / total * 100, 1)}
+                for k, v in Counter(p.age_group for p in persons).most_common()
+            },
+            "attire": {
+                k: {"count": v, "pct": round(v / total * 100, 1)}
+                for k, v in Counter(p.attire for p in persons).most_common()
+            },
         }
 
     def intelligence(self, camera: str = "") -> list[dict]:
@@ -229,46 +295,65 @@ class KnowledgeGraph:
 
         # Affluence signals
         if aff["affluence_score"] > 50:
-            insights.append({
-                "type": "affluence",
-                "severity": "info",
-                "text": f"High-value customer base: {aff['attire'].get('business', {}).get('pct', 0)}% business attire, {aff['laptop_pct']}% laptop users, ASP ${aff['asp']:.2f}",
-                "evidence": {"affluence_score": aff["affluence_score"], "asp": aff["asp"]},
-            })
+            insights.append(
+                {
+                    "type": "affluence",
+                    "severity": "info",
+                    "text": f"High-value customer base: {aff['attire'].get('business', {}).get('pct', 0)}% business attire, {aff['laptop_pct']}% laptop users, ASP ${aff['asp']:.2f}",
+                    "evidence": {
+                        "affluence_score": aff["affluence_score"],
+                        "asp": aff["asp"],
+                    },
+                }
+            )
 
         # Security alerts
         if sec["tailgating"] > 0:
-            insights.append({
-                "type": "security",
-                "severity": "high",
-                "text": f"{sec['tailgating']} tailgating incident(s). Badge compliance: {sec['badge_compliance_pct']}%",
-                "evidence": {"tailgating": sec["tailgating"], "badge_compliance": sec["badge_compliance_pct"]},
-            })
+            insights.append(
+                {
+                    "type": "security",
+                    "severity": "high",
+                    "text": f"{sec['tailgating']} tailgating incident(s). Badge compliance: {sec['badge_compliance_pct']}%",
+                    "evidence": {
+                        "tailgating": sec["tailgating"],
+                        "badge_compliance": sec["badge_compliance_pct"],
+                    },
+                }
+            )
 
         if sec["propped_doors"] > 0:
-            insights.append({
-                "type": "security",
-                "severity": "high",
-                "text": f"{sec['propped_doors']} propped door event(s) — physical security breach",
-                "evidence": {"propped_doors": sec["propped_doors"]},
-            })
+            insights.append(
+                {
+                    "type": "security",
+                    "severity": "high",
+                    "text": f"{sec['propped_doors']} propped door event(s) — physical security breach",
+                    "evidence": {"propped_doors": sec["propped_doors"]},
+                }
+            )
 
         if sec["after_hours"] > 2:
-            insights.append({
-                "type": "security",
-                "severity": "medium",
-                "text": f"{sec['after_hours']} after-hours access events — verify against authorized list",
-                "evidence": {"after_hours": sec["after_hours"]},
-            })
+            insights.append(
+                {
+                    "type": "security",
+                    "severity": "medium",
+                    "text": f"{sec['after_hours']} after-hours access events — verify against authorized list",
+                    "evidence": {"after_hours": sec["after_hours"]},
+                }
+            )
 
         # Traffic patterns
         if traf["peak_count"] > traf["avg_hourly"] * 2:
-            insights.append({
-                "type": "operations",
-                "severity": "info",
-                "text": f"Peak at {traf['peak_hour']} ({traf['peak_count']} events) is {traf['peak_count']/traf['avg_hourly']:.1f}x average — consider staffing adjustment",
-                "evidence": {"peak_hour": traf["peak_hour"], "peak_count": traf["peak_count"]},
-            })
+            insights.append(
+                {
+                    "type": "operations",
+                    "severity": "info",
+                    "text": f"Peak at {traf['peak_hour']} ({traf['peak_count']} events) is {traf['peak_count'] / traf['avg_hourly']:.1f}x average — consider staffing adjustment",
+                    "evidence": {
+                        "peak_hour": traf["peak_hour"],
+                        "peak_count": traf["peak_count"],
+                    },
+                }
+            )
 
         # Drink-based retail intelligence
         drinks = aff.get("drinks", {})
@@ -276,12 +361,18 @@ class KnowledgeGraph:
             total_d = sum(drinks.values())
             if total_d > 5:
                 food_attach = aff.get("food_attach_pct", 0)
-                insights.append({
-                    "type": "retail",
-                    "severity": "info",
-                    "text": f"Drink mix: tall={drinks.get('tall',0)}, grande={drinks.get('grande',0)}, venti={drinks.get('venti',0)}. ASP ${aff['asp']:.2f} vs SBUX reported $5.50. Food attach {food_attach:.0f}%",
-                    "evidence": {"asp": aff["asp"], "drinks": drinks, "food_attach_pct": food_attach},
-                })
+                insights.append(
+                    {
+                        "type": "retail",
+                        "severity": "info",
+                        "text": f"Drink mix: tall={drinks.get('tall', 0)}, grande={drinks.get('grande', 0)}, venti={drinks.get('venti', 0)}. ASP ${aff['asp']:.2f} vs SBUX reported $5.50. Food attach {food_attach:.0f}%",
+                        "evidence": {
+                            "asp": aff["asp"],
+                            "drinks": drinks,
+                            "food_attach_pct": food_attach,
+                        },
+                    }
+                )
 
         return insights
 

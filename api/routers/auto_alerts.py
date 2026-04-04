@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
@@ -13,32 +12,69 @@ from api.routers.auth import require_bearer_auth
 
 logger = logging.getLogger("trio.auto_alerts")
 
-router = APIRouter(prefix="/api/auto-alerts", tags=["auto-alerts"], dependencies=[Depends(require_bearer_auth)])
+router = APIRouter(
+    prefix="/api/auto-alerts",
+    tags=["auto-alerts"],
+    dependencies=[Depends(require_bearer_auth)],
+)
 
 # Keywords that trigger alert flagging
 ALERT_KEYWORDS = {
     "critical": [
-        "weapon", "gun", "knife", "firearm", "explosive",
-        "break-in", "forced entry", "intruder", "breach",
-        "fire detected", "active fire", "smoke detected", "explosion",
+        "weapon",
+        "gun",
+        "knife",
+        "firearm",
+        "explosive",
+        "break-in",
+        "forced entry",
+        "intruder",
+        "breach",
+        "fire detected",
+        "active fire",
+        "smoke detected",
+        "explosion",
     ],
     "high": [
-        "unauthorized", "tailgating", "piggybacking", "piggyback",
-        "fight", "assault", "threat",
-        "person running", "people running", "screaming",
-        "suspicious", "vandalism",
+        "unauthorized",
+        "tailgating",
+        "piggybacking",
+        "piggyback",
+        "fight",
+        "assault",
+        "threat",
+        "person running",
+        "people running",
+        "screaming",
+        "suspicious",
+        "vandalism",
         "evacuation",
     ],
     "medium": [
-        "loitering", "no badge", "without badge", "unidentified",
-        "after hours", "overnight", "unusual", "anomaly", "tamper",
-        "door held open", "propped", "propped open",
-        "unknown vehicle", "unauthorized vehicle",
-        "fire alarm", "fire drill", "alarm drill",
+        "loitering",
+        "no badge",
+        "without badge",
+        "unidentified",
+        "after hours",
+        "overnight",
+        "unusual",
+        "anomaly",
+        "tamper",
+        "door held open",
+        "propped",
+        "propped open",
+        "unknown vehicle",
+        "unauthorized vehicle",
+        "fire alarm",
+        "fire drill",
+        "alarm drill",
     ],
     "low": [
-        "delivery", "unfamiliar", "new face",
-        "lingered", "departed without",
+        "delivery",
+        "unfamiliar",
+        "new face",
+        "lingered",
+        "departed without",
     ],
 }
 
@@ -57,7 +93,9 @@ def _classify_event(description: str) -> tuple[bool, str, str]:
 
 
 @router.get("/scan")
-async def scan_events(request: Request, hours: float = 24, camera_id: str | None = None):
+async def scan_events(
+    request: Request, hours: float = 24, camera_id: str | None = None
+):
     """Scan recent events for alert-worthy patterns.
 
     Returns flagged events with severity and reason.
@@ -69,11 +107,13 @@ async def scan_events(request: Request, hours: float = 24, camera_id: str | None
 
     # Tenant isolation
     from api.routers.auth import get_tenant_camera_ids
+
     allowed = await get_tenant_camera_ids(request, store)
     if camera_id and allowed is not None and camera_id not in allowed:
         return {"alerts": [], "scanned": 0}
 
     from datetime import timedelta
+
     now = datetime.now(timezone.utc)
     start = (now - timedelta(hours=hours)).isoformat()
 
@@ -105,15 +145,17 @@ async def scan_events(request: Request, hours: float = 24, camera_id: str | None
             severity = "medium"
             keyword = "flagged by system"
         if is_alert:
-            flagged.append({
-                "event_id": event["id"],
-                "timestamp": event["timestamp"],
-                "camera_name": event.get("camera_name", ""),
-                "camera_id": event.get("camera_id", ""),
-                "description": sanitize_description(desc)[:200],
-                "severity": severity,
-                "trigger": keyword,
-            })
+            flagged.append(
+                {
+                    "event_id": event["id"],
+                    "timestamp": event["timestamp"],
+                    "camera_name": event.get("camera_name", ""),
+                    "camera_id": event.get("camera_id", ""),
+                    "description": sanitize_description(desc)[:200],
+                    "severity": severity,
+                    "trigger": keyword,
+                }
+            )
 
     # Compute overall threat level from most severe alert
     severity_order = ["critical", "high", "medium", "low"]

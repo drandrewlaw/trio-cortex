@@ -43,6 +43,7 @@ def _get_tracker() -> EntityTracker:
 
 class EntityOut(BaseModel):
     """Response model for a tracked entity."""
+
     entity_id: str
     camera_id: str
     entity_type: str
@@ -61,18 +62,21 @@ class EntityOut(BaseModel):
 
 class EntityList(BaseModel):
     """Response model for entity list."""
+
     entities: list[EntityOut]
     total: int
 
 
 class LabelRequest(BaseModel):
     """Request body for labeling an entity."""
+
     label: str = Field(..., description="User-assigned name (e.g. 'MY_CAR')")
     notes: str = Field("", description="Optional notes (e.g. 'Family Tesla')")
 
 
 class LabelResponse(BaseModel):
     """Response after labeling an entity."""
+
     entity_id: str
     display_name: str
     user_label: str | None
@@ -85,7 +89,9 @@ class LabelResponse(BaseModel):
 @router.get("/api/entities", response_model=EntityList)
 async def list_entities(
     camera_id: str | None = Query(None, description="Filter by camera ID"),
-    regular_only: bool = Query(False, description="Only return regular entities (seen >= 5 times)"),
+    regular_only: bool = Query(
+        False, description="Only return regular entities (seen >= 5 times)"
+    ),
 ):
     """List all tracked entities, optionally filtered by camera."""
     tracker = _get_tracker()

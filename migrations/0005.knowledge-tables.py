@@ -3,7 +3,8 @@
 from yoyo import step
 
 steps = [
-    step("""
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.activity_patterns (
             id SERIAL PRIMARY KEY,
             camera_id TEXT NOT NULL,
@@ -16,8 +17,10 @@ steps = [
             UNIQUE(camera_id, activity)
         )
     """,
-    "DROP TABLE IF EXISTS cortex.activity_patterns"),
-    step("""
+        "DROP TABLE IF EXISTS cortex.activity_patterns",
+    ),
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.tracked_entities (
             entity_id TEXT PRIMARY KEY,
             camera_id TEXT NOT NULL,
@@ -35,9 +38,13 @@ steps = [
             notes TEXT DEFAULT ''
         )
     """,
-    "DROP TABLE IF EXISTS cortex.tracked_entities"),
-    step("CREATE INDEX IF NOT EXISTS idx_entity_camera ON cortex.tracked_entities(camera_id)"),
-    step("""
+        "DROP TABLE IF EXISTS cortex.tracked_entities",
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_entity_camera ON cortex.tracked_entities(camera_id)"
+    ),
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.scene_profiles (
             camera_id TEXT PRIMARY KEY,
             dominant_scene_type TEXT DEFAULT '',
@@ -47,5 +54,6 @@ steps = [
             total_observations INTEGER DEFAULT 0
         )
     """,
-    "DROP TABLE IF EXISTS cortex.scene_profiles"),
+        "DROP TABLE IF EXISTS cortex.scene_profiles",
+    ),
 ]

@@ -3,7 +3,8 @@
 from yoyo import step
 
 steps = [
-    step("""
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.scene_history (
             id SERIAL PRIMARY KEY,
             camera_id TEXT NOT NULL,
@@ -15,6 +16,9 @@ steps = [
             weather TEXT, local_time TEXT
         )
     """,
-    "DROP TABLE IF EXISTS cortex.scene_history"),
-    step("CREATE INDEX IF NOT EXISTS idx_scene_camera_ts ON cortex.scene_history(camera_id, timestamp)"),
+        "DROP TABLE IF EXISTS cortex.scene_history",
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_scene_camera_ts ON cortex.scene_history(camera_id, timestamp)"
+    ),
 ]

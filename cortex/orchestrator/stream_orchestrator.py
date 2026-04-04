@@ -77,9 +77,13 @@ class StreamOrchestrator:
         provider = None
         try:
             if provider_type == ProviderType.YOUTUBE:
-                provider = YouTubeProvider(source_url, session.media_buffer, self._settings)
+                provider = YouTubeProvider(
+                    source_url, session.media_buffer, self._settings
+                )
             elif provider_type == ProviderType.RTSP:
-                provider = RTSPProvider(source_url, session.media_buffer, self._settings)
+                provider = RTSPProvider(
+                    source_url, session.media_buffer, self._settings
+                )
             else:
                 raise StreamError(f"Unsupported provider type: {provider_type.value}")
         except Exception:
@@ -149,7 +153,9 @@ class StreamOrchestrator:
 
     async def ingest_http_mpegts(self, camera_id: str, request) -> None:
         if self._find_active_camera_ingest(camera_id) is not None:
-            raise CameraIngestConflict(f"Camera {camera_id} already has an active ingest")
+            raise CameraIngestConflict(
+                f"Camera {camera_id} already has an active ingest"
+            )
 
         session = self._manager.create_session(
             f"http-ingest://{camera_id}",
@@ -222,7 +228,9 @@ class StreamOrchestrator:
             return
         self._manager.close_session(session_id)
 
-    async def attach_analysis(self, session_id: str, camera_id: str | None = None) -> str:
+    async def attach_analysis(
+        self, session_id: str, camera_id: str | None = None
+    ) -> str:
         session = self._manager.get_session(session_id)
         if self._bridge.is_attached(session_id):
             return session_id
@@ -263,7 +271,10 @@ class StreamOrchestrator:
 
     async def shutdown(self) -> None:
         session_ids = [session.session_id for session in self._manager.list_sessions()]
-        tasks = [asyncio.create_task(self.stop_session(session_id)) for session_id in session_ids]
+        tasks = [
+            asyncio.create_task(self.stop_session(session_id))
+            for session_id in session_ids
+        ]
         if tasks:
             try:
                 results = await asyncio.wait_for(

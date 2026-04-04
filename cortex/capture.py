@@ -14,7 +14,6 @@ import asyncio
 import logging
 import os
 import tempfile
-import time
 
 import httpx
 import numpy as np
@@ -26,8 +25,14 @@ logger = logging.getLogger("trio.capture")
 class SmartCapture:
     """Motion-triggered frame capture from Reolink cameras."""
 
-    def __init__(self, camera_ip: str, username: str, password: str,
-                 rtsp_url: str, proxy_url: str | None = None):
+    def __init__(
+        self,
+        camera_ip: str,
+        username: str,
+        password: str,
+        rtsp_url: str,
+        proxy_url: str | None = None,
+    ):
         self.camera_ip = camera_ip
         self.username = username
         self.password = password
@@ -44,6 +49,7 @@ class SmartCapture:
         if not self._motion_api_available:
             # Retry periodically (every 5 minutes)
             import time
+
             if time.monotonic() > self._motion_api_retry_at:
                 self._motion_api_available = True
                 logger.info("Retrying motion API...")
@@ -51,8 +57,10 @@ class SmartCapture:
                 return True  # fallback: assume motion
 
         try:
-            url = (f"http://{self.camera_ip}/api.cgi?cmd=GetMdState"
-                   f"&user={self.username}&password={self.password}")
+            url = (
+                f"http://{self.camera_ip}/api.cgi?cmd=GetMdState"
+                f"&user={self.username}&password={self.password}"
+            )
 
             async with httpx.AsyncClient(timeout=5.0) as client:
                 resp = await client.get(url)
@@ -71,13 +79,19 @@ class SmartCapture:
             return True  # if parse fails, assume motion
         except Exception as e:
             import time as _time
+
             self._motion_api_failures += 1
             if self._motion_api_failures > 3:
                 self._motion_api_available = False
                 self._motion_api_retry_at = _time.monotonic() + 300  # retry in 5 min
-                logger.warning("Motion API disabled after %d failures, retry in 5min", self._motion_api_failures)
+                logger.warning(
+                    "Motion API disabled after %d failures, retry in 5min",
+                    self._motion_api_failures,
+                )
             else:
-                logger.debug("Motion API failed (%d/3): %s", self._motion_api_failures, e)
+                logger.debug(
+                    "Motion API failed (%d/3): %s", self._motion_api_failures, e
+                )
             return True  # fallback
 
     async def capture_frame(self) -> tuple[bytes | None, np.ndarray | None]:
@@ -86,11 +100,20 @@ class SmartCapture:
             p = tmp.name
         try:
             proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-y", "-rtsp_transport", "tcp",
-                "-i", self.proxy_url,
-                "-frames:v", "1", "-q:v", "2", p,
+                "ffmpeg",
+                "-y",
+                "-rtsp_transport",
+                "tcp",
+                "-i",
+                self.proxy_url,
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                p,
                 stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL)
+                stderr=asyncio.subprocess.DEVNULL,
+            )
             try:
                 await asyncio.wait_for(proc.wait(), timeout=15)
             except asyncio.TimeoutError:

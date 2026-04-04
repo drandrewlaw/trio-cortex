@@ -15,7 +15,7 @@ import logging
 import os
 import time
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)

@@ -8,14 +8,15 @@ from pipeline_unified import (
 )
 
 
-def test_patch_cached_vjepa_hub_base_url_rewrites_localhost_checkpoint_url(tmp_path: Path) -> None:
+def test_patch_cached_vjepa_hub_base_url_rewrites_localhost_checkpoint_url(
+    tmp_path: Path,
+) -> None:
     hub_root = tmp_path / "hub"
-    backbones = hub_root / "facebookresearch_vjepa2_main" / "src" / "hub" / "backbones.py"
-    backbones.parent.mkdir(parents=True)
-    backbones.write_text(
-        'VJEPA_BASE_URL = "http://localhost:8300"\n'
-        'OTHER = "keep"\n'
+    backbones = (
+        hub_root / "facebookresearch_vjepa2_main" / "src" / "hub" / "backbones.py"
     )
+    backbones.parent.mkdir(parents=True)
+    backbones.write_text('VJEPA_BASE_URL = "http://localhost:8300"\nOTHER = "keep"\n')
 
     patched = _patch_cached_vjepa_hub_base_url(hub_root)
 
@@ -24,13 +25,19 @@ def test_patch_cached_vjepa_hub_base_url_rewrites_localhost_checkpoint_url(tmp_p
     assert "http://localhost:8300" not in backbones.read_text()
 
 
-def test_patch_cached_vjepa_hub_base_url_is_noop_when_cache_missing(tmp_path: Path) -> None:
+def test_patch_cached_vjepa_hub_base_url_is_noop_when_cache_missing(
+    tmp_path: Path,
+) -> None:
     assert _patch_cached_vjepa_hub_base_url(tmp_path / "hub") is False
 
 
-def test_load_vjepa2_retries_after_populating_cold_cache(monkeypatch, tmp_path: Path) -> None:
+def test_load_vjepa2_retries_after_populating_cold_cache(
+    monkeypatch, tmp_path: Path
+) -> None:
     hub_root = tmp_path / "hub"
-    backbones = hub_root / "facebookresearch_vjepa2_main" / "src" / "hub" / "backbones.py"
+    backbones = (
+        hub_root / "facebookresearch_vjepa2_main" / "src" / "hub" / "backbones.py"
+    )
     calls: list[tuple[str, str]] = []
 
     class FakeTorchHub:

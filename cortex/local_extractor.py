@@ -47,7 +47,9 @@ JSON format:
 }}"""
 
 
-async def extract_one(event: dict, client: httpx.AsyncClient | None = None) -> dict | None:
+async def extract_one(
+    event: dict, client: httpx.AsyncClient | None = None
+) -> dict | None:
     """Extract entities from one event using local Qwen3.5."""
     should_close = False
     if client is None:
@@ -61,23 +63,30 @@ async def extract_one(event: dict, client: httpx.AsyncClient | None = None) -> d
             timestamp=event.get("timestamp", ""),
         )
 
-        resp = await client.post(RAPID_MLX_URL, json={
-            "model": MODEL,
-            "messages": [
-                {"role": "system", "content": "You are a JSON entity extractor. Output valid JSON only."},
-                {"role": "user", "content": prompt}
-            ],
-            "temperature": 0.1,
-            "max_tokens": 1024,
-            "chat_template_kwargs": {"enable_thinking": False},
-        })
+        resp = await client.post(
+            RAPID_MLX_URL,
+            json={
+                "model": MODEL,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You are a JSON entity extractor. Output valid JSON only.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.1,
+                "max_tokens": 1024,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
         resp.raise_for_status()
         data = resp.json()
 
         text = data["choices"][0]["message"]["content"]
         # Qwen3.5 outputs thinking text then JSON — find all JSON blocks and pick the best one
         import re
-        blocks = re.findall(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', text)
+
+        blocks = re.findall(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", text)
         # Try each block (skip empty {}), return the first valid one with actual data
         for block in blocks:
             try:
@@ -108,14 +117,18 @@ async def batch_extract(events: list[dict], max_events: int = 100) -> list[dict]
         for i, event in enumerate(events[:max_events]):
             extraction = await extract_one(event, client)
             if extraction:
-                results.append({
-                    "event_id": event.get("id", ""),
-                    "timestamp": event.get("timestamp", ""),
-                    "camera_name": event.get("camera_name", ""),
-                    "raw_description": event.get("description", ""),
-                    "extraction": extraction,
-                })
+                results.append(
+                    {
+                        "event_id": event.get("id", ""),
+                        "timestamp": event.get("timestamp", ""),
+                        "camera_name": event.get("camera_name", ""),
+                        "raw_description": event.get("description", ""),
+                        "extraction": extraction,
+                    }
+                )
             if (i + 1) % 10 == 0:
-                logger.info("Extracted %d/%d events", i + 1, min(len(events), max_events))
+                logger.info(
+                    "Extracted %d/%d events", i + 1, min(len(events), max_events)
+                )
 
     return results

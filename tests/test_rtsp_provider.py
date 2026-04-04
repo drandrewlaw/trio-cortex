@@ -51,14 +51,18 @@ def make_ts_chunk(random_access: bool) -> bytes:
     return bytes(chunk)
 
 
-async def create_provider(monkeypatch, chunks: list[bytes]) -> tuple[RTSPProvider, MediaBuffer, FakeProcess]:
+async def create_provider(
+    monkeypatch, chunks: list[bytes]
+) -> tuple[RTSPProvider, MediaBuffer, FakeProcess]:
     fake_process = FakeProcess(chunks)
 
     async def fake_exec(*args, **kwargs):
         del args, kwargs
         return fake_process
 
-    monkeypatch.setattr("cortex.stream.providers.rtsp.asyncio.create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(
+        "cortex.stream.providers.rtsp.asyncio.create_subprocess_exec", fake_exec
+    )
     buffer = MediaBuffer()
     provider = RTSPProvider("rtsp://camera", buffer, StreamSettings())
     return provider, buffer, fake_process
@@ -66,7 +70,9 @@ async def create_provider(monkeypatch, chunks: list[bytes]) -> tuple[RTSPProvide
 
 def test_rtsp_provider_start_spawns_subprocess(monkeypatch) -> None:
     async def run() -> None:
-        provider, _, fake_process = await create_provider(monkeypatch, [make_ts_chunk(True), b""])
+        provider, _, fake_process = await create_provider(
+            monkeypatch, [make_ts_chunk(True), b""]
+        )
         await provider.start()
         await asyncio.sleep(0)
         assert provider.is_connected() is True
@@ -78,7 +84,9 @@ def test_rtsp_provider_start_spawns_subprocess(monkeypatch) -> None:
 
 def test_rtsp_provider_stop_kills_subprocess_cleanly(monkeypatch) -> None:
     async def run() -> None:
-        provider, _, fake_process = await create_provider(monkeypatch, [make_ts_chunk(True)])
+        provider, _, fake_process = await create_provider(
+            monkeypatch, [make_ts_chunk(True)]
+        )
         await provider.start()
         await provider.stop()
         assert fake_process.terminated is True or fake_process.killed is True
@@ -89,7 +97,9 @@ def test_rtsp_provider_stop_kills_subprocess_cleanly(monkeypatch) -> None:
 
 def test_rtsp_provider_is_connected_reflects_process_liveness(monkeypatch) -> None:
     async def run() -> None:
-        provider, _, fake_process = await create_provider(monkeypatch, [make_ts_chunk(True)])
+        provider, _, fake_process = await create_provider(
+            monkeypatch, [make_ts_chunk(True)]
+        )
         await provider.start()
         assert provider.is_connected() is True
         fake_process.returncode = 1

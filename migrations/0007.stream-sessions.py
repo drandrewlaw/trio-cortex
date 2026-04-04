@@ -3,7 +3,8 @@
 from yoyo import step
 
 steps = [
-    step("""
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.stream_sessions (
             session_id TEXT PRIMARY KEY,
             provider_type TEXT NOT NULL,
@@ -17,6 +18,9 @@ steps = [
             retry_count INTEGER DEFAULT 0
         )
     """,
-    "DROP TABLE IF EXISTS cortex.stream_sessions"),
-    step("CREATE INDEX IF NOT EXISTS idx_stream_sessions_state ON cortex.stream_sessions(state)"),
+        "DROP TABLE IF EXISTS cortex.stream_sessions",
+    ),
+    step(
+        "CREATE INDEX IF NOT EXISTS idx_stream_sessions_state ON cortex.stream_sessions(state)"
+    ),
 ]

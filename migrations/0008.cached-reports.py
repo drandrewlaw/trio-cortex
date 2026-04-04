@@ -3,7 +3,8 @@
 from yoyo import step
 
 steps = [
-    step("""
+    step(
+        """
         CREATE TABLE IF NOT EXISTS cortex.cached_reports (
             id TEXT PRIMARY KEY,
             report_type TEXT NOT NULL,
@@ -14,5 +15,6 @@ steps = [
             generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     """,
-    "DROP TABLE IF EXISTS cortex.cached_reports"),
+        "DROP TABLE IF EXISTS cortex.cached_reports",
+    ),
 ]
