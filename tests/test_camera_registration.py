@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import base64
-import hashlib
-import hmac
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -54,20 +51,23 @@ def make_app(store: FakeStore) -> FastAPI:
     return app
 
 
-def _demo_token(username: str = "test", tenant: str = "test", secret: str = "dev-secret") -> str:
-    payload = base64.b64encode(f"{username}:{tenant}".encode()).decode()
-    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{payload}.{sig}"
-
-
-
 def test_create_camera_stamps_authenticated_tenant(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
     monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
+    monkeypatch.setattr(
         "api.routers.auth._lookup_session",
-        lambda token: (_ for _ in ()).throw(RuntimeError('relation "session" does not exist')),
+        lambda token: {
+            "id": "u-test",
+            "name": "Test",
+            "email": "test@test.com",
+            "role": "test_analyst",
+            "tenant": "test",
+            "company": "",
+        },
     )
 
     with TestClient(app) as client:
@@ -81,14 +81,16 @@ def test_create_camera_stamps_authenticated_tenant(monkeypatch) -> None:
                     "ingest_transport": "http_mpegts",
                 },
             },
-            headers={"Authorization": f"Bearer {_demo_token()}"},
+            headers={"Authorization": "Bearer any-token-will-do"},
         )
 
     assert response.status_code == 201
     assert store.created_payloads[0]["tenant"] == "test"
 
 
-def test_list_cameras_shows_tenant_owned_camera_even_without_name_keyword(monkeypatch) -> None:
+def test_list_cameras_shows_tenant_owned_camera_even_without_name_keyword(
+    monkeypatch,
+) -> None:
     store = FakeStore()
     store.cameras = [
         {
@@ -107,14 +109,24 @@ def test_list_cameras_shows_tenant_owned_camera_even_without_name_keyword(monkey
     app = make_app(store)
 
     monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
+    monkeypatch.setattr(
         "api.routers.auth._lookup_session",
-        lambda token: (_ for _ in ()).throw(RuntimeError('relation "session" does not exist')),
+        lambda token: {
+            "id": "u-test",
+            "name": "Test",
+            "email": "test@test.com",
+            "role": "test_analyst",
+            "tenant": "test",
+            "company": "",
+        },
     )
 
     with TestClient(app) as client:
         response = client.get(
             "/api/cameras",
-            headers={"Authorization": f"Bearer {_demo_token()}"},
+            headers={"Authorization": "Bearer any-token-will-do"},
         )
 
     assert response.status_code == 200
@@ -195,9 +207,15 @@ def test_event_store_create_camera_persists_tenant_column() -> None:
     assert params[8] == "test"
 
 
-def test_create_camera_rejects_unauthenticated() -> None:
+def test_create_camera_rejects_unauthenticated(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
+
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
+    monkeypatch.setattr("api.routers.auth._lookup_session", lambda token: None)
+
     with TestClient(app) as client:
         response = client.post(
             "/api/cameras",
@@ -214,10 +232,11 @@ def test_create_camera_rejects_unauthenticated() -> None:
 def test_create_camera_rejects_api_key_auth(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
+
     monkeypatch.setattr(
-        "api.routers.auth._lookup_api_key",
-        lambda raw_key: {"id": "ak_test", "user_id": "user-1", "tenant": "test", "enabled": True},
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
     )
+    monkeypatch.setattr("api.routers.auth._lookup_session", lambda token: None)
 
     with TestClient(app) as client:
         response = client.post(

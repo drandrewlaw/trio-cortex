@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import logging
 
 from fastapi import FastAPI
@@ -28,7 +25,9 @@ class FakeOrchestrator:
 
     async def ingest_http_mpegts(self, camera_id: str, request):
         if self.raise_conflict:
-            raise CameraIngestConflict(f"Camera {camera_id} already has an active ingest")
+            raise CameraIngestConflict(
+                f"Camera {camera_id} already has an active ingest"
+            )
         body = bytearray()
         async for chunk in request.stream():
             if chunk:
@@ -42,12 +41,6 @@ def make_app(cameras=None) -> FastAPI:
     app.state.stream_orchestrator = FakeOrchestrator()
     app.include_router(stream_router)
     return app
-
-
-def _demo_token(username: str = "test", tenant: str = "test", secret: str = "dev-secret") -> str:
-    payload = base64.b64encode(f"{username}:{tenant}".encode()).decode()
-    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{payload}.{sig}"
 
 
 async def _allowed_camera_ids(request, store):
@@ -81,6 +74,7 @@ def test_post_ingest_requires_auth(monkeypatch) -> None:
 
 
 def test_post_ingest_rejects_bearer_auth(monkeypatch) -> None:
+    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake")
     monkeypatch.setattr(
         "api.routers.stream.get_tenant_camera_ids",
         _allowed_camera_ids,
@@ -91,7 +85,7 @@ def test_post_ingest_rejects_bearer_auth(monkeypatch) -> None:
             "/api/stream/ingest/cam-1",
             content=b"ts",
             headers={
-                "Authorization": f"Bearer {_demo_token()}",
+                "Authorization": "Bearer any-token",
                 "Content-Type": "video/mp2t",
             },
         )
@@ -99,7 +93,9 @@ def test_post_ingest_rejects_bearer_auth(monkeypatch) -> None:
     assert response.status_code == 401
 
 
-def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(monkeypatch) -> None:
+def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(
         "api.routers.stream.require_api_key_auth",
         lambda authorization, x_api_key: {"tenant": "test"},
@@ -121,13 +117,17 @@ def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(monkeypa
     assert app.state.stream_orchestrator.calls == [("cam-1", b"\x47" * 188)]
 
 
-def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_match(monkeypatch) -> None:
+def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_match(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(
         "api.routers.stream.require_api_key_auth",
         lambda authorization, x_api_key: {"tenant": "test"},
         raising=False,
     )
-    app = make_app(cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}])
+    app = make_app(
+        cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}]
+    )
 
     with TestClient(app) as client:
         response = client.post(
