@@ -154,46 +154,52 @@ class UnifiedPipeline:
         self.world_model.load_profiles(str(Path(mem_dir) / "scene_profiles.json"))
         # V-JEPA history for world model loaded from DB via self.db (not JSON)
 
-        # V-JEPA 2 encoder (latent scene representation for anomaly detection)
+        # V-JEPA 2 — connect to shared encoding service (or load locally as fallback)
+        self._vjepa_url = os.environ.get("VJEPA_URL", "")
+        self._vjepa_resolution = 512 if "home" in self.camera_id else 384
         try:
-            import torch
-            from torchvision import transforms
-            # Auto-detect device: MPS (Apple) > CUDA (NVIDIA) > CPU
-            if torch.backends.mps.is_available():
-                _device = "mps"
-            elif torch.cuda.is_available():
-                _device = "cuda"
+            if self._vjepa_url:
+                # Shared service mode — no local model, just HTTP client
+                import httpx
+                resp = httpx.get(f"{self._vjepa_url}/health", timeout=5)
+                if resp.status_code == 200:
+                    self.vjepa_encoder = True  # sentinel — service available
+                    logger.info("V-JEPA via shared service: %s (resolution: %d)", self._vjepa_url, self._vjepa_resolution)
+                else:
+                    raise ConnectionError(f"V-JEPA service unhealthy: {resp.status_code}")
             else:
-                _device = "cpu"
-            self._vjepa_device = _device
-            # Try local cache first (offline), fallback to GitHub download
-            encoder, _predictor = _load_vjepa2_from_torch_hub()
-            self.vjepa_encoder = encoder.to(_device).eval()
-            # Predictor uses mask-based API (training objective), not suitable for direct temporal prediction.
-            # Instead we use exponential moving average on encoder vectors for temporal prediction.
-            # Higher resolution for high-res cameras (more spatial detail in V-JEPA vectors)
-            vjepa_res = 512 if "home" in self.camera_id else 384
-            self.vjepa_transform = transforms.Compose([
-                transforms.ToPILImage(),
-                transforms.Resize((vjepa_res, vjepa_res)),
-                transforms.ToTensor(),
-                transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-            ])
-            logger.info("V-JEPA resolution: %dx%d for %s", vjepa_res, vjepa_res, self.camera_id)
+                # Local model fallback (dev mode)
+                import torch
+                from torchvision import transforms
+                if torch.backends.mps.is_available():
+                    _device = "mps"
+                elif torch.cuda.is_available():
+                    _device = "cuda"
+                else:
+                    _device = "cpu"
+                self._vjepa_device = _device
+                encoder, _predictor = _load_vjepa2_from_torch_hub()
+                self.vjepa_encoder = encoder.to(_device).eval()
+                self.vjepa_transform = transforms.Compose([
+                    transforms.ToPILImage(),
+                    transforms.Resize((self._vjepa_resolution, self._vjepa_resolution)),
+                    transforms.ToTensor(),
+                    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+                ])
+                logger.info("V-JEPA local encoder loaded (87M params, %s, %dpx)", _device, self._vjepa_resolution)
+
             # Load saved vector history from DB
             if self.db:
                 db_vecs = self.db.get_vjepa_vectors(self.camera_id, limit=100)
                 self.vjepa_history = [(ts, vec.tolist()) for ts, vec in db_vecs]
-            # Restore familiarity + last vector from DB
             if self.db:
                 self._vjepa_familiarity = self.db.load_state(self.camera_id, "vjepa_familiarity", 0.0)
                 if self.vjepa_history:
-                    import numpy as np
                     self.vjepa_last_vector = np.array(self.vjepa_history[-1][1], dtype=np.float32)
-            logger.info("V-JEPA 2 encoder loaded (87M params, %s) — %d vectors, familiarity=%.3f",
-                         _device, len(self.vjepa_history), getattr(self, '_vjepa_familiarity', 0.0))
+            logger.info("V-JEPA ready — %d vectors, familiarity=%.3f",
+                         len(self.vjepa_history), getattr(self, '_vjepa_familiarity', 0.0))
         except Exception as e:
-            logger.warning("V-JEPA 2 not available: %s", e)
+            logger.warning("V-JEPA not available: %s", e)
             self.vjepa_encoder = None
 
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
@@ -596,26 +602,55 @@ class UnifiedPipeline:
     _vjepa_anomaly_threshold: float = 0.05  # cosine distance from baseline = anomaly
 
     def _vjepa_encode(self, frame_bgr: np.ndarray):
-        """Add frame to V-JEPA buffer and return scene vector if buffer full."""
-        if self.vjepa_encoder is None or self.vjepa_transform is None:
+        """Add frame to V-JEPA buffer and return scene vector if buffer full.
+
+        Uses shared V-JEPA service (VJEPA_URL) if available, else local encoder.
+        """
+        if self.vjepa_encoder is None:
             return None
 
-        import torch
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        t = self.vjepa_transform(frame_rgb)
-        self.vjepa_frame_buffer.append(t)
+        # Encode frame to JPEG for buffer
+        _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        self.vjepa_frame_buffer.append(jpeg_buf.tobytes())
         if len(self.vjepa_frame_buffer) > 16:
             self.vjepa_frame_buffer = self.vjepa_frame_buffer[-16:]
 
-        # Need at least 16 frames for proper temporal encoding
         if len(self.vjepa_frame_buffer) < 16:
             return None
 
-        # Stack 16 frames into video tensor: (1, 3, 16, 384, 384)
-        video = torch.stack(self.vjepa_frame_buffer, dim=1).unsqueeze(0).to(self._vjepa_device)
-        with torch.no_grad():
-            feat = self.vjepa_encoder(video)
-        return feat.mean(dim=1).squeeze(0).cpu()  # 768-dim vector
+        if self._vjepa_url:
+            # Shared service mode — POST frames to V-JEPA service
+            import httpx
+            frames_b64 = [base64.b64encode(f).decode() for f in self.vjepa_frame_buffer]
+            try:
+                resp = httpx.post(
+                    f"{self._vjepa_url}/api/vjepa/encode",
+                    json={"frames_b64": frames_b64, "resolution": self._vjepa_resolution},
+                    timeout=30,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                return np.array(data["vector"], dtype=np.float32)
+            except Exception as e:
+                logger.warning("V-JEPA service call failed: %s", e)
+                return None
+        else:
+            # Local encoder fallback
+            import torch
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            t = self.vjepa_transform(frame_rgb)
+            # Rebuild tensor buffer from last frame (local mode keeps tensor buffer)
+            if not hasattr(self, '_vjepa_tensor_buffer'):
+                self._vjepa_tensor_buffer = []
+            self._vjepa_tensor_buffer.append(t)
+            if len(self._vjepa_tensor_buffer) > 16:
+                self._vjepa_tensor_buffer = self._vjepa_tensor_buffer[-16:]
+            if len(self._vjepa_tensor_buffer) < 16:
+                return None
+            video = torch.stack(self._vjepa_tensor_buffer, dim=1).unsqueeze(0).to(self._vjepa_device)
+            with torch.no_grad():
+                feat = self.vjepa_encoder(video)
+            return feat.mean(dim=1).squeeze(0).cpu().numpy()
 
     async def process_frame(self, frame_bgr: np.ndarray, jpeg: bytes,
                             temporal_context: str = ""):
@@ -658,7 +693,7 @@ class UnifiedPipeline:
                     scene_vec = self._vjepa_encode(frame_bgr)
                     if scene_vec is not None:
                         import numpy as np
-                        curr = scene_vec.numpy()
+                        curr = scene_vec if isinstance(scene_vec, np.ndarray) else scene_vec.numpy()
 
                         # --- Temporal Prediction (EMA-based) ---
                         # EMA predicted vector = what the scene "should" look like
@@ -775,7 +810,7 @@ class UnifiedPipeline:
             self._unchanged_streak = 0
 
         # Layer 2: Describe (expensive — VLM via trio-core API, ~10-30s)
-        # Context-aware prompt: familiar scenes get "what changed?" not "describe everything"
+        # Adaptive VLM prompting — V-JEPA change magnitude determines prompt strategy
         from cortex.context import format_context_for_vlm
         ext_context = format_context_for_vlm(self.camera_id, self.camera_name)
         vlm_context = now_str
@@ -784,31 +819,50 @@ class UnifiedPipeline:
         if ext_context:
             vlm_context += f" | {ext_context}"
 
-        # If V-JEPA says scene is familiar, tell VLM to focus on what's NEW
-        # and pass V-JEPA's change signal so VLM knows WHY it was triggered
+        # V-JEPA-driven adaptive prompt: the bigger the change, the more detail we ask for
+        change_score = m._gauges.get("vjepa.change_score", 0)
+        vlm_prompt_mode = "full"  # default
+
+        if vjepa_anomaly:
+            vlm_prompt_mode = "anomaly"
+            vlm_context += (
+                " | URGENT ANOMALY: Scene has shifted significantly from baseline. "
+                "Describe what is UNUSUAL or DIFFERENT. Focus on new objects, "
+                "missing objects, changed activity patterns."
+            )
+        elif vjepa_changed and change_score > 0.03:
+            vlm_prompt_mode = "change"
+            vlm_context += (
+                " | SCENE CHANGED: Describe only what is NEW or DIFFERENT. "
+                "Identify new people, vehicles, or activities. Be concise."
+            )
+        elif vjepa_changed or yolo_changed:
+            vlm_prompt_mode = "subtle"
+            vlm_context += (
+                " | Minor change detected. Briefly note what shifted: "
+                "new arrivals, departures, movement. One to two sentences max."
+            )
+        elif force_refresh:
+            vlm_prompt_mode = "refresh"
+            vlm_context += (
+                " | Periodic check. If scene looks the same as before, "
+                "respond with 'No significant change.' only. "
+                "Otherwise briefly describe differences."
+            )
+
+        # Add scene knowledge for familiar locations
         familiarity = getattr(self, '_vjepa_familiarity', 0.0)
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
         if familiarity > 0.99 and baseline.learned_scene_type:
-            known_state = f" | KNOWN SCENE: {baseline.learned_scene_type}."
+            vlm_context += f" | KNOWN SCENE: {baseline.learned_scene_type}."
             if baseline.typical_actions:
-                known_state += f" Typical: {', '.join(baseline.typical_actions[:3])}."
-
-            # V-JEPA change context: tell VLM what triggered the analysis
-            change_hints = []
-            if vjepa_changed:
-                cs = m._gauges.get("vjepa.change_score", 0)
-                change_hints.append(f"scene changed (magnitude: {'large' if cs > 0.05 else 'moderate' if cs > 0.02 else 'subtle'})")
-            if vjepa_anomaly:
-                change_hints.append("scene looks unusual compared to baseline")
+                vlm_context += f" Typical: {', '.join(baseline.typical_actions[:3])}."
             if yolo_changed:
                 prev_p, prev_v = prev_counts or (0, 0)
-                change_hints.append(f"people: {prev_p}→{people}, vehicles: {prev_v}→{vehicles}")
-            if change_hints:
-                known_state += f" CHANGE DETECTED: {'; '.join(change_hints)}."
-                known_state += " Describe specifically WHAT changed and WHO is new."
-            else:
-                known_state += " Focus on what is NEW, DIFFERENT, or UNUSUAL — not the background."
-            vlm_context += known_state
+                vlm_context += f" Counts: people {prev_p}→{people}, vehicles {prev_v}→{vehicles}."
+
+        logger.debug("[%s] VLM prompt mode: %s (change=%.4f, anomaly=%.4f)",
+                     now_str, vlm_prompt_mode, change_score, vjepa_score)
 
         # Run in thread to avoid blocking the event loop (self-HTTP deadlock)
         with m.measure("vlm"):
