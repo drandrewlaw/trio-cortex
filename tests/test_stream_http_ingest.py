@@ -25,9 +25,7 @@ class FakeOrchestrator:
 
     async def ingest_http_mpegts(self, camera_id: str, request):
         if self.raise_conflict:
-            raise CameraIngestConflict(
-                f"Camera {camera_id} already has an active ingest"
-            )
+            raise CameraIngestConflict(f"Camera {camera_id} already has an active ingest")
         body = bytearray()
         async for chunk in request.stream():
             if chunk:
@@ -97,11 +95,16 @@ def test_post_ingest_accepts_demo_token_when_pg_session_lookup_blows_up(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
-        "api.routers.stream.require_api_key_auth",
+        "api.routers.auth.require_api_key_auth",
         lambda authorization, x_api_key: {"tenant": "test"},
         raising=False,
     )
-    app = make_app(cameras=[{"id": "cam-1", "name": "Test Camera"}])
+    monkeypatch.setattr(
+        "api.routers.auth.get_tenant_from_request",
+        lambda request: "test",
+        raising=False,
+    )
+    app = make_app(cameras=[{"id": "cam-1", "name": "Test Camera", "tenant": "test"}])
 
     with TestClient(app) as client:
         response = client.post(
@@ -121,13 +124,16 @@ def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_mat
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
-        "api.routers.stream.require_api_key_auth",
+        "api.routers.auth.require_api_key_auth",
         lambda authorization, x_api_key: {"tenant": "test"},
         raising=False,
     )
-    app = make_app(
-        cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}]
+    monkeypatch.setattr(
+        "api.routers.auth.get_tenant_from_request",
+        lambda request: "test",
+        raising=False,
     )
+    app = make_app(cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}])
 
     with TestClient(app) as client:
         response = client.post(

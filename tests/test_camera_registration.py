@@ -55,9 +55,7 @@ def test_create_camera_stamps_authenticated_tenant(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr(
-        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
-    )
+    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
     monkeypatch.setattr(
         "api.routers.auth._lookup_session",
         lambda token: {
@@ -108,9 +106,7 @@ def test_list_cameras_shows_tenant_owned_camera_even_without_name_keyword(
     ]
     app = make_app(store)
 
-    monkeypatch.setattr(
-        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
-    )
+    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
     monkeypatch.setattr(
         "api.routers.auth._lookup_session",
         lambda token: {
@@ -211,9 +207,7 @@ def test_create_camera_rejects_unauthenticated(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr(
-        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
-    )
+    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
     monkeypatch.setattr("api.routers.auth._lookup_session", lambda token: None)
 
     with TestClient(app) as client:
@@ -229,14 +223,21 @@ def test_create_camera_rejects_unauthenticated(monkeypatch) -> None:
     assert len(store.created_payloads) == 0
 
 
-def test_create_camera_rejects_api_key_auth(monkeypatch) -> None:
+def test_create_camera_accepts_api_key_auth(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr(
-        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
-    )
+    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
     monkeypatch.setattr("api.routers.auth._lookup_session", lambda token: None)
+    monkeypatch.setattr(
+        "api.routers.auth._lookup_api_key",
+        lambda raw_key: {
+            "id": "key-test",
+            "user_id": "u-test",
+            "tenant": "test",
+            "enabled": True,
+        },
+    )
 
     with TestClient(app) as client:
         response = client.post(
@@ -248,5 +249,6 @@ def test_create_camera_rejects_api_key_auth(monkeypatch) -> None:
             headers={"X-API-Key": "trio_test_key"},
         )
 
-    assert response.status_code == 401
-    assert len(store.created_payloads) == 0
+    assert response.status_code == 201
+    assert len(store.created_payloads) == 1
+    assert store.created_payloads[0]["tenant"] == "test"
