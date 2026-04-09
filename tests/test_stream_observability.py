@@ -8,6 +8,7 @@ import pytest
 from api.routers.stream import router as stream_router
 from api.server import register_stream_error_handlers
 from cortex.orchestrator import AnalysisBridge, StreamOrchestrator
+from cortex.orchestrator.camera_registry import reset_registry
 from cortex.stream.config import StreamSettings
 from cortex.stream.exceptions import (
     MaxSessionsReached,
@@ -89,6 +90,7 @@ def make_app(*, stream_max_sessions: int = 10) -> FastAPI:
 @pytest.fixture(autouse=True)
 def reset_metrics() -> None:
     reset_stream_metrics_for_tests()
+    reset_registry()
 
 
 def test_stream_health_returns_expected_shape() -> None:

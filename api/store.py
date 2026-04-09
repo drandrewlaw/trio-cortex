@@ -287,7 +287,7 @@ class EventStore:
             await conn.execute(
                 """INSERT INTO cameras (id, name, source_url, watch_condition, intent, intent_config,
                                        enabled, created_at, metadata_json, tenant)
-                   VALUES (%s, %s, %s, %s, %s, %s, 1, %s, %s, %s)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (id) DO NOTHING""",
                 [
                     cam_id,
@@ -296,6 +296,7 @@ class EventStore:
                     camera.get("watch_condition", ""),
                     camera.get("intent", ""),
                     json.dumps(camera.get("intent_config", {})),
+                    bool(camera.get("enabled", True)),
                     now,
                     json.dumps(camera.get("metadata", {})),
                     camera.get("tenant", ""),

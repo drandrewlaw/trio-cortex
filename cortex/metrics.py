@@ -20,6 +20,21 @@ logger = logging.getLogger("trio.metrics")
 
 # Max samples to keep for histograms
 MAX_SAMPLES = 500
+CAPABILITY_LEVELS: tuple[str, ...] = (
+    "FULL",
+    "NO_VLM",
+    "DETECTION_ONLY",
+    "STREAM_ONLY",
+)
+_CAPABILITY_RANK = {level: idx for idx, level in enumerate(CAPABILITY_LEVELS)}
+
+
+def capability_rank(level: str) -> int:
+    """Return the monotonic rank for a capability level."""
+    try:
+        return _CAPABILITY_RANK[level]
+    except KeyError as exc:
+        raise ValueError(f"Unknown capability level: {level}") from exc
 
 
 @dataclass
@@ -90,7 +105,7 @@ class PipelineMetrics:
     def __init__(self, camera_id: str):
         self.camera_id = camera_id
         self._stages: dict[str, StageMetrics] = {}
-        self._gauges: dict[str, float] = {}
+        self._gauges: dict[str, float | str] = {}
         self._counters: dict[str, int] = defaultdict(int)
         self._lock = Lock()
         self._start_time = time.time()
@@ -128,6 +143,30 @@ class PipelineMetrics:
     def increment(self, name: str, by: int = 1):
         """Increment a counter."""
         self._counters[name] += by
+
+    def increment_dedup_prevented(self, by: int = 1):
+        self.increment("dedup_prevented", by)
+
+    def increment_source_collision_rejected(self, by: int = 1):
+        """Increment counter for source collision rejections."""
+        self.increment("source_collision_rejected", by)
+
+    def increment_fallback_rejected(self, by: int = 1):
+        """Increment counter for local fallback rejections."""
+        self.increment("fallback_rejected", by)
+
+    def set_capability_level(self, level: str):
+        """Set the current capability level for this camera."""
+        capability_rank(level)
+        self._gauges["capability_level"] = level
+
+    def set_active_owners(self, count: int):
+        """Set the number of active owners for this camera."""
+        self._gauges["active_owners"] = float(count)
+
+    def set_subscriber_count(self, count: int):
+        """Set the number of subscribers for this camera."""
+        self._gauges["subscriber_count"] = float(count)
 
     def report(self) -> dict:
         """Generate full metrics report."""

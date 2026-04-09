@@ -112,3 +112,90 @@ def test_closed_sessions_are_pruned_after_ttl() -> None:
         pass
     else:
         raise AssertionError("Expected SessionNotFound")
+
+
+def test_find_sessions_by_camera_returns_active_sessions_only() -> None:
+    manager = make_manager()
+
+    first = manager.create_session("rtsp://camera1", ProviderType.RTSP)
+    manager.set_session_camera_id(first.session_id, "cam-1")
+
+    second = manager.create_session("rtsp://camera2", ProviderType.RTSP)
+    manager.set_session_camera_id(second.session_id, "cam-2")
+
+    third = manager.create_session("rtsp://camera1-alt", ProviderType.RTSP)
+    manager.set_session_camera_id(third.session_id, "cam-1")
+
+    sessions_cam1 = manager.find_sessions_by_camera("cam-1")
+    assert {s.session_id for s in sessions_cam1} == {first.session_id, third.session_id}
+
+    sessions_cam2 = manager.find_sessions_by_camera("cam-2")
+    assert [s.session_id for s in sessions_cam2] == [second.session_id]
+
+    manager.close_session(first.session_id)
+
+    sessions_cam1_after_close = manager.find_sessions_by_camera("cam-1")
+    assert [s.session_id for s in sessions_cam1_after_close] == [third.session_id]
+
+    sessions_unknown = manager.find_sessions_by_camera("unknown")
+    assert sessions_unknown == []
+
+
+def test_camera_id_index_cleans_up_on_prune() -> None:
+    manager = StreamManager(
+        StreamSettings(
+            stream_max_sessions=10,
+            stream_closed_session_ttl_seconds=0,
+        )
+    )
+
+    session = manager.create_session("rtsp://camera", ProviderType.RTSP)
+    manager.set_session_camera_id(session.session_id, "cam-1")
+
+    assert manager.find_sessions_by_camera("cam-1") == [session]
+
+    manager.close_session(session.session_id)
+
+    assert manager.find_sessions_by_camera("cam-1") == []
+
+
+def test_set_session_camera_id_updates_index() -> None:
+    manager = make_manager()
+
+    session = manager.create_session("rtsp://camera", ProviderType.RTSP)
+
+    assert manager.find_sessions_by_camera("cam-1") == []
+
+    manager.set_session_camera_id(session.session_id, "cam-1")
+
+    assert [s.session_id for s in manager.find_sessions_by_camera("cam-1")] == [
+        session.session_id
+    ]
+
+    manager.set_session_camera_id(session.session_id, "cam-2")
+
+    assert manager.find_sessions_by_camera("cam-1") == []
+    assert [s.session_id for s in manager.find_sessions_by_camera("cam-2")] == [
+        session.session_id
+    ]
+
+
+def test_set_session_camera_id_noop_for_same_camera_id() -> None:
+    manager = make_manager()
+
+    session = manager.create_session("rtsp://camera", ProviderType.RTSP)
+    manager.set_session_camera_id(session.session_id, "cam-1")
+
+    manager.set_session_camera_id(session.session_id, "cam-1")
+
+    assert [s.session_id for s in manager.find_sessions_by_camera("cam-1")] == [
+        session.session_id
+    ]
+
+
+def test_set_session_camera_id_handles_unknown_session() -> None:
+    manager = make_manager()
+
+    manager.set_session_camera_id("unknown-session-id", "cam-1")
+
+    assert manager.find_sessions_by_camera("cam-1") == []

@@ -35,7 +35,7 @@ class FakePipeline:
         self.initialized = True
 
 
-async def fake_run_stream_session(pipeline, session) -> None:
+async def fake_run_stream_session(pipeline, session, **_kwargs) -> None:
     del pipeline, session
     await asyncio.sleep(60)
 
@@ -48,9 +48,7 @@ def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> Non
     monkeypatch.setattr(
         "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
     )
-    monkeypatch.setattr(
-        "cortex.orchestrator.analysis_bridge.UnifiedPipeline", FakePipeline
-    )
+    monkeypatch.setattr("pipeline_unified.UnifiedPipeline", FakePipeline)
     monkeypatch.setattr(
         "cortex.orchestrator.analysis_bridge.run_stream_session",
         fake_run_stream_session,

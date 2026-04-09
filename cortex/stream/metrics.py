@@ -10,6 +10,7 @@ try:
     frames_received = None
     frames_dropped = None
     buffer_bytes = None
+    consumer_lag_frames = None
     frame_latency = None
     sessions_total = None
     sessions_active = None
@@ -26,6 +27,7 @@ try:
         global frames_received
         global frames_dropped
         global buffer_bytes
+        global consumer_lag_frames
         global frame_latency
         global sessions_total
         global sessions_active
@@ -46,6 +48,11 @@ try:
         buffer_bytes = Gauge(
             "cortex_stream_buffer_bytes",
             "Buffer size bytes",
+            ["session_id"],
+        )
+        consumer_lag_frames = Gauge(
+            "cortex_stream_consumer_lag_frames",
+            "Frames a consumer missed between get_frame calls",
             ["session_id"],
         )
         frame_latency = Histogram(
@@ -89,6 +96,9 @@ try:
 
     def update_buffer_bytes(session_id: str, nbytes: int, *a, **kw):
         buffer_bytes.labels(session_id=str(session_id)).set(nbytes)
+
+    def record_consumer_lag(session_id: str, lag_frames: int, *a, **kw):
+        consumer_lag_frames.labels(session_id=str(session_id)).set(lag_frames)
 
     def clear_buffer_bytes(session_id: str, *a, **kw):
         buffer_bytes.labels(session_id=str(session_id)).set(0)
@@ -155,6 +165,9 @@ except ImportError:
         pass
 
     def update_buffer_bytes(*a, **kw):
+        pass
+
+    def record_consumer_lag(*a, **kw):
         pass
 
     def clear_buffer_bytes(*a, **kw):

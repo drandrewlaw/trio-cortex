@@ -44,9 +44,8 @@ if [ -z "$DATABASE_URL" ]; then
 fi
 export DATABASE_URL
 export VLM_API_BASE=http://localhost:11565/v1
-export VLM_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
 export CORS_ORIGINS="*"
-export TRIO_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
+export TRIO_MODEL=Qwen/Qwen3-VL-4B-Instruct
 # ── Trio-core (VLM + YOLO server) ──────────────────────────────────────
 if $RESTART_ONLY; then
     # Check if trio-core is alive
@@ -112,8 +111,8 @@ if ! "$GUARD_PYTHON_BIN" "$SCRIPT_DIR/startup_guard.py" \
     exit 1
 fi
 echo ""
-echo "=== Pipelines ==="
-ps aux | grep pipeline_unified | grep -v grep | wc -l | xargs echo "Running:"
+echo "=== Camera Owners ==="
+curl -sf http://127.0.0.1:8000/api/streams/sessions 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'Camera owners: {len(d.get(\"sessions\",[]))}')" || echo "Could not query sessions"
 echo ""
 echo "=== Tunnel ==="
 curl -sf https://trio-relay.machinefi.com/health 2>/dev/null || echo "Tunnel not ready yet"

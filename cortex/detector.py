@@ -1,31 +1,16 @@
 """YOLO object detection — accurate counting parallel to VLM.
 
-Uses trio-core's PeopleCounter (YOLO v10n + ByteTrack + Kalman)
-for precise person/vehicle counting. Runs in ~50ms, doesn't conflict
-with VLM's ~33s inference.
-
-Results are merged with VLM's semantic descriptions.
+Uses PeopleCounter (YOLO v10n via shared YoloRuntime + ByteTrack + Kalman)
+for precise person/vehicle counting with tracking and temporal smoothing.
 """
 
 from __future__ import annotations
 
 import logging
-import sys
-from pathlib import Path
 
 import numpy as np
 
 logger = logging.getLogger("trio.detector")
-
-# Path to YOLO model
-MODEL_PATH = str(
-    Path(__file__).parent.parent.parent
-    / "trio-core"
-    / "models"
-    / "yolov10n"
-    / "onnx"
-    / "model.onnx"
-)
 
 _counter = None
 
@@ -36,15 +21,13 @@ def init_yolo():
     if _counter is not None:
         return
 
-    sys.path.insert(0, str(Path(__file__).parent.parent.parent / "trio-core" / "src"))
     try:
-        from trio_core.counter import PeopleCounter
+        from cortex.counter import PeopleCounter
 
-        _counter = PeopleCounter(model_path=MODEL_PATH)
+        _counter = PeopleCounter(tiled=True, correction_factor=1.6)
         logger.info(
-            "YOLO detector initialized (tiled=%s, confidence=%s, correction=%.2f)",
+            "YOLO detector initialized (tiled=%s, correction=%.2f)",
             _counter._tiled,
-            _counter.detector.confidence,
             _counter.correction_factor,
         )
     except Exception as e:
@@ -100,7 +83,6 @@ def detect(frame_bgr: np.ndarray) -> dict:
         }
 
 
-# COCO class names for the classes we care about
 _COCO_NAMES = {
     0: "person",
     1: "bicycle",
@@ -125,11 +107,7 @@ def detect_with_crops(frame_bgr: np.ndarray, pad_ratio: float = 0.15) -> dict:
         return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops": []}
 
     try:
-        det = _counter.detector
-        if _counter._tiled:
-            xyxy, confs, cids = det.detect_tiled(frame_bgr)
-        else:
-            xyxy, confs, cids = det.detect(frame_bgr)
+        xyxy, confs, cids = _counter._detect_raw(frame_bgr)
 
         h, w = frame_bgr.shape[:2]
         by_class = {}
@@ -140,7 +118,6 @@ def detect_with_crops(frame_bgr: np.ndarray, pad_ratio: float = 0.15) -> dict:
             by_class[name] = by_class.get(name, 0) + 1
 
             x1, y1, x2, y2 = xyxy[i].astype(int)
-            # Add padding
             pw = int((x2 - x1) * pad_ratio)
             ph = int((y2 - y1) * pad_ratio)
             cx1 = max(0, x1 - pw)

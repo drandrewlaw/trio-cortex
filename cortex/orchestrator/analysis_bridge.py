@@ -2,17 +2,37 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 
-try:
-    from pipeline_unified import UnifiedPipeline
-except Exception:  # pragma: no cover - optional dependency at import time
-    UnifiedPipeline = None
-
+from cortex.orchestrator.camera_registry import get_registry
+from cortex.stream.media.shared import SharedBuffer
 from cortex.stream.session import StreamSession
 from cortex.stream.types import SessionState
 
 
-async def run_stream_session(pipeline, session: StreamSession) -> None:
+@dataclass(slots=True)
+class _OwnerAnalysisSession:
+    camera_id: str
+    shared_buffer: SharedBuffer | None = None
+
+    @property
+    def session_id(self) -> str:
+        return self.camera_id
+
+    @property
+    def state(self) -> SessionState:
+        owner = get_registry().get_owner(self.camera_id)
+        if owner is None or not owner.subscribers:
+            return SessionState.CLOSED
+        return SessionState.ACTIVE
+
+
+async def run_stream_session(
+    pipeline,
+    session: _OwnerAnalysisSession,
+    bridge: AnalysisBridge | None = None,
+    bridge_session_id: str | None = None,
+) -> None:
     """Run analysis pipeline on frames from a stream session until it closes."""
     import logging
 
@@ -22,20 +42,31 @@ async def run_stream_session(pipeline, session: StreamSession) -> None:
 
     logger = logging.getLogger("trio.pipeline")
 
-    buffer = session.media_buffer
-    if buffer is None:
-        logger.warning(
-            "Session %s has no media buffer, skipping analysis", session.session_id
-        )
-        return
-
     consecutive_failures = 0
     max_consecutive_failures = 5
 
+    shared: SharedBuffer | None = session.shared_buffer
+    if shared is None:
+        logger.warning(
+            "Session %s has no shared buffer, skipping analysis",
+            session.session_id,
+        )
+        return
+
     try:
-        while getattr(session, "state", None) == SessionState.ACTIVE:
+        while session.state == SessionState.ACTIVE:
+            # Re-read buffer to avoid stale reference (Bug 11)
+            if bridge is not None and bridge_session_id is not None:
+                current_shared = bridge._session_buffers.get(bridge_session_id)
+                if current_shared is not None and isinstance(
+                    current_shared, SharedBuffer
+                ):
+                    shared = current_shared
+                elif shared is None:
+                    break
+
             try:
-                result = await buffer.get_frame(timeout_seconds=10.0)
+                result = await shared.get_frame(timeout_seconds=10.0)
             except FrameCaptureError as exc:
                 consecutive_failures += 1
                 logger.warning(
@@ -65,8 +96,6 @@ async def run_stream_session(pipeline, session: StreamSession) -> None:
                 )
                 await pipeline.process_frame(frame_bgr, jpeg_buf.tobytes())
     finally:
-        if pipeline is not None and hasattr(pipeline, "finish"):
-            pipeline.finish()
         logger.info("Analysis bridge: session %s ended", session.session_id)
 
 
@@ -75,25 +104,9 @@ class AnalysisBridge:
 
     def __init__(self):
         self._tasks: dict[str, asyncio.Task] = {}
-
-    @staticmethod
-    def _create_pipeline(camera_id: str):
-        """Create and initialize a UnifiedPipeline for analysis."""
-        import logging
-
-        logger = logging.getLogger("trio.bridge")
-        try:
-            if UnifiedPipeline is None:
-                raise RuntimeError("UnifiedPipeline unavailable")
-            pipeline = UnifiedPipeline(camera_id, camera_id)
-            pipeline.init_components()
-            return pipeline
-        except Exception:
-            logger.warning(
-                "Could not create UnifiedPipeline, running without analysis",
-                exc_info=True,
-            )
-            return None
+        self._session_camera_ids: dict[str, str] = {}
+        self._session_buffers: dict[str, SharedBuffer | None] = {}
+        self._completion_callbacks: dict[str, Callable[[str], None]] = {}
 
     async def attach(
         self,
@@ -102,48 +115,133 @@ class AnalysisBridge:
         on_complete: Callable[[str], None] | None = None,
     ) -> str:
         pipeline_id = camera_id or session.session_id
+        if self._session_camera_ids.get(
+            session.session_id
+        ) == pipeline_id and self.is_attached(session.session_id):
+            if on_complete is not None:
+                self._completion_callbacks[session.session_id] = on_complete
+            return session.session_id
+
         session_state = getattr(session, "state", SessionState.ACTIVE)
         if session_state not in (SessionState.CONNECTING, SessionState.ACTIVE):
             if on_complete is not None:
                 on_complete(session.session_id)
             return session.session_id
 
-        async def _init_and_run():
-            pipeline = await asyncio.to_thread(self._create_pipeline, pipeline_id)
-            await run_stream_session(pipeline, session)
-
-        task = asyncio.create_task(_init_and_run())
-        self._tasks[session.session_id] = task
-        task.add_done_callback(
-            lambda completed_task: self._handle_task_done(
-                session.session_id,
-                completed_task,
-                on_complete,
-            )
+        registry = get_registry()
+        existing_owner = registry.get_owner(pipeline_id)
+        owner = registry.acquire(
+            camera_id=pipeline_id,
+            source_url=getattr(session, "source_url", pipeline_id),
+            pipeline=None,
+            media_buffer=(
+                existing_owner.runtime.media_buffer
+                if existing_owner is not None
+                else getattr(session, "media_buffer", None)
+            ),
         )
+        registry.add_subscriber(pipeline_id, session.session_id)
+        buffer = owner.runtime.media_buffer
+        if buffer is not None:
+            shared = SharedBuffer(buffer, owner_id=session.session_id)
+            shared.__enter__()
+            self._session_buffers[session.session_id] = shared
+        else:
+            shared = None
+            self._session_buffers[session.session_id] = None
+
+        try:
+            self._session_camera_ids[session.session_id] = pipeline_id
+            if on_complete is not None:
+                self._completion_callbacks[session.session_id] = on_complete
+            else:
+                self._completion_callbacks.pop(session.session_id, None)
+
+            task = owner.runtime.analysis_task
+            if task is None or task.done():
+
+                async def _init_and_run() -> None:
+                    pipeline = owner.runtime.pipeline
+                    if pipeline is None:
+                        pipeline = await asyncio.to_thread(
+                            registry.ensure_pipeline, pipeline_id
+                        )
+                    analysis_session = _OwnerAnalysisSession(
+                        camera_id=pipeline_id,
+                        shared_buffer=self._session_buffers.get(session.session_id),
+                    )
+                    await run_stream_session(
+                        pipeline,
+                        analysis_session,
+                        bridge=self,
+                        bridge_session_id=session.session_id,
+                    )
+
+                task = asyncio.create_task(_init_and_run())
+                owner.runtime.analysis_task = task
+                task.add_done_callback(
+                    lambda completed_task: self._handle_owner_task_done(
+                        pipeline_id,
+                        completed_task,
+                    )
+                )
+            self._tasks[session.session_id] = task
+        except Exception:
+            if isinstance(shared, SharedBuffer):
+                shared.__exit__(None, None, None)
+                self._session_buffers.pop(session.session_id, None)
+            raise
         await asyncio.sleep(0)
         return session.session_id
 
-    def _handle_task_done(
-        self,
-        session_id: str,
-        task: asyncio.Task,
-        on_complete: Callable[[str], None] | None,
-    ) -> None:
-        if self._tasks.get(session_id) is task:
+    def _handle_owner_task_done(self, camera_id: str, task: asyncio.Task) -> None:
+        try:
+            task.exception()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+
+        registry = get_registry()
+        owner = registry.get_owner(camera_id)
+        if owner is not None and owner.runtime.analysis_task is task:
+            owner.runtime.analysis_task = None
+
+        session_ids = [
+            session_id
+            for session_id, mapped_camera_id in self._session_camera_ids.items()
+            if mapped_camera_id == camera_id
+        ]
+        for session_id in session_ids:
             self._tasks.pop(session_id, None)
-        if on_complete is not None:
-            on_complete(session_id)
+            self._session_camera_ids.pop(session_id, None)
+            shared = self._session_buffers.pop(session_id, None)
+            if isinstance(shared, SharedBuffer):
+                shared.__exit__(None, None, None)
+            elif shared is not None:
+                shared.detach(session_id)
+            registry.remove_subscriber(camera_id, session_id)
+            on_complete = self._completion_callbacks.pop(session_id, None)
+            if on_complete is not None:
+                on_complete(session_id)
 
     async def detach(self, session_id: str) -> None:
-        task = self._tasks.pop(session_id, None)
-        if task and not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        self._tasks.pop(session_id, None)
+        camera_id = self._session_camera_ids.pop(session_id, None)
+        shared = self._session_buffers.pop(session_id, None)
+        self._completion_callbacks.pop(session_id, None)
+
+        if isinstance(shared, SharedBuffer):
+            shared.__exit__(None, None, None)
+        elif shared is not None:
+            shared.detach(session_id)
+        if camera_id is not None:
+            get_registry().remove_subscriber(camera_id, session_id)
 
     def is_attached(self, session_id: str) -> bool:
         task = self._tasks.get(session_id)
-        return task is not None and not task.done()
+        return (
+            task is not None
+            and not task.done()
+            and session_id in self._session_camera_ids
+        )

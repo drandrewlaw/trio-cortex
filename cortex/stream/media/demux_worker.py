@@ -9,16 +9,61 @@ from collections.abc import Callable
 logger = logging.getLogger(__name__)
 
 DEFAULT_RTSP_TRANSPORT = "tcp"
-DEFAULT_HTTP_PROBE_SIZE_BYTES = 32 * 1024
-DEFAULT_HTTP_ANALYZE_DURATION_US = 500_000
+DEFAULT_HTTP_PROBE_SIZE_BYTES = 256 * 1024
+DEFAULT_HTTP_ANALYZE_DURATION_US = 1_000_000
+DEFAULT_ANALYSIS_VIDEO_CODEC = "libx264"
+
+
+def build_analysis_filter(width: int, height: int, fps: float) -> str:
+    fps_str = f"{fps:g}"
+    return (
+        f"fps={fps_str},"
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
+    )
+
+
+def build_analysis_output_args(width: int, height: int, fps: float) -> list[str]:
+    return [
+        "-map",
+        "0:v:0",
+        "-vf",
+        build_analysis_filter(width, height, fps),
+        "-an",
+        "-sn",
+        "-dn",
+        "-c:v",
+        DEFAULT_ANALYSIS_VIDEO_CODEC,
+        "-preset",
+        "veryfast",
+        "-tune",
+        "zerolatency",
+        "-g",
+        str(max(1, round(fps))),
+        "-bf",
+        "0",
+        "-pix_fmt",
+        "yuv420p",
+        "-flush_packets",
+        "1",
+        "-f",
+        "mpegts",
+        "pipe:1",
+    ]
 
 
 def build_rtsp_demux_cmd(
     stream_url: str,
     *,
+    analysis_width: int,
+    analysis_height: int,
+    analysis_fps: float,
     rtsp_transport: str = DEFAULT_RTSP_TRANSPORT,
 ) -> list[str]:
     """Build ffmpeg command for RTSP demuxing into MPEG-TS stdout."""
+    output_args = build_analysis_output_args(
+        analysis_width, analysis_height, analysis_fps
+    )
     return [
         "ffmpeg",
         "-nostdin",
@@ -28,54 +73,51 @@ def build_rtsp_demux_cmd(
         rtsp_transport,
         "-i",
         stream_url,
-        "-c:v",
-        "copy",
-        "-an",
-        "-f",
-        "mpegts",
-        "pipe:1",
+        *output_args,
     ]
 
 
 def build_http_demux_cmd(
     stream_url: str,
-    proxy_url: str | None = None,
     *,
+    analysis_width: int,
+    analysis_height: int,
+    analysis_fps: float,
+    proxy_url: str | None = None,
     headers: str | None = None,
     low_latency: bool = False,
     probe_size_bytes: int = DEFAULT_HTTP_PROBE_SIZE_BYTES,
     analyze_duration_us: int = DEFAULT_HTTP_ANALYZE_DURATION_US,
 ) -> list[str]:
     """Build ffmpeg command for HTTP/HTTPS demuxing into MPEG-TS stdout."""
-    proxy_args: list[str] = ["-http_proxy", proxy_url] if proxy_url else []
-    header_args: list[str] = ["-headers", headers] if headers else []
-    base_low_latency_args = ["-fflags", "nobuffer", "-flags", "low_delay"]
-    extra_low_latency_args: list[str] = []
+    input_args: list[str] = []
+    if proxy_url:
+        input_args += ["-http_proxy", proxy_url]
+    if headers:
+        input_args += ["-headers", headers]
     if low_latency:
-        extra_low_latency_args = [
+        input_args += [
+            "-fflags",
+            "nobuffer",
             "-probesize",
             str(probe_size_bytes),
             "-analyzeduration",
             str(analyze_duration_us),
         ]
 
+    output_args = build_analysis_output_args(
+        analysis_width, analysis_height, analysis_fps
+    )
+
     return [
         "ffmpeg",
         "-nostdin",
         "-loglevel",
         "error",
-        *proxy_args,
-        *header_args,
-        *base_low_latency_args,
-        *extra_low_latency_args,
+        *input_args,
         "-i",
         stream_url,
-        "-c:v",
-        "copy",
-        "-an",
-        "-f",
-        "mpegts",
-        "pipe:1",
+        *output_args,
     ]
 
 
@@ -86,12 +128,12 @@ class FfmpegDemuxWorker:
         self,
         stream_url: str,
         *,
-        cmd_builder: Callable[[str], list[str]] | None = None,
+        cmd_builder: Callable[[str], list[str]],
         subprocess_env: dict[str, str] | None = None,
         chunk_size: int = 64 * 1024,
     ) -> None:
         self.stream_url = stream_url
-        self._cmd_builder = cmd_builder or build_rtsp_demux_cmd
+        self._cmd_builder = cmd_builder
         self._subprocess_env = subprocess_env
         self._chunk_size = chunk_size
         self.process: subprocess.Popen[bytes] | None = None

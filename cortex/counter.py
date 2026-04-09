@@ -1,13 +1,14 @@
 """People counting + crop-describe pipeline — YOLO + ByteTrack + VLM.
 
 License-safe stack:
-  - YOLOv10-nano: Apache 2.0 (THU-MIG)
+  - YOLOv10-nano via Ultralytics (shared YoloRuntime): Apache 2.0 (THU-MIG)
   - supervision: MIT (Roboflow)
-  - onnxruntime: MIT (Microsoft)
 
 Architecture:
-  YOLO (30fps) → detect + track person/car/dog/etc
+  YoloRuntime (shared, ultralytics-based) → detect person/car/dog/etc
       ↓ new target appears
+  ByteTrack → track + Kalman smoothing + LineZone counting
+      ↓
   VLM (on-demand) → crop bounding box → describe individual target
       ↓
   Event Store: "30s male, blue suit, carrying briefcase"
@@ -20,6 +21,9 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+
+from cortex.inference.runtime import get_inference_runtime
+from cortex.inference.yolo import DetectResult
 
 logger = logging.getLogger("trio.counter")
 
@@ -36,6 +40,9 @@ COCO_CLASSES = {
 }
 TRACKED_CLASS_IDS = set(COCO_CLASSES.keys())
 CONFIDENCE_THRESHOLD = 0.25
+
+# Reverse mapping: class name → class ID (for converting DetectResult back to numpy arrays)
+_CLASS_NAME_TO_ID: dict[str, int] = {v: k for k, v in COCO_CLASSES.items()}
 
 
 @dataclass
@@ -73,107 +80,89 @@ class CountResult:
     raw_count: int = 0  # raw YOLO detections before smoothing/correction
 
 
-YOLO_HF_REPO = "onnx-community/yolov10n"
-YOLO_HF_FILE = "onnx/model.onnx"
+class PeopleCounter:
+    """People counter with tracking, auto-calibration, and correction factor.
 
+    The correction factor compensates for YOLO's consistent under-detection
+    at certain camera angles. It's computed by comparing YOLO count with
+    a VLM count (or user-provided ground truth) during calibration.
 
-def _ensure_yolo_model(model_path: str) -> str:
-    """Return model_path if it exists, otherwise download from HuggingFace."""
-    from pathlib import Path
+    Production flow:
+        1. Camera connects → YOLO starts counting (raw)
+        2. VLM counts a few frames → correction_factor = vlm_count / yolo_count
+        3. All reported counts = yolo_count × correction_factor
+        4. Every 30 min: VLM re-calibrates to prevent drift
+    """
 
-    p = Path(model_path)
-    if p.exists():
-        return model_path
+    def __init__(
+        self,
+        line_start: tuple[int, int] | None = None,
+        line_end: tuple[int, int] | None = None,
+        auto_calibrate: bool = True,
+        calibration_frames: int = 30,
+        correction_factor: float = 1.6,
+        smoothing_window: int = 7,
+        tiled: bool = True,
+    ):
+        self._yolo_runtime = get_inference_runtime().yolo
+        self._tiled = tiled
+        self._line_start = line_start
+        self._line_end = line_end
+        self._auto_calibrate = auto_calibrate and (line_start is None)
+        self._calibration_frames = calibration_frames
+        self.correction_factor = correction_factor
+        self._smoothing_window = smoothing_window
+        self._recent_raw_counts: list[int] = []  # ring buffer for temporal smoothing
+        self._kalman = None  # lazy-init Kalman filter
+        self._use_kalman = True  # prefer Kalman over SMA
+        self._correction_samples: list[
+            tuple[int, int]
+        ] = []  # (yolo_count, reference_count)
+        self._tracker = None
+        self._line_zone = None
+        self._initialized = False
+        self._calibrating = False
+        self._calibration_positions: list[
+            tuple[float, float, float, float]
+        ] = []  # (cx, cy, track_id, frame_idx)
+        self._cal_frame_count = 0
+        self._seen_ids: set[int] = set()
 
-    logger.info(
-        "YOLO model not found at %s — downloading from HuggingFace...", model_path
-    )
-    from huggingface_hub import hf_hub_download
+    # ── Detection layer (shared YoloRuntime) ──────────────────────────
 
-    downloaded = hf_hub_download(
-        repo_id=YOLO_HF_REPO,
-        filename=YOLO_HF_FILE,
-    )
-    # Copy to expected location so future runs don't re-download
-    p.parent.mkdir(parents=True, exist_ok=True)
-    import shutil
-
-    shutil.copy2(downloaded, p)
-    logger.info("YOLO model saved to %s", p)
-    return str(p)
-
-
-class YOLOv10Detector:
-    """ONNX-based YOLOv10 person detector."""
-
-    def __init__(self, model_path: str, confidence: float = CONFIDENCE_THRESHOLD):
-        import onnxruntime as ort
-
-        model_path = _ensure_yolo_model(model_path)
-        self.confidence = confidence
-        self.session = ort.InferenceSession(
-            model_path,
-            providers=["CoreMLExecutionProvider", "CPUExecutionProvider"],
-        )
-        input_info = self.session.get_inputs()[0]
-        self.input_name = input_info.name
-        self.input_shape = input_info.shape  # [1, 3, H, W]
-        self.input_h = self.input_shape[2]
-        self.input_w = self.input_shape[3]
-        logger.info(
-            "YOLOv10 loaded: %s (%dx%d)", model_path, self.input_w, self.input_h
-        )
-
-    def detect(
-        self, frame: np.ndarray, class_filter: set[int] | None = None
+    def _detect_raw(
+        self, frame: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Detect objects in a frame.
+        """Run detection via shared YoloRuntime, optionally tiled.
 
-        Args:
-            class_filter: set of COCO class IDs to keep. None = all tracked classes.
-
-        Returns (xyxy, confidence, class_ids) arrays.
+        Returns (xyxy, confidence, class_ids) arrays compatible with
+        supervision.ByteTrack.
         """
-        orig_h, orig_w = frame.shape[:2]
+        if self._tiled:
+            return self._detect_tiled(frame)
+        result = self._yolo_runtime.detect(frame)
+        return self._detect_result_to_arrays(result)
 
-        # Preprocess: resize, normalize, transpose
-        img = cv2.resize(frame, (self.input_w, self.input_h))
-        img = img.astype(np.float32) / 255.0
-        img = np.transpose(img, (2, 0, 1))  # HWC -> CHW
-        img = np.expand_dims(img, 0)  # add batch
-
-        # Inference
-        outputs = self.session.run(None, {self.input_name: img})
-        preds = outputs[0]  # [1, N, 6] — x1, y1, x2, y2, score, class_id
-
-        if preds.ndim == 3:
-            preds = preds[0]
-
-        # Filter: tracked classes + confidence
-        ids_to_keep = class_filter or TRACKED_CLASS_IDS
-        mask = (preds[:, 4] >= self.confidence) & np.isin(
-            preds[:, 5].astype(int), list(ids_to_keep)
-        )
-        preds = preds[mask]
-
-        if len(preds) == 0:
+    @staticmethod
+    def _detect_result_to_arrays(
+        result: DetectResult,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Convert a DetectResult to (xyxy, confs, class_ids) numpy arrays."""
+        if not result.detections:
             return np.empty((0, 4)), np.empty(0), np.empty(0, dtype=int)
+        xyxy = np.array([d.bbox for d in result.detections], dtype=np.float64)
+        confs = np.array([d.confidence for d in result.detections], dtype=np.float64)
+        class_ids = np.array(
+            [_CLASS_NAME_TO_ID.get(d.class_name, -1) for d in result.detections],
+            dtype=int,
+        )
+        return xyxy, confs, class_ids
 
-        # Scale boxes back to original frame size
-        xyxy = preds[:, :4].copy()
-        xyxy[:, [0, 2]] *= orig_w / self.input_w
-        xyxy[:, [1, 3]] *= orig_h / self.input_h
-        confidence = preds[:, 4]
-        class_ids = preds[:, 5].astype(int)
-
-        return xyxy, confidence, class_ids
-
-    def detect_tiled(
+    def _detect_tiled(
         self,
         frame: np.ndarray,
         tiles: tuple[int, int] = (2, 2),
         overlap: float = 0.3,
-        class_filter: set[int] | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Run detection on overlapping tiles + full frame, merge with NMS.
 
@@ -193,7 +182,8 @@ class YOLOv10Detector:
                 y2 = min(h, y1 + int(step_h * (1 + overlap)))
                 x2 = min(w, x1 + int(step_w * (1 + overlap)))
                 tile = frame[y1:y2, x1:x2]
-                xyxy, conf, cids = self.detect(tile, class_filter)
+                result = self._yolo_runtime.detect(tile)
+                xyxy, conf, cids = self._detect_result_to_arrays(result)
                 if len(xyxy) > 0:
                     xyxy[:, [0, 2]] += x1
                     xyxy[:, [1, 3]] += y1
@@ -202,7 +192,8 @@ class YOLOv10Detector:
                     all_classes.append(cids)
 
         # Also run on full frame
-        xyxy, conf, cids = self.detect(frame, class_filter)
+        result = self._yolo_runtime.detect(frame)
+        xyxy, conf, cids = self._detect_result_to_arrays(result)
         if len(xyxy) > 0:
             all_boxes.append(xyxy)
             all_confs.append(conf)
@@ -245,56 +236,7 @@ class YOLOv10Detector:
             order = rest[iou < iou_threshold]
         return np.array(keep, dtype=int)
 
-
-class PeopleCounter:
-    """People counter with tracking, auto-calibration, and correction factor.
-
-    The correction factor compensates for YOLO's consistent under-detection
-    at certain camera angles. It's computed by comparing YOLO count with
-    a VLM count (or user-provided ground truth) during calibration.
-
-    Production flow:
-        1. Camera connects → YOLO starts counting (raw)
-        2. VLM counts a few frames → correction_factor = vlm_count / yolo_count
-        3. All reported counts = yolo_count × correction_factor
-        4. Every 30 min: VLM re-calibrates to prevent drift
-    """
-
-    def __init__(
-        self,
-        model_path: str = "models/yolov10n/onnx/model.onnx",
-        line_start: tuple[int, int] | None = None,
-        line_end: tuple[int, int] | None = None,
-        confidence: float = CONFIDENCE_THRESHOLD,
-        auto_calibrate: bool = True,
-        calibration_frames: int = 30,
-        correction_factor: float = 1.6,
-        smoothing_window: int = 7,
-        tiled: bool = True,
-    ):
-        self.detector = YOLOv10Detector(model_path, confidence)
-        self._tiled = tiled
-        self._line_start = line_start
-        self._line_end = line_end
-        self._auto_calibrate = auto_calibrate and (line_start is None)
-        self._calibration_frames = calibration_frames
-        self.correction_factor = correction_factor
-        self._smoothing_window = smoothing_window
-        self._recent_raw_counts: list[int] = []  # ring buffer for temporal smoothing
-        self._kalman = None  # lazy-init Kalman filter
-        self._use_kalman = True  # prefer Kalman over SMA
-        self._correction_samples: list[
-            tuple[int, int]
-        ] = []  # (yolo_count, reference_count)
-        self._tracker = None
-        self._line_zone = None
-        self._initialized = False
-        self._calibrating = False
-        self._calibration_positions: list[
-            tuple[float, float, float, float]
-        ] = []  # (cx, cy, track_id, frame_idx)
-        self._cal_frame_count = 0
-        self._seen_ids: set[int] = set()
+    # ── Tracker / LineZone initialisation ─────────────────────────────
 
     def _lazy_init(self, frame_shape: tuple[int, ...]) -> None:
         """Initialize tracker. If auto_calibrate, defer line placement."""
@@ -419,11 +361,8 @@ class PeopleCounter:
         if not self._initialized:
             self._lazy_init(frame.shape)
 
-        # Detect all tracked classes
-        if self._tiled:
-            xyxy, confidence, class_ids = self.detector.detect_tiled(frame)
-        else:
-            xyxy, confidence, class_ids = self.detector.detect(frame)
+        # Detect all tracked classes via shared YoloRuntime
+        xyxy, confidence, class_ids = self._detect_raw(frame)
         detections = sv.Detections(
             xyxy=xyxy,
             confidence=confidence,
@@ -615,10 +554,7 @@ class PeopleCounter:
         # Updating the shared tracker here would feed a second set of detections
         # for the same logical frame, corrupting ByteTrack's ID assignments and
         # causing phantom tracks / lost IDs.
-        if self._tiled:
-            xyxy, confidence, class_ids = self.detector.detect_tiled(frame)
-        else:
-            xyxy, confidence, class_ids = self.detector.detect(frame)
+        xyxy, confidence, class_ids = self._detect_raw(frame)
         detections = sv.Detections(
             xyxy=xyxy,
             confidence=confidence,

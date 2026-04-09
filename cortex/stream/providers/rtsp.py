@@ -8,6 +8,7 @@ import time
 from cortex.stream.config import StreamSettings
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.providers.base import StreamProvider
+from cortex.stream.media.demux_worker import build_rtsp_demux_cmd
 from cortex.stream.providers.ffmpeg_http import mpegts_contains_decodable_keyframe
 
 logger = logging.getLogger(__name__)
@@ -31,20 +32,12 @@ class RTSPProvider(StreamProvider):
             return
 
         self._process = await asyncio.create_subprocess_exec(
-            "ffmpeg",
-            "-nostdin",
-            "-loglevel",
-            "error",
-            "-rtsp_transport",
-            "tcp",
-            "-i",
-            self._rtsp_url,
-            "-c:v",
-            "copy",
-            "-an",
-            "-f",
-            "mpegts",
-            "pipe:1",
+            *build_rtsp_demux_cmd(
+                self._rtsp_url,
+                analysis_width=self._settings.stream_analysis_width,
+                analysis_height=self._settings.stream_analysis_height,
+                analysis_fps=self._settings.stream_analysis_fps,
+            ),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

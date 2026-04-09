@@ -181,13 +181,8 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
 
     init_yolo()
 
-    # Apply YOLO config overrides
-    if config:
-        from cortex.detector import _counter
-
-        if _counter and config.get("yolo_confidence"):
-            _counter.detector.confidence = config["yolo_confidence"]
-            logger.info("Override YOLO confidence → %.2f", config["yolo_confidence"])
+    # YOLO config overrides: no-op under shared-service-only architecture.
+    # YOLO confidence is configured on the shared inference service, not in cortex.
 
     # VLM model override
     vlm_model = config.get("vlm_model") if config else None

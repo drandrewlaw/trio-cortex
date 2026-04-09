@@ -1,4 +1,4 @@
-# Trio Cortex server-only dependencies (no local ML inference)
+# Trio Cortex server dependencies
 numpy
 opencv-python-headless
 httpx
@@ -9,7 +9,6 @@ pydantic
 pydantic-settings
 python-dotenv
 python-multipart
-# google-genai replaced by cortex.llm (OpenAI-compatible via httpx)
 yt-dlp
 supervision
 filterpy
@@ -17,3 +16,11 @@ bcrypt
 psycopg[binary]
 psycopg-pool
 aiortc
+torch
+torchvision
+ultralytics
+timm
+einops
+huggingface_hub
+transformers
+accelerate

@@ -34,6 +34,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from cortex.metrics import CAPABILITY_LEVELS, capability_rank, get_metrics, save_metrics
+
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
 )
@@ -46,74 +48,25 @@ DB_PATH = os.environ.get(
 
 
 INFERENCE_URL = os.environ.get("TRIO_INFERENCE_URL", "")
-VJEPA_PUBLIC_BASE_URL = "https://dl.fbaipublicfiles.com/vjepa2"
-VJEPA_HUB_CACHE_DIRNAME = "facebookresearch_vjepa2_main"
-VJEPA_REPO = "facebookresearch/vjepa2"
-VJEPA_MODEL = "vjepa2_1_vit_base_384"
-
-
-def _patch_cached_vjepa_hub_base_url(hub_root: Path | None = None) -> bool:
-    """Rewrite broken localhost checkpoint URLs in the cached torch-hub V-JEPA source."""
-    if hub_root is None:
-        import torch
-
-        hub_root = Path(torch.hub.get_dir())
-
-    backbones_path = hub_root / VJEPA_HUB_CACHE_DIRNAME / "src" / "hub" / "backbones.py"
-    if not backbones_path.exists():
-        return False
-
-    text = backbones_path.read_text()
-    broken = 'VJEPA_BASE_URL = "http://localhost:8300"'
-    fixed = f'VJEPA_BASE_URL = "{VJEPA_PUBLIC_BASE_URL}"'
-    if broken not in text:
-        return False
-
-    backbones_path.write_text(text.replace(broken, fixed))
-    return True
-
-
-def _load_vjepa2_from_torch_hub(hub_root: Path | None = None):
-    """Load V-JEPA from torch hub, patching the cached repo before retrying local load."""
-    torch_module = globals().get("torch")
-    if torch_module is None:
-        import torch as torch_module
-
-    if hub_root is None:
-        hub_root = Path(torch_module.hub.get_dir())
-
-    local_repo_path = str(hub_root / VJEPA_HUB_CACHE_DIRNAME)
-    backbones_path = hub_root / VJEPA_HUB_CACHE_DIRNAME / "src" / "hub" / "backbones.py"
-    _patch_cached_vjepa_hub_base_url(hub_root)
-
-    # Try loading from cached local copy first
-    if backbones_path.exists():
-        try:
-            return torch_module.hub.load(local_repo_path, VJEPA_MODEL, source="local")
-        except Exception:
-            pass
-
-    # Download from GitHub if not cached
-    try:
-        torch_module.hub.load(VJEPA_REPO, VJEPA_MODEL, force_reload=False)
-    except Exception:
-        pass
-
-    # Retry from local cache after download + patch
-    _patch_cached_vjepa_hub_base_url(hub_root)
-    return torch_module.hub.load(local_repo_path, VJEPA_MODEL, source="local")
+(
+    CAPABILITY_FULL,
+    CAPABILITY_NO_VLM,
+    CAPABILITY_DETECTION_ONLY,
+    CAPABILITY_STREAM_ONLY,
+) = CAPABILITY_LEVELS
 
 
 class UnifiedPipeline:
     """Unified pipeline: same cognitive architecture for any video source.
 
-    Uses trio-core's shared inference API (VLM + YOLO loaded once in server).
-    Pipeline processes are lightweight — no local model loading.
+    Uses an in-process shared runtime for YOLO + V-JEPA and an HTTP VLM client.
+    Pipeline processes stay lightweight and reuse singleton model state.
     """
 
     def __init__(self, camera_id: str, camera_name: str):
         self.camera_id = camera_id
         self.camera_name = camera_name
+        self.capability_level = CAPABILITY_FULL
         self.memory = None
         self.mem_agent = None
         self.tracker = None
@@ -121,6 +74,7 @@ class UnifiedPipeline:
         self.synthesis = None
         self.world_model = None
         self.db = None  # TrioDB instance
+        self.inference_runtime = None
         self.vjepa_encoder = None
         self.vjepa_transform = None
         self.vjepa_history = []  # list of (timestamp, vector) tuples
@@ -133,11 +87,52 @@ class UnifiedPipeline:
             "vlm_calls": 0,
             "insights_generated": 0,
         }
+        self._sync_capability_metrics()
+
+    def _sync_capability_metrics(self) -> None:
+        get_metrics(self.camera_id).set_capability_level(self.capability_level)
+
+    def _allows_detection(self) -> bool:
+        return self.capability_level != CAPABILITY_STREAM_ONLY
+
+    def _allows_vjepa(self) -> bool:
+        return self.capability_level in (CAPABILITY_FULL, CAPABILITY_NO_VLM)
+
+    def _allows_vlm(self) -> bool:
+        return self.capability_level == CAPABILITY_FULL
+
+    def _degrade_capability(self, target_level: str, reason: str) -> None:
+        current_rank = capability_rank(self.capability_level)
+        target_rank = capability_rank(target_level)
+        if target_rank <= current_rank:
+            self._sync_capability_metrics()
+            return
+
+        previous = self.capability_level
+        self.capability_level = target_level
+        metrics = get_metrics(self.camera_id)
+        metrics.increment_fallback_rejected()
+        metrics.set_capability_level(self.capability_level)
+        logger.warning(
+            "Capability degraded for %s: %s -> %s (%s)",
+            self.camera_id,
+            previous,
+            self.capability_level,
+            reason,
+        )
+
+    def _handle_service_failure(self, component: str, reason: str) -> None:
+        target_level = {
+            "vlm": CAPABILITY_NO_VLM,
+            "vjepa": CAPABILITY_DETECTION_ONLY,
+            "yolo": CAPABILITY_STREAM_ONLY,
+        }[component]
+        self._degrade_capability(target_level, reason)
 
     # ── Layer 0: Init ──
 
     def init_components(self):
-        """Initialize cognitive components (memory only — models are in trio-core server)."""
+        """Initialize cognitive components and the shared inference runtime."""
         from cortex.memory import AgentMemory
         from cortex.memory_agent import MemoryAgent
         from cortex.scene_tracker import SceneTracker
@@ -145,6 +140,7 @@ class UnifiedPipeline:
         from cortex.synthesis import SynthesisEngine
         from cortex.world_model import WorldModel
         from cortex.db import TrioDB
+        from cortex.inference import get_inference_runtime
 
         self.db = TrioDB(DB_PATH)
 
@@ -163,57 +159,32 @@ class UnifiedPipeline:
         self.world_model.load_profiles(str(Path(mem_dir) / "scene_profiles.json"))
         # V-JEPA history for world model loaded from DB via self.db (not JSON)
 
-        # V-JEPA 2 — connect to shared encoding service (or load locally as fallback)
-        self._vjepa_url = os.environ.get("VJEPA_URL", "")
         self._vjepa_resolution = 512 if "home" in self.camera_id else 384
+        self.inference_runtime = get_inference_runtime()
         try:
-            if self._vjepa_url:
-                # Shared service mode — no local model, just HTTP client
-                import httpx
-
-                resp = httpx.get(f"{self._vjepa_url}/health", timeout=5)
-                if resp.status_code == 200:
-                    self.vjepa_encoder = True  # sentinel — service available
-                    logger.info(
-                        "V-JEPA via shared service: %s (resolution: %d)",
-                        self._vjepa_url,
-                        self._vjepa_resolution,
-                    )
-                else:
-                    raise ConnectionError(
-                        f"V-JEPA service unhealthy: {resp.status_code}"
-                    )
+            status = self.inference_runtime.warmup()
+            if status.yolo_loaded:
+                logger.info("YOLO ready in shared runtime")
             else:
-                # Local model fallback (dev mode)
-                import torch
-                from torchvision import transforms
+                self._handle_service_failure(
+                    "yolo",
+                    status.yolo_error or "YOLO runtime failed to initialize",
+                )
 
-                if torch.backends.mps.is_available():
-                    _device = "mps"
-                elif torch.cuda.is_available():
-                    _device = "cuda"
-                else:
-                    _device = "cpu"
-                self._vjepa_device = _device
-                encoder, _predictor = _load_vjepa2_from_torch_hub()
-                self.vjepa_encoder = encoder.to(_device).eval()
-                self.vjepa_transform = transforms.Compose(
-                    [
-                        transforms.ToPILImage(),
-                        transforms.Resize(
-                            (self._vjepa_resolution, self._vjepa_resolution)
-                        ),
-                        transforms.ToTensor(),
-                        transforms.Normalize(
-                            mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
-                        ),
-                    ]
-                )
+            if self._allows_vjepa() and status.vjepa_loaded:
+                self.vjepa_encoder = True  # sentinel — runtime available
                 logger.info(
-                    "V-JEPA local encoder loaded (87M params, %s, %dpx)",
-                    _device,
+                    "V-JEPA ready in shared runtime (resolution: %d, device: %s)",
                     self._vjepa_resolution,
+                    status.vjepa_device,
                 )
+            else:
+                self.vjepa_encoder = None
+                if self._allows_vjepa():
+                    self._handle_service_failure(
+                        "vjepa",
+                        status.vjepa_error or "V-JEPA runtime failed to initialize",
+                    )
 
             # Load saved vector history from DB
             if self.db:
@@ -235,99 +206,53 @@ class UnifiedPipeline:
         except Exception as e:
             logger.warning("V-JEPA not available: %s", e)
             self.vjepa_encoder = None
+            self._handle_service_failure("vjepa", f"V-JEPA unavailable: {e}")
 
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
         logger.info(
-            "Components ready (inference via %s) | Memory: %d episodes, %d obs, %d vehicles (%d regular)",
-            INFERENCE_URL,
+            "Components ready (YOLO/V-JEPA in-process, VLM via %s) | Memory: %d episodes, %d obs, %d vehicles (%d regular)",
+            INFERENCE_URL or "VLM_API_BASE fallback",
             len(self.memory.episodic),
             baseline.total_observations,
             len(baseline.known_vehicles),
             sum(1 for v in baseline.known_vehicles if v.is_regular),
         )
 
-    # ── Layer 1: Detect (YOLO — local in cortex) ──
+    _people_counter = None
 
-    _yolo = None
+    # ── Layer 1: Detect (YOLO — shared runtime, fallback to PeopleCounter) ──
 
     def detect(self, frame_bgr: np.ndarray) -> dict:
-        # Try remote trio-core YOLO first, fall back to local model
-        if INFERENCE_URL:
-            try:
-                from cortex.vlm_client import detect_objects
+        if not self._allows_detection():
+            return {
+                "people_count": 0,
+                "vehicle_count": 0,
+                "by_class": {},
+                "crops_b64": [],
+            }
 
-                _, jpeg_buf = cv2.imencode(
-                    ".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85]
+        # Try shared YoloRuntime first
+        try:
+            runtime = self.inference_runtime
+            if runtime is not None:
+                return runtime.detect(frame_bgr).to_payload()
+        except Exception as e:
+            if self.stats["frames"] <= 1:
+                logger.warning(
+                    "Shared YOLO runtime failed: %s — falling back to PeopleCounter.", e
                 )
-                b64 = base64.b64encode(jpeg_buf.tobytes()).decode()
-                result = detect_objects(b64)
-                by_class = result.get("by_class", {})
-                people = result.get("people_count", by_class.get("person", 0))
-                vehicles = result.get(
-                    "vehicle_count",
-                    sum(
-                        by_class.get(c, 0)
-                        for c in ("car", "truck", "bus", "motorcycle", "bicycle")
-                    ),
-                )
-                return {
-                    "people_count": people,
-                    "vehicle_count": vehicles,
-                    "by_class": by_class,
-                    "crops_b64": result.get("crops_b64", result.get("crops", [])),
-                }
-            except Exception as e:
-                logger.warning("Remote YOLO failed, trying local: %s", e)
 
-        # Local YOLO fallback
-        if UnifiedPipeline._yolo is None:
-            from cortex.counter import PeopleCounter
+        # Fallback: PeopleCounter (ByteTrack + Kalman + LineZone)
+        try:
+            if UnifiedPipeline._people_counter is None:
+                from cortex.counter import PeopleCounter
 
-            model_path = os.environ.get("TRIO_YOLO_MODEL")
-            if not model_path:
-                for candidate in [
-                    Path(__file__).parent
-                    / "models"
-                    / "yolov10n"
-                    / "onnx"
-                    / "model.onnx",
-                    Path(__file__).parent.parent
-                    / "trio-core"
-                    / "models"
-                    / "yolov10n"
-                    / "onnx"
-                    / "model.onnx",
-                    Path(__file__).parent.parent
-                    / "trio-edge"
-                    / "models"
-                    / "yolov10n"
-                    / "onnx"
-                    / "model.onnx",
-                ]:
-                    if candidate.exists():
-                        model_path = str(candidate)
-                        break
-            if model_path:
-                UnifiedPipeline._yolo = PeopleCounter(
-                    model_path=model_path,
+                UnifiedPipeline._people_counter = PeopleCounter(
                     tiled=True,
-                    confidence=0.25,
                     correction_factor=1.6,
                 )
-                logger.info("YOLO loaded: %s", model_path)
-            else:
-                if self.stats["frames"] <= 1:
-                    logger.warning(
-                        "YOLO model not found and no remote inference — detection disabled"
-                    )
-                return {
-                    "people_count": 0,
-                    "vehicle_count": 0,
-                    "by_class": {},
-                    "crops_b64": [],
-                }
-        try:
-            result = UnifiedPipeline._yolo.process(frame_bgr)
+                logger.info("YOLO fallback: PeopleCounter initialized")
+            result = UnifiedPipeline._people_counter.process(frame_bgr)
             by_class = result.by_class or {}
             people = by_class.get("person", 0)
             vehicles = sum(
@@ -347,9 +272,12 @@ class UnifiedPipeline:
                 "vehicle_count": vehicles,
                 "by_class": by_class,
                 "crops_b64": crops,
+                "velocity": round(result.velocity, 2),
+                "confidence": round(result.kalman_confidence, 3),
             }
         except Exception as e:
-            logger.warning("YOLO detect failed: %s", e)
+            logger.warning("YOLO detection failed entirely: %s", e)
+            self._handle_service_failure("yolo", f"YOLO detection failed: {e}")
             return {
                 "people_count": 0,
                 "vehicle_count": 0,
@@ -360,14 +288,19 @@ class UnifiedPipeline:
     # ── Layer 2: Describe (VLM via OpenAI-compatible API) ──
 
     def describe(
-        self, frame_bgr: np.ndarray, crops: list, context: str
+        self,
+        frame_bgr: np.ndarray,
+        crops: list,
+        context: str,
+        *,
+        is_anomaly: bool = False,
     ) -> tuple[str, dict]:
-        from cortex.vlm_client import describe_frame
+        if not self._allows_vlm():
+            return "", {}
 
         _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
         b64 = base64.b64encode(jpeg_buf.tobytes()).decode()
 
-        # Build scene prompt with context (known scene state, weather, time)
         if "KNOWN SCENE:" in context:
             prompt = (
                 "You are an experienced security guard who knows this location well. "
@@ -388,16 +321,31 @@ class UnifiedPipeline:
             )
 
         try:
-            result = describe_frame(b64, prompt)
+            try:
+                from cortex.orchestrator.vlm_scheduler import get_vlm_scheduler
+
+                scheduler = get_vlm_scheduler()
+                result = scheduler.submit_sync(
+                    self.camera_id,
+                    b64,
+                    prompt,
+                    is_anomaly=is_anomaly,
+                )
+            except Exception:
+                from cortex.vlm_client import describe_frame
+
+                result = describe_frame(b64, prompt)
+
             text = result.get("text", "")
             if "ERROR" in text:
                 logger.warning("VLM describe error: %s", text)
+                self._handle_service_failure("vlm", text)
                 return "", {}
-            # Parse entities from VLM text (best-effort JSON extraction)
             entities = self._parse_vlm_entities(text)
             return text, entities
         except Exception as e:
             logger.warning("VLM describe failed: %s", e)
+            self._handle_service_failure("vlm", f"VLM describe failed: {e}")
             return "", {}
 
     def _parse_vlm_entities(self, text: str) -> dict:
@@ -785,64 +733,30 @@ class UnifiedPipeline:
     _vjepa_anomaly_threshold: float = 0.05  # cosine distance from baseline = anomaly
 
     def _vjepa_encode(self, frame_bgr: np.ndarray):
-        """Add frame to V-JEPA buffer and return scene vector if buffer full.
-
-        Uses shared V-JEPA service (VJEPA_URL) if available, else local encoder.
-        """
-        if self.vjepa_encoder is None:
+        if self.vjepa_encoder is None or not self._allows_vjepa():
             return None
 
-        # Encode frame to JPEG for buffer
-        _, jpeg_buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        self.vjepa_frame_buffer.append(jpeg_buf.tobytes())
+        self.vjepa_frame_buffer.append(frame_bgr.copy())
         if len(self.vjepa_frame_buffer) > 16:
             self.vjepa_frame_buffer = self.vjepa_frame_buffer[-16:]
 
         if len(self.vjepa_frame_buffer) < 16:
             return None
 
-        if self._vjepa_url:
-            # Shared service mode — POST frames to V-JEPA service
-            import httpx
-
-            frames_b64 = [base64.b64encode(f).decode() for f in self.vjepa_frame_buffer]
-            try:
-                resp = httpx.post(
-                    f"{self._vjepa_url}/api/vjepa/encode",
-                    json={
-                        "frames_b64": frames_b64,
-                        "resolution": self._vjepa_resolution,
-                    },
-                    timeout=30,
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                return np.array(data["vector"], dtype=np.float32)
-            except Exception as e:
-                logger.warning("V-JEPA service call failed: %s", e)
-                return None
-        else:
-            # Local encoder fallback
-            import torch
-
-            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-            t = self.vjepa_transform(frame_rgb)
-            # Rebuild tensor buffer from last frame (local mode keeps tensor buffer)
-            if not hasattr(self, "_vjepa_tensor_buffer"):
-                self._vjepa_tensor_buffer = []
-            self._vjepa_tensor_buffer.append(t)
-            if len(self._vjepa_tensor_buffer) > 16:
-                self._vjepa_tensor_buffer = self._vjepa_tensor_buffer[-16:]
-            if len(self._vjepa_tensor_buffer) < 16:
-                return None
-            video = (
-                torch.stack(self._vjepa_tensor_buffer, dim=1)
-                .unsqueeze(0)
-                .to(self._vjepa_device)
+        try:
+            runtime = self.inference_runtime
+            if runtime is None:
+                raise RuntimeError("Inference runtime not initialized")
+            vector = runtime.encode_scene(
+                self.vjepa_frame_buffer,
+                resolution=self._vjepa_resolution,
             )
-            with torch.no_grad():
-                feat = self.vjepa_encoder(video)
-            return feat.mean(dim=1).squeeze(0).cpu().numpy()
+            self.vjepa_frame_buffer.clear()
+            return np.array(vector, dtype=np.float32)
+        except Exception as e:
+            logger.warning("V-JEPA runtime call failed: %s", e)
+            self._handle_service_failure("vjepa", f"V-JEPA runtime call failed: {e}")
+            return None
 
     async def process_frame(
         self, frame_bgr: np.ndarray, jpeg: bytes, temporal_context: str = ""
@@ -857,17 +771,20 @@ class UnifiedPipeline:
 
         This saves ~80% of VLM calls by using V-JEPA 2 as a smart gate.
         """
-        from cortex.metrics import get_metrics
-
         m = get_metrics(self.camera_id)
+        self._sync_capability_metrics()
 
         self.stats["frames"] += 1
         m.increment("frames_processed")
         t0 = time.time()
         now_str = datetime.now().strftime("%H:%M:%S")
 
-        # Layer 1: Detect (cheap — YOLO via trio-core API, ~100ms)
-        # Run in thread to avoid blocking the event loop (self-HTTP deadlock)
+        if not self._allows_detection():
+            m.increment("analysis_skipped")
+            return
+
+        # Layer 1: Detect (cheap — YOLO via shared runtime, ~100ms)
+        # Run in a thread to keep GPU preprocess/model execution off the event loop.
         with m.measure("yolo"):
             yolo = await asyncio.to_thread(self.detect, frame_bgr)
         people = yolo["people_count"]
@@ -881,10 +798,10 @@ class UnifiedPipeline:
         vjepa_changed = False
         vjepa_anomaly = False
         vjepa_score = 0.0
-        if self.vjepa_encoder is not None:
+        if self._allows_vjepa() and self.vjepa_encoder is not None:
             with m.measure("vjepa"):
                 try:
-                    scene_vec = self._vjepa_encode(frame_bgr)
+                    scene_vec = await asyncio.to_thread(self._vjepa_encode, frame_bgr)
                     if scene_vec is not None:
                         import numpy as np
 
@@ -1017,9 +934,12 @@ class UnifiedPipeline:
             # Adaptive backoff: double the interval (up to max) for stable scenes
             self._force_vlm_every = min(self._force_vlm_every * 2, self._force_vlm_max)
 
-        run_vlm = yolo_changed or vjepa_changed or vjepa_anomaly or force_refresh
+        run_vlm = self._allows_vlm() and (
+            yolo_changed or vjepa_changed or vjepa_anomaly or force_refresh
+        )
 
         if not run_vlm:
+            self._last_counts = current
             m.increment("vlm_skipped")
             # Still persist V-JEPA vectors periodically
             if self.stats["frames"] % 50 == 0 and self.vjepa_history:
@@ -1108,10 +1028,14 @@ class UnifiedPipeline:
             vjepa_score,
         )
 
-        # Run in thread to avoid blocking the event loop (self-HTTP deadlock)
+        # Run in a thread to keep the blocking VLM HTTP client off the event loop.
         with m.measure("vlm"):
             desc, entities = await asyncio.to_thread(
-                self.describe, frame_bgr, crops, vlm_context
+                self.describe,
+                frame_bgr,
+                crops,
+                vlm_context,
+                is_anomaly=vlm_prompt_mode == "anomaly",
             )
         # Reject degenerate VLM output (repeated chars, gibberish)
         if desc and len(set(desc.strip()[:50])) <= 3:
@@ -1555,8 +1479,6 @@ class UnifiedPipeline:
 
         # Periodic metrics save (every 5 events, shared via file for API server)
         if self.stats["events_stored"] % 5 == 0:
-            from cortex.metrics import save_metrics
-
             save_metrics(
                 str(Path(__file__).parent / "memory_store" / "pipeline_metrics.json")
             )
@@ -1610,7 +1532,6 @@ class UnifiedPipeline:
             # Support both old format (attire/role) and new format (appearance/action/location)
             appearance = p.get("appearance", p.get("attire", ""))
             action = p.get("action", p.get("role", ""))
-            location = p.get("location", "")
             raw = appearance.strip()
             if action and action not in ("unknown", ""):
                 raw = f"{raw}, {action}" if raw else action
@@ -1714,7 +1635,12 @@ def _make_buffer_and_settings():
     from cortex.stream.media.source import MediaBuffer
 
     settings = StreamSettings()
-    buffer = MediaBuffer(max_seconds=15.0, max_bytes=8_000_000)
+    buffer = MediaBuffer(
+        max_seconds=settings.stream_buffer_max_seconds,
+        max_bytes=settings.stream_buffer_max_bytes,
+        frame_width=settings.stream_analysis_width,
+        frame_height=settings.stream_analysis_height,
+    )
     return buffer, settings
 
 
@@ -1744,8 +1670,8 @@ async def run_hls(pipeline: UnifiedPipeline, hls_url: str, hours: float):
     """HLS/HTTP source via new provider architecture."""
     from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
 
-    buffer, _settings = _make_buffer_and_settings()
-    provider = FfmpegHttpIngest(hls_url, buffer)
+    buffer, settings = _make_buffer_and_settings()
+    provider = FfmpegHttpIngest(hls_url, buffer, settings=settings)
     await run_provider(
         pipeline, provider, buffer, hours, source_name=f"hls:{hls_url[:50]}"
     )
@@ -1766,11 +1692,16 @@ async def run_earthcam_v2(pipeline: UnifiedPipeline, cam_key: str, hours: float)
         logger.error("Cannot get initial stream URL for EarthCam %s", cam_key)
         return
 
-    buffer, _settings = _make_buffer_and_settings()
+    buffer, settings = _make_buffer_and_settings()
     earthcam_headers = (
         "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n"
     )
-    provider = FfmpegHttpIngest(initial_url, buffer, headers=earthcam_headers)
+    provider = FfmpegHttpIngest(
+        initial_url,
+        buffer,
+        settings=settings,
+        headers=earthcam_headers,
+    )
 
     # Background token refresh — every 20 minutes (tokens expire at ~25-30min)
     REFRESH_INTERVAL = 20 * 60  # 20 minutes

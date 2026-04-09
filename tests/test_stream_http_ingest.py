@@ -25,7 +25,9 @@ class FakeOrchestrator:
 
     async def ingest_http_mpegts(self, camera_id: str, request):
         if self.raise_conflict:
-            raise CameraIngestConflict(f"Camera {camera_id} already has an active ingest")
+            raise CameraIngestConflict(
+                f"Camera {camera_id} already has an active ingest"
+            )
         body = bytearray()
         async for chunk in request.stream():
             if chunk:
@@ -133,7 +135,9 @@ def test_post_ingest_allows_camera_owned_by_demo_tenant_without_name_keyword_mat
         lambda request: "test",
         raising=False,
     )
-    app = make_app(cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}])
+    app = make_app(
+        cameras=[{"id": "cam-1", "name": "Los Angeles Streets", "tenant": "test"}]
+    )
 
     with TestClient(app) as client:
         response = client.post(

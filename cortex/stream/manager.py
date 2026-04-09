@@ -33,12 +33,59 @@ class StreamManager:
         self._settings = settings or StreamSettings()
         self._db = db
         self._sessions: dict[str, StreamSession] = {}
+        self._camera_id_index: dict[str, list[str]] = {}
         self._lock = threading.Lock()
         self._runtime_loop: asyncio.AbstractEventLoop | None = None
         self._pending_db_tasks: set[asyncio.Future | concurrent.futures.Future] = set()
 
     def bind_runtime_loop(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
         self._runtime_loop = loop or asyncio.get_running_loop()
+
+    def _update_camera_id_index(
+        self, session_id: str, old_camera_id: str | None, new_camera_id: str | None
+    ) -> None:
+        """Update camera_id index when session metadata changes."""
+        if old_camera_id:
+            sessions = self._camera_id_index.get(old_camera_id)
+            if sessions:
+                sessions[:] = [s for s in sessions if s != session_id]
+                if not sessions:
+                    self._camera_id_index.pop(old_camera_id, None)
+
+        if new_camera_id:
+            if new_camera_id not in self._camera_id_index:
+                self._camera_id_index[new_camera_id] = []
+            if session_id not in self._camera_id_index[new_camera_id]:
+                self._camera_id_index[new_camera_id].append(session_id)
+
+    def set_session_camera_id(self, session_id: str, camera_id: str | None) -> None:
+        """Register or update camera_id for a session.
+
+        Called by orchestrator when setting session.metadata["camera_id"].
+        Updates the camera_id index for efficient lookups.
+        """
+        with self._lock:
+            session = self._sessions.get(session_id)
+            if session is None:
+                return
+
+            old_camera_id = session.metadata.get("camera_id")
+            if old_camera_id == camera_id:
+                return
+
+            session.metadata["camera_id"] = camera_id
+            self._update_camera_id_index(session_id, old_camera_id, camera_id)
+
+    def find_sessions_by_camera(self, camera_id: str) -> list[StreamSession]:
+        with self._lock:
+            self._prune_closed_sessions_locked()
+            session_ids = self._camera_id_index.get(camera_id, [])
+            sessions = []
+            for session_id in session_ids:
+                session = self._sessions.get(session_id)
+                if session and session.state != SessionState.CLOSED:
+                    sessions.append(session)
+            return sessions
 
     def _track_persistence_future(
         self,
@@ -140,6 +187,7 @@ class StreamManager:
         provider_type: ProviderType,
         *,
         session_id: str | None = None,
+        media_buffer: MediaBuffer | None = None,
     ) -> StreamSession:
         with self._lock:
             self._prune_closed_sessions_locked()
@@ -152,21 +200,31 @@ class StreamManager:
                 raise MaxSessionsReached("Maximum stream session limit reached")
 
             actual_session_id = session_id or uuid4().hex
+            if media_buffer is not None:
+                buf = media_buffer
+                if buf._provider_type is None:
+                    buf._provider_type = provider_type.value
+                if buf._session_id is None:
+                    buf._session_id = actual_session_id
+            else:
+                buf = MediaBuffer(
+                    max_seconds=self._settings.stream_buffer_max_seconds,
+                    max_bytes=self._settings.stream_buffer_max_bytes,
+                    frame_width=self._settings.stream_analysis_width,
+                    frame_height=self._settings.stream_analysis_height,
+                    session_id=actual_session_id,
+                    provider_type=provider_type.value,
+                    input_format="h264"
+                    if provider_type == ProviderType.WEBRTC
+                    else "mpegts",
+                )
             session = StreamSession(
                 session_id=actual_session_id,
                 provider_type=provider_type,
                 source_url=source_url,
                 state=SessionState.CREATED,
                 created_at=datetime.now(timezone.utc),
-                media_buffer=MediaBuffer(
-                    max_seconds=self._settings.stream_buffer_max_seconds,
-                    max_bytes=self._settings.stream_buffer_max_bytes,
-                    session_id=actual_session_id,
-                    provider_type=provider_type.value,
-                    input_format="h264"
-                    if provider_type == ProviderType.WEBRTC
-                    else "mpegts",
-                ),
+                media_buffer=buf,
                 on_persist=self._persist_session_state,
             )
             self._sessions[session.session_id] = session
@@ -224,11 +282,14 @@ class StreamManager:
     def _prune_closed_sessions_locked(self) -> None:
         ttl = self._settings.stream_closed_session_ttl_seconds
         if ttl <= 0:
-            self._sessions = {
+            pruned_sessions = {
                 session_id: session
                 for session_id, session in self._sessions.items()
                 if session.state != SessionState.CLOSED
             }
+            pruned_ids = set(self._sessions.keys()) - set(pruned_sessions.keys())
+            self._sessions = pruned_sessions
+            self._cleanup_camera_id_index(pruned_ids)
             return
 
         now = datetime.now(timezone.utc)
@@ -241,3 +302,11 @@ class StreamManager:
         ]
         for session_id in stale_session_ids:
             del self._sessions[session_id]
+        self._cleanup_camera_id_index(stale_session_ids)
+
+    def _cleanup_camera_id_index(self, session_ids: set[str]) -> None:
+        for session_id in session_ids:
+            for camera_id, session_list in list(self._camera_id_index.items()):
+                session_list[:] = [s for s in session_list if s != session_id]
+                if not session_list:
+                    self._camera_id_index.pop(camera_id, None)

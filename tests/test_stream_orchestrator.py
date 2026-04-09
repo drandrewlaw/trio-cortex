@@ -8,6 +8,7 @@ import pytest
 from cortex.orchestrator.stream_orchestrator import StreamOrchestrator
 from cortex.stream.config import StreamSettings
 from cortex.stream.manager import StreamManager
+from cortex.stream.media.source import MediaBuffer
 from cortex.stream.types import ProviderType, SessionState
 
 
@@ -50,9 +51,33 @@ class FakeProvider:
         return self.started and not self.stopped
 
 
+class FakeHttpProvider:
+    def __init__(self, source_url, media_buffer, settings=None, headers=None):
+        self.source_url = source_url
+        self.media_buffer = media_buffer
+        self.headers = headers
+        self.started = False
+        self.stopped = False
+
+    async def start(self):
+        self.started = True
+
+    async def stop(self):
+        self.stopped = True
+
+    def refresh_url(self, source_url):
+        self.source_url = source_url
+
+    def is_connected(self):
+        return self.started and not self.stopped
+
+
 def make_orchestrator(
     **settings_overrides,
 ) -> tuple[StreamOrchestrator, StreamManager, FakeBridge]:
+    from cortex.orchestrator.camera_registry import reset_registry
+
+    reset_registry()
     settings = StreamSettings(stream_max_sessions=10, **settings_overrides)
     manager = StreamManager(settings)
     bridge = FakeBridge()
@@ -127,6 +152,163 @@ def test_attach_and_detach_analysis_manage_job_ids(monkeypatch) -> None:
         await orchestrator.detach_analysis(session.session_id)
         assert bridge.detached == [session.session_id]
         assert session.analysis_job_ids == []
+
+    asyncio.run(run())
+
+
+def test_registry_boot_provider_parity_rtsp(monkeypatch) -> None:
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, _manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
+
+    owner = orchestrator.ensure_camera_owner(
+        "cam-rtsp",
+        "rtsp://camera.example/live",
+    )
+    provider = orchestrator.create_owner_ingest("cam-rtsp")
+
+    assert get_registry().get_owner("cam-rtsp") is owner
+    assert owner.owner_source.provider == "rtsp"
+    assert owner.normalized_source == "rtsp://camera.example/live"
+    assert isinstance(provider, FakeProvider)
+    assert provider.source_url == "rtsp://camera.example/live"
+    assert provider.media_buffer is owner.runtime.media_buffer
+
+
+def test_registry_boot_provider_parity_hls(monkeypatch) -> None:
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, _manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.FfmpegHttpIngest", FakeHttpProvider
+    )
+
+    owner = orchestrator.ensure_camera_owner(
+        "cam-hls",
+        "https://cdn.example.com/live/index.m3u8?token=secret",
+    )
+    provider = orchestrator.create_owner_ingest("cam-hls")
+
+    assert get_registry().get_owner("cam-hls") is owner
+    assert owner.owner_source.provider == "hls"
+    assert owner.normalized_source == "https://cdn.example.com/live/index.m3u8"
+    assert isinstance(provider, FakeHttpProvider)
+    assert provider.source_url == "https://cdn.example.com/live/index.m3u8?token=secret"
+    assert provider.media_buffer is owner.runtime.media_buffer
+
+
+def test_registry_boot_provider_parity_youtube(monkeypatch) -> None:
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, _manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    owner = orchestrator.ensure_camera_owner(
+        "cam-youtube",
+        "https://www.youtube.com/watch?v=abc123&t=42s",
+    )
+    provider = orchestrator.create_owner_ingest("cam-youtube")
+
+    assert get_registry().get_owner("cam-youtube") is owner
+    assert owner.owner_source.provider == "youtube"
+    assert owner.owner_source.provider_data == {"youtube_id": "abc123"}
+    assert owner.normalized_source == "youtube:abc123"
+    assert isinstance(provider, FakeProvider)
+    assert provider.source_url == "https://www.youtube.com/watch?v=abc123&t=42s"
+    assert provider.media_buffer is owner.runtime.media_buffer
+
+
+def test_registry_boot_provider_parity_earthcam(monkeypatch) -> None:
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, _manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.stream.providers.earthcam.FfmpegHttpIngest", FakeHttpProvider
+    )
+    monkeypatch.setattr(
+        "earthcam_proxy.fetch_stream_url",
+        lambda key: f"https://earthcam.example/{key}/index.m3u8?token=abc",
+    )
+
+    owner = orchestrator.ensure_camera_owner(
+        "cam-earthcam",
+        "earthcam://timessquare",
+    )
+    provider = orchestrator.create_owner_ingest("cam-earthcam")
+
+    assert get_registry().get_owner("cam-earthcam") is owner
+    assert owner.owner_source.provider == "earthcam"
+    assert owner.owner_source.provider_data == {"earthcam_key": "timessquare"}
+    assert owner.normalized_source == "earthcam://timessquare"
+    assert provider.earthcam_key == "timessquare"
+    assert (
+        provider.stream_url
+        == "https://earthcam.example/timessquare/index.m3u8?token=abc"
+    )
+    assert provider._provider.media_buffer is owner.runtime.media_buffer
+
+
+def test_boot_autostart_routes_through_registry_only(monkeypatch) -> None:
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    ensure_calls: list[tuple[str, str]] = []
+    original_ensure = orchestrator.ensure_camera_owner
+
+    def tracked_ensure(camera_id: str, source_url: str, **kwargs):
+        ensure_calls.append((camera_id, source_url))
+        return original_ensure(camera_id, source_url, **kwargs)
+
+    monkeypatch.setattr(orchestrator, "ensure_camera_owner", tracked_ensure)
+
+    async def run():
+        started = await orchestrator.autostart_enabled_cameras(
+            [
+                {
+                    "id": "cam-boot",
+                    "name": "Boot Camera",
+                    "source_url": "https://youtube.com/watch?v=boot",
+                    "enabled": True,
+                },
+                {
+                    "id": "cam-disabled",
+                    "source_url": "https://youtube.com/watch?v=disabled",
+                    "enabled": False,
+                },
+            ]
+        )
+
+        registry = get_registry()
+        owner = registry.get_owner("cam-boot")
+
+        assert started == 1
+        assert ensure_calls == [("cam-boot", "https://youtube.com/watch?v=boot")]
+        assert owner is not None
+        assert owner.runtime.create_ingest_provider is not None
+        assert owner.subscribers == []
+
+        session = await orchestrator.create_session(
+            "https://youtube.com/watch?v=boot",
+            camera_id="cam-boot",
+        )
+        await orchestrator.attach_analysis(session.session_id, "cam-boot")
+
+        assert registry.owner_count() == 1
+        assert registry.get_owner("cam-boot") is owner
+        assert owner.subscribers == [session.session_id]
+        assert bridge.attached == [(session.session_id, "cam-boot")]
+        assert manager.get_session(session.session_id).analysis_job_ids == [
+            session.session_id
+        ]
 
     asyncio.run(run())
 
@@ -254,8 +436,8 @@ def test_analysis_job_ids_clear_when_pipeline_finishes(monkeypatch) -> None:
         return None
 
     monkeypatch.setattr(
-        "cortex.orchestrator.analysis_bridge.AnalysisBridge._create_pipeline",
-        staticmethod(lambda cid: FakePipeline(cid, cid)),
+        "cortex.orchestrator.camera_registry._create_pipeline",
+        lambda cid: FakePipeline(cid, cid),
     )
     monkeypatch.setattr(
         "cortex.orchestrator.analysis_bridge.run_stream_session", done_immediately
@@ -480,5 +662,351 @@ def test_shutdown_stops_sessions_concurrently(monkeypatch) -> None:
         await orchestrator.shutdown()
         elapsed = asyncio.get_running_loop().time() - started
         assert elapsed < 0.09
+
+    asyncio.run(run())
+
+
+def test_restart_reaps_stale_owners_without_duplicates(monkeypatch) -> None:
+    from cortex.orchestrator.camera_registry import get_registry
+
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    # Phase 1: simulate a "previous run" that left owners in the registry.
+    orchestrator, _manager, _bridge = make_orchestrator()
+    orchestrator.ensure_camera_owner("cam-a", "rtsp://camera-a/live")
+    orchestrator.ensure_camera_owner("cam-b", "rtsp://camera-b/live")
+    registry = get_registry()
+    assert registry.owner_count() == 2
+
+    # Phase 2: startup() should reap all stale owners, giving a clean slate.
+    asyncio.run(orchestrator.startup())
+    assert registry.owner_count() == 0
+
+    # Phase 3: re-register the same cameras — no duplicates, no collisions.
+    owner_a = orchestrator.ensure_camera_owner("cam-a", "rtsp://camera-a/live")
+    owner_b = orchestrator.ensure_camera_owner("cam-b", "rtsp://camera-b/live")
+    assert registry.owner_count() == 2
+    assert registry.get_owner("cam-a") is owner_a
+    assert registry.get_owner("cam-b") is owner_b
+
+    # Phase 4: acquiring the same camera_id again reuses the owner.
+    reused = orchestrator.ensure_camera_owner(
+        "cam-a",
+        "rtsp://camera-a/live",
+        media_buffer=owner_a.runtime.media_buffer,
+    )
+    assert reused is owner_a
+    assert registry.owner_count() == 2
+
+
+def test_reap_stale_owners_removes_dead_tasks_only() -> None:
+    import asyncio
+
+    from cortex.orchestrator.camera_registry import (
+        CameraPipelineRegistry,
+        reset_registry,
+    )
+
+    reset_registry()
+    registry = CameraPipelineRegistry()
+
+    registry.acquire("cam-stale", "rtsp://stale/live", pipeline=None, media_buffer=None)
+    registry.acquire("cam-done", "rtsp://done/live", pipeline=None, media_buffer=None)
+
+    loop = asyncio.new_event_loop()
+    task = loop.create_task(asyncio.sleep(0))
+    loop.run_until_complete(task)
+    registry.get_owner("cam-done").runtime.ingest_task = task
+    loop.close()
+
+    registry.acquire(
+        "cam-active", "rtsp://active/live", pipeline=None, media_buffer=None
+    )
+    registry.add_subscriber("cam-active", "sess-1")
+
+    reaped = registry.reap_stale_owners()
+    assert sorted(reaped) == ["cam-done", "cam-stale"]
+    assert registry.owner_count() == 1
+    assert registry.get_owner("cam-active") is not None
+
+
+def test_reap_owner_targeted() -> None:
+    from cortex.orchestrator.camera_registry import (
+        CameraPipelineRegistry,
+        reset_registry,
+    )
+
+    reset_registry()
+    registry = CameraPipelineRegistry()
+    registry.acquire("cam-x", "rtsp://x/live", pipeline=None, media_buffer=None)
+    registry.acquire("cam-y", "rtsp://y/live", pipeline=None, media_buffer=None)
+
+    assert registry.reap_owner("cam-x") is True
+    assert registry.get_owner("cam-x") is None
+    assert registry.owner_count() == 1
+
+    assert registry.reap_owner("nonexistent") is False
+    assert registry.owner_count() == 1
+
+
+# ---------------------------------------------------------------------------
+# Stream deduplication tests
+# ---------------------------------------------------------------------------
+
+
+def test_create_session_dedup_shares_buffer_and_provider(monkeypatch) -> None:
+    """Two sessions for the same YouTube URL share one provider + buffer."""
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    async def run():
+        s1 = await orchestrator.create_session("https://youtube.com/watch?v=abc")
+        s2 = await orchestrator.create_session("https://youtube.com/watch?v=abc")
+
+        assert s1.media_buffer is s2.media_buffer
+        assert s1.provider_handle is s2.provider_handle
+        assert s1.state == SessionState.ACTIVE
+        assert s2.state == SessionState.ACTIVE
+
+        registry = get_registry()
+        owner = registry.get_owner("youtube:abc")
+        assert owner is not None
+        assert owner.subscribers == [s1.session_id, s2.session_id]
+
+    asyncio.run(run())
+
+
+def test_create_session_different_urls_get_separate_providers(
+    monkeypatch,
+) -> None:
+    """Sessions for different URLs get independent providers + buffers."""
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
+
+    async def run():
+        s1 = await orchestrator.create_session("https://youtube.com/watch?v=aaa")
+        s2 = await orchestrator.create_session("rtsp://camera.example/live")
+
+        assert s1.media_buffer is not s2.media_buffer
+        assert s1.provider_handle is not s2.provider_handle
+        assert manager.session_count() == 2
+
+        registry = get_registry()
+        assert registry.owner_count() == 2
+
+    asyncio.run(run())
+
+
+def test_stop_session_last_subscriber_stops_provider(monkeypatch) -> None:
+    """Stopping the last subscriber stops the shared provider."""
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    async def run():
+        s1 = await orchestrator.create_session("https://youtube.com/watch?v=abc")
+        s2 = await orchestrator.create_session("https://youtube.com/watch?v=abc")
+        provider = s1.provider_handle
+        assert not provider.stopped
+
+        await orchestrator.stop_session(s1.session_id)
+        assert not provider.stopped
+        assert s2.state == SessionState.ACTIVE
+
+        await orchestrator.stop_session(s2.session_id)
+        assert provider.stopped
+
+        registry = get_registry()
+        assert registry.get_owner("youtube:abc") is None
+
+    asyncio.run(run())
+
+
+def test_stop_session_non_last_preserves_provider(monkeypatch) -> None:
+    """Stopping a non-last subscriber does NOT stop the shared provider."""
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    async def run():
+        s1 = await orchestrator.create_session("https://youtube.com/watch?v=abc")
+        s2 = await orchestrator.create_session("https://youtube.com/watch?v=abc")
+        provider = s1.provider_handle
+
+        await orchestrator.stop_session(s1.session_id)
+        assert not provider.stopped
+        assert s2.state == SessionState.ACTIVE
+
+    asyncio.run(run())
+
+
+def test_create_session_dedup_with_explicit_camera_id(monkeypatch) -> None:
+    """First session uses explicit camera_id, second dedupes via source."""
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    async def run():
+        s1 = await orchestrator.create_session(
+            "https://youtube.com/watch?v=xyz", camera_id="my-cam"
+        )
+        s2 = await orchestrator.create_session("https://youtube.com/watch?v=xyz")
+
+        assert s1.media_buffer is s2.media_buffer
+        assert s1.provider_handle is s2.provider_handle
+
+        registry = get_registry()
+        owner = registry.find_owner_by_normalized_source("youtube:xyz")
+        assert owner is not None
+        assert owner.camera_id == "my-cam"
+
+    asyncio.run(run())
+
+
+def test_create_session_rtsp_dedup(monkeypatch) -> None:
+    """RTSP streams also deduplicate by normalized source."""
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
+
+    async def run():
+        s1 = await orchestrator.create_session("rtsp://cam.example/live")
+        s2 = await orchestrator.create_session("rtsp://cam.example/live")
+
+        assert s1.media_buffer is s2.media_buffer
+        assert s1.provider_handle is s2.provider_handle
+
+        registry = get_registry()
+        owner = registry.find_owner_by_normalized_source("rtsp://cam.example/live")
+        assert owner is not None
+        assert len(owner.subscribers) == 2
+
+    asyncio.run(run())
+
+
+def test_create_session_provider_failure_reaps_owner(monkeypatch) -> None:
+    """When the provider fails to start, the owner is reaped."""
+
+    class ExplodingProvider(FakeProvider):
+        async def start(self):
+            self.started = True
+            raise RuntimeError("start failed")
+
+        async def stop(self):
+            self.stopped = True
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider",
+        ExplodingProvider,
+    )
+
+    async def run():
+        from cortex.orchestrator.camera_registry import get_registry
+
+        with pytest.raises(RuntimeError):
+            await orchestrator.create_session("https://youtube.com/watch?v=fail")
+
+        registry = get_registry()
+        assert registry.find_owner_by_normalized_source("youtube:fail") is None
+        assert manager.session_count() == 0
+
+    asyncio.run(run())
+
+
+def test_manager_create_session_with_external_buffer() -> None:
+    """StreamManager.create_session accepts a pre-built MediaBuffer."""
+    settings = StreamSettings(stream_max_sessions=10)
+    manager = StreamManager(settings)
+    buf = MediaBuffer(max_seconds=30, max_bytes=1024, frame_width=640, frame_height=480)
+
+    session = manager.create_session("rtsp://x", ProviderType.RTSP, media_buffer=buf)
+    assert session.media_buffer is buf
+
+
+def test_manager_create_session_without_buffer_creates_default() -> None:
+    """StreamManager.create_session creates a buffer when none is passed."""
+    settings = StreamSettings(stream_max_sessions=10)
+    manager = StreamManager(settings)
+
+    session = manager.create_session("rtsp://x", ProviderType.RTSP)
+    assert session.media_buffer is not None
+
+
+def test_registry_find_owner_by_normalized_source() -> None:
+    """find_owner_by_normalized_source returns the correct owner."""
+    from cortex.orchestrator.camera_registry import (
+        CameraPipelineRegistry,
+        reset_registry,
+    )
+
+    reset_registry()
+    registry = CameraPipelineRegistry()
+    registry.acquire("cam-1", "rtsp://a/live", pipeline=None, media_buffer=None)
+
+    found = registry.find_owner_by_normalized_source("rtsp://a/live")
+    assert found is not None
+    assert found.camera_id == "cam-1"
+
+    assert registry.find_owner_by_normalized_source("rtsp://nonexistent/live") is None
+
+
+def test_five_sessions_same_url_single_provider(monkeypatch) -> None:
+    """Reproduces the original bug: 5 sessions for same URL, only 1 provider."""
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, manager, _bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    async def run():
+        sessions = []
+        for _ in range(5):
+            s = await orchestrator.create_session(
+                "https://youtube.com/watch?v=rnXIjl_Rzy4"
+            )
+            sessions.append(s)
+
+        provider = sessions[0].provider_handle
+        for s in sessions:
+            assert s.provider_handle is provider
+            assert s.media_buffer is sessions[0].media_buffer
+            assert s.state == SessionState.ACTIVE
+
+        registry = get_registry()
+        owner = registry.get_owner("youtube:rnXIjl_Rzy4")
+        assert owner is not None
+        assert len(owner.subscribers) == 5
+
+        for s in sessions[:-1]:
+            await orchestrator.stop_session(s.session_id)
+            assert not provider.stopped
+
+        await orchestrator.stop_session(sessions[-1].session_id)
+        assert provider.stopped
 
     asyncio.run(run())

@@ -10,6 +10,7 @@ yt-dlp==2026.03.17
 cachetools==7.0.5
 torch
 torchvision
+ultralytics
 timm
 einops
 transformers

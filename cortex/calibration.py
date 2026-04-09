@@ -1,7 +1,7 @@
 """Cloud-assisted counting calibration.
 
 Uses a cloud vision model (Gemini) to produce ground truth counts
-on a few sample frames, then calibrates the local YOLO correction factor.
+on a few sample frames, then calibrates the YOLO correction factor.
 
 Cost: ~$0.01 per frame (Gemini Flash vision)
 Usage: 5 frames on setup + 1 frame every 4-6 hours = ~$1.20/camera/month
@@ -10,7 +10,7 @@ Flow:
     1. capture_calibration_frames() — grab N frames from camera
     2. get_cloud_counts() — send to Gemini for accurate counting
     3. compute_correction() — compare cloud vs YOLO, derive factor
-    4. apply to PeopleCounter.correction_factor
+    4. apply correction factor
 """
 
 from __future__ import annotations
@@ -84,42 +84,49 @@ def get_cloud_count(frame_bgr: np.ndarray, api_key: str | None = None) -> int | 
 
 
 def calibrate_counter(
-    counter,  # PeopleCounter instance
+    detect_fn_or_counter,
     frames: list[np.ndarray],
     api_key: str | None = None,
 ) -> CalibrationResult:
     """Run calibration: compare cloud counts vs YOLO counts on sample frames.
 
     Args:
-        counter: PeopleCounter with YOLO detector
+        detect_fn_or_counter: Either a PeopleCounter instance (cortex.counter)
+                              or a callable that takes a BGR frame and returns
+                              a dict with at least {"people_count": int, "by_class": dict}.
         frames: list of BGR frames to calibrate on (recommend 3-5)
         api_key: Gemini API key (or from env)
 
     Returns:
         CalibrationResult with the computed correction factor
     """
+    from cortex.counter import PeopleCounter
+
+    is_people_counter = isinstance(detect_fn_or_counter, PeopleCounter)
+
+    def _get_yolo_count(counter_or_fn, frame: np.ndarray) -> int:
+        if is_people_counter:
+            counter_or_fn._seen_ids.clear()
+            counter_or_fn._tracker = None
+            counter_or_fn._initialized = False
+            counter_or_fn._recent_raw_counts.clear()
+            counter_or_fn._kalman = None
+            result = counter_or_fn.process(frame)
+            return result.by_class.get("person", 0)
+        result = counter_or_fn(frame)
+        return result.get("people_count", result.get("by_class", {}).get("person", 0))
+
     cloud_counts: list[int] = []
     yolo_counts: list[int] = []
 
     for i, frame in enumerate(frames):
-        # Get cloud count
         cloud = get_cloud_count(frame, api_key)
         if cloud is None or cloud == 0:
             continue
 
-        # Get YOLO count on same frame
-        # Reset tracker + smoothing for independent per-frame count
-        counter._seen_ids.clear()
-        counter._tracker = None
-        counter._initialized = False
-        counter._recent_raw_counts.clear()
-        counter._kalman = None
-        result = counter.process(frame)
-        yolo = result.by_class.get("person", 0)
+        yolo = _get_yolo_count(detect_fn_or_counter, frame)
 
         if yolo == 0:
-            # YOLO detected nothing — can't compute ratio
-            # Still useful: cloud says there are people YOLO missed
             logger.info("Frame %d: cloud=%d, YOLO=0 (skipped for ratio)", i, cloud)
             continue
 
@@ -157,8 +164,6 @@ def calibrate_counter(
     cv = std / mean if mean > 0 else 1.0  # coefficient of variation
     confidence = max(0, min(1, 1.0 - cv))  # 1.0 = perfectly consistent
 
-    # Apply to counter
-    counter.correction_factor = correction_factor
     logger.info(
         "Calibration complete: factor=%.2fx, confidence=%.0f%%, "
         "cloud_avg=%.1f, yolo_avg=%.1f, %d frames",
@@ -168,6 +173,9 @@ def calibrate_counter(
         np.mean(yolo_counts),
         len(cloud_counts),
     )
+
+    if is_people_counter:
+        detect_fn_or_counter.correction_factor = correction_factor
 
     return CalibrationResult(
         correction_factor=round(correction_factor, 3),

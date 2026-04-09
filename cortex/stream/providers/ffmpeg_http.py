@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from cortex.stream.config import StreamSettings
 from cortex.stream.media.demux_worker import (
     FfmpegDemuxWorker,
     build_http_demux_cmd,
@@ -134,11 +135,13 @@ class FfmpegHttpIngest:
         self,
         url: str,
         media_buffer: MediaBuffer,
+        settings: StreamSettings | None = None,
         proxy_config: ProxyConfig | None = None,
         headers: str | None = None,
     ) -> None:
         self._url = url
         self._media_buffer = media_buffer
+        self._settings = settings or StreamSettings()
         self._proxy_config = proxy_config
         self._headers = headers
         self._worker: FfmpegDemuxWorker | None = None
@@ -232,6 +235,9 @@ class FfmpegHttpIngest:
                     stream,
                     proxy_url=proxy_url,
                     headers=headers,
+                    analysis_width=self._settings.stream_analysis_width,
+                    analysis_height=self._settings.stream_analysis_height,
+                    analysis_fps=self._settings.stream_analysis_fps,
                 ),
                 subprocess_env=_build_subprocess_proxy_env(proxy_url),
             )

@@ -200,7 +200,9 @@ async def list_cameras(request: Request):
 
 
 @router.post("/api/cameras", response_model=CameraOut, status_code=201)
-async def create_camera(request: Request, body: CameraIn, user: dict = Depends(require_auth)):
+async def create_camera(
+    request: Request, body: CameraIn, user: dict = Depends(require_auth)
+):
     """Register a new camera."""
     store = _get_store(request)
     camera_payload = body.model_dump()
@@ -216,7 +218,9 @@ async def create_camera(request: Request, body: CameraIn, user: dict = Depends(r
 
 
 @router.delete("/api/cameras/{camera_id}", status_code=204)
-async def delete_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
+async def delete_camera(
+    request: Request, camera_id: str, user: dict = Depends(require_auth)
+):
     """Delete a camera."""
     store = _get_store(request)
     await _verify_camera_ownership(camera_id, request, store)
@@ -279,7 +283,9 @@ async def _call_llm_intent(intent: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/start-watch")
-async def start_camera_watch(request: Request, camera_id: str, user: dict = Depends(require_auth)):
+async def start_camera_watch(
+    request: Request, camera_id: str, user: dict = Depends(require_auth)
+):
     """Start watching a registered camera with auto-configured conditions.
 
     Uses the camera's intent_config to generate VLM conditions.
@@ -324,7 +330,9 @@ async def start_camera_watch(request: Request, camera_id: str, user: dict = Depe
     }
 
 
-@router.post("/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut)
+@router.post(
+    "/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut
+)
 async def configure_intent(
     request: Request,
     camera_id: str,
@@ -333,7 +341,7 @@ async def configure_intent(
 ):
     """Translate a natural language monitoring intent into structured VLM config via Gemini."""
     store = _get_store(request)
-    cam = await _verify_camera_ownership(camera_id, request, store)
+    await _verify_camera_ownership(camera_id, request, store)
 
     intent_text = body.intent.strip()
     if not intent_text:
@@ -350,7 +358,9 @@ async def configure_intent(
 
 
 @router.get("/api/cameras/{camera_id}/snapshot")
-async def camera_snapshot(request: Request, camera_id: str, user: dict = Depends(require_auth)):
+async def camera_snapshot(
+    request: Request, camera_id: str, user: dict = Depends(require_auth)
+):
     """Capture a live snapshot from a camera, with in-memory + disk caching."""
     store = _get_store(request)
     cam = await _verify_camera_ownership(camera_id, request, store)
@@ -386,7 +396,9 @@ async def camera_snapshot(request: Request, camera_id: str, user: dict = Depends
 
 
 @router.post("/api/cameras/{camera_id}/calibrate")
-async def calibrate_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
+async def calibrate_camera(
+    request: Request, camera_id: str, user: dict = Depends(require_auth)
+):
     """Auto-calibrate counting correction factor using Gemini cloud vision.
 
     Captures 5 frames from the camera, sends to Gemini for accurate counting,
@@ -415,13 +427,11 @@ async def calibrate_camera(request: Request, camera_id: str, user: dict = Depend
     if len(frames) < 2:
         raise HTTPException(502, f"Could only capture {len(frames)} frames (need ≥2)")
 
-    # Run calibration
+    # Run calibration via shared YOLO service
     from cortex.calibration import calibrate_counter
-    from trio_core.counter import PeopleCounter
+    from cortex.detector import detect as _shared_detect
 
-    counter = PeopleCounter()
-
-    result = await asyncio.to_thread(calibrate_counter, counter, frames)
+    result = await asyncio.to_thread(calibrate_counter, _shared_detect, frames)
 
     # Store correction factor in camera config
     intent_config = cam.get("intent_config", {})
@@ -499,7 +509,9 @@ async def _auto_detect_scene(source_url: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/auto-setup")
-async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
+async def auto_setup_camera(
+    request: Request, camera_id: str, user: dict = Depends(require_auth)
+):
     """Zero-config camera setup: auto-detect scene + auto-calibrate.
 
     1. Captures a frame → Gemini detects scene type → configures intent/prompts
@@ -539,10 +551,9 @@ async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depen
 
         if len(frames) >= 2:
             from cortex.calibration import calibrate_counter
-            from trio_core.counter import PeopleCounter
+            from cortex.detector import detect as _shared_detect
 
-            counter = PeopleCounter()
-            cal = await asyncio.to_thread(calibrate_counter, counter, frames)
+            cal = await asyncio.to_thread(calibrate_counter, _shared_detect, frames)
             calibration_result = {
                 "correction_factor": cal.correction_factor,
                 "confidence": cal.confidence,
@@ -614,7 +625,9 @@ async def refresh_snapshots(
                 await st.save_camera_snapshot(cam_id, frame_bytes)
                 logger.info("Refreshed snapshot for camera %s", cam_id)
             except Exception:
-                logger.warning("Failed to refresh snapshot for camera %s", cam_id, exc_info=True)
+                logger.warning(
+                    "Failed to refresh snapshot for camera %s", cam_id, exc_info=True
+                )
 
         await asyncio.gather(*[_refresh_one(c) for c in camera_list])
 

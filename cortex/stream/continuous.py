@@ -304,13 +304,6 @@ class ContinuousStreamProcessor:
 
     def _run_yolo_and_check(self, frame: np.ndarray, timestamp: float):
         """Run YOLO on frame, fire event if object counts changed."""
-        import sys
-        from pathlib import Path
-
-        sys.path.insert(
-            0, str(Path(__file__).parent.parent.parent / "trio-core" / "src")
-        )
-
         from cortex.detector import detect
 
         self.stats["yolo_triggered"] += 1

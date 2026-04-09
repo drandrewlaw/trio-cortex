@@ -27,15 +27,15 @@ if _env_file.exists():
 
     load_dotenv(_env_file)
 
-import uvicorn
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import uvicorn  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
+from fastapi import Request  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 
-from api.store import EventStore
-from cortex.stream.exceptions import (
+from api.store import EventStore  # noqa: E402
+from cortex.stream.exceptions import (  # noqa: E402
     MaxSessionsReached,
     SessionNotFound,
     StreamError,
@@ -43,7 +43,11 @@ from cortex.stream.exceptions import (
     WHIPNegotiationError,
 )
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
 logger = logging.getLogger("trio.cortex")
 
 
@@ -89,6 +93,19 @@ async def lifespan(app: FastAPI):
     await store.init()
     app.state.event_store = store
 
+    # ── Shared inference runtime ────────────────────────────────────────
+    try:
+        from cortex.inference import (
+            get_inference_runtime,
+            warm_global_inference_runtime,
+        )
+
+        app.state.inference_runtime = get_inference_runtime()
+        warm_global_inference_runtime()
+        logger.info("Shared inference runtime initialized")
+    except Exception:
+        logger.warning("Shared inference runtime failed to initialize", exc_info=True)
+
     # ── Stream subsystem ─────────────────────────────────────────────────
     try:
         from cortex.db import TrioDB
@@ -113,108 +130,20 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("Stream subsystem failed to initialize", exc_info=True)
 
-    # ── Auto-start pipelines for all enabled cameras ─────────────────────
-    try:
-        import subprocess
-        import re as _re
-
-        cameras = await store.list_cameras()
-        started = 0
-        for cam in cameras:
-            if not cam.get("enabled", True) or not cam.get("source_url"):
-                continue
-
-            cam_id = cam["id"]
-            cam_name = cam.get("name", cam_id)
-            source_url = cam["source_url"]
-            safe_id = _re.sub(r"[^a-zA-Z0-9_-]", "_", cam_id)
-
-            # Detect source type from URL
-            if source_url.startswith("earthcam://"):
-                earthcam_key = source_url.replace("earthcam://", "")
-                cmd = [
-                    sys.executable,
-                    "pipeline_unified.py",
-                    "--source",
-                    "earthcam",
-                    "--earthcam-id",
-                    earthcam_key,
-                    "--camera-id",
-                    cam_id,
-                    "--camera-name",
-                    cam_name,
-                    "--hours",
-                    "24",
-                ]
-            elif "youtube.com" in source_url or "youtu.be" in source_url:
-                cmd = [
-                    sys.executable,
-                    "pipeline_unified.py",
-                    "--source",
-                    "youtube",
-                    "--youtube-url",
-                    source_url,
-                    "--camera-id",
-                    cam_id,
-                    "--camera-name",
-                    cam_name,
-                    "--hours",
-                    "24",
-                ]
-            elif source_url.endswith(".m3u8") or source_url.startswith("http"):
-                cmd = [
-                    sys.executable,
-                    "pipeline_unified.py",
-                    "--source",
-                    "hls",
-                    "--hls-url",
-                    source_url,
-                    "--camera-id",
-                    cam_id,
-                    "--camera-name",
-                    cam_name,
-                    "--hours",
-                    "24",
-                ]
-            elif source_url.startswith("rtsp://"):
-                cmd = [
-                    sys.executable,
-                    "pipeline_unified.py",
-                    "--source",
-                    "rtsp",
-                    "--rtsp-url",
-                    source_url,
-                    "--camera-id",
-                    cam_id,
-                    "--camera-name",
-                    cam_name,
-                    "--hours",
-                    "24",
-                ]
-            else:
-                logger.warning(
-                    "Unknown source type for %s: %s", cam_id, source_url[:50]
-                )
-                continue
-
-            log_file = f"/tmp/trio_pipe_{safe_id}.log"
-            with open(log_file, "w") as log_f:
-                proc = subprocess.Popen(
-                    cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True
-                )
-            logger.info(
-                "Started pipeline for %s [%s] (PID %d, log: %s)",
-                cam_id,
-                source_url[:30],
-                proc.pid,
-                log_file,
+    # ── Register enabled camera owners through orchestrator ──────────────
+    if hasattr(app.state, "stream_orchestrator"):
+        try:
+            cameras = await store.list_cameras()
+            started = await app.state.stream_orchestrator.autostart_enabled_cameras(
+                cameras
             )
-            started += 1
-
-        if started:
-            logger.info("Auto-started %d pipeline(s) on server boot", started)
-    except Exception:
-        logger.warning("Pipeline auto-start failed", exc_info=True)
+            if started:
+                logger.info(
+                    "Auto-start registered %d camera owner(s) on server boot",
+                    started,
+                )
+        except Exception:
+            logger.warning("Pipeline auto-start failed", exc_info=True)
 
     logger.info("Cortex application server ready — event store loaded")
     yield
@@ -298,11 +227,17 @@ def create_app() -> FastAPI:
     # ── Health endpoint ───────────────────────────────────────────────────
     @app.get("/health")
     async def health():
-        model = os.environ.get("TRIO_MODEL", "not-configured")
+        inference_runtime = getattr(app.state, "inference_runtime", None)
+        inference = None
+        if inference_runtime:
+            from dataclasses import asdict
+
+            inference = asdict(inference_runtime.status())
         return {
             "status": "ok",
             "service": "trio-cortex",
-            "model": model,
+            "model": os.environ.get("TRIO_MODEL", "not-configured"),
+            "inference": inference,
         }
 
     return app
