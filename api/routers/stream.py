@@ -15,7 +15,7 @@ from api.stream_models import (
     CreateStreamSessionRequest,
     StreamSessionResponse,
 )
-from cortex.stream.exceptions import CameraIngestConflict, SessionNotFound
+from cortex.stream.exceptions import SessionNotFound
 from cortex.stream.types import ProviderType, SessionState
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
@@ -119,10 +119,7 @@ async def ingest_camera_stream(camera_id: str, request: Request) -> Response:
     )
     try:
         await _orchestrator(request).ingest_http_mpegts(camera_id, request)
-    except CameraIngestConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (TimeoutError, ClientDisconnect):
-        # Idle timeout and abrupt client disconnect are normal ingest teardown paths.
         pass
 
     return Response(status_code=204)

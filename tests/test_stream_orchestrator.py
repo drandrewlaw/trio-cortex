@@ -16,21 +16,32 @@ class FakeBridge:
     def __init__(self):
         self.attached = []
         self.detached = []
+        self._tasks: dict = {}
+        self._session_camera_ids: dict = {}
+        self._session_buffers: dict = {}
+        self._completion_callbacks: dict = {}
+        self._fake_task_counter = 0
 
     async def attach(self, session, camera_id=None, on_complete=None):
         self.attached.append((session.session_id, camera_id))
+        self._session_camera_ids[session.session_id] = camera_id or session.session_id
+        if session.session_id not in self._tasks:
+            self._fake_task_counter += 1
+            self._tasks[session.session_id] = f"task-{self._fake_task_counter}"
         if on_complete is not None:
             self.on_complete = on_complete
         return session.session_id
 
     async def detach(self, session_id):
         self.detached.append(session_id)
+        self._tasks.pop(session_id, None)
+        self._session_camera_ids.pop(session_id, None)
 
     def is_attached(self, session_id):
-        return (
-            session_id in {sid for sid, _ in self.attached}
-            and session_id not in self.detached
-        )
+        return session_id in self._tasks and session_id in self._session_camera_ids
+
+    def _handle_owner_task_done(self, camera_id, task):
+        pass
 
 
 class FakeProvider:
@@ -483,144 +494,130 @@ def test_analysis_job_ids_clear_when_pipeline_finishes(monkeypatch) -> None:
     asyncio.run(run())
 
 
-def test_ingest_http_mpegts_rejects_duplicate_camera(monkeypatch) -> None:
+def test_ingest_http_mpegts_concurrent_posts_both_pump_bytes(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        lambda payload: True,
+    )
+    orchestrator, _manager, bridge = make_orchestrator()
+
+    class FakeRequest:
+        def __init__(self, chunks):
+            self._chunks = list(chunks)
+
+        async def stream(self):
+            for chunk in self._chunks:
+                yield chunk
+
+    async def run():
+        from cortex.orchestrator.camera_registry import get_registry
+
+        await orchestrator.ingest_http_mpegts("cam-1", FakeRequest([b"\x47" * 188]))
+        assert bridge.is_attached("ingest:cam-1")
+        owner = get_registry().get_owner("cam-1")
+        assert owner is not None
+        assert owner.runtime.media_buffer is not None
+        total, _, _ = owner.runtime.media_buffer.snapshot()
+        assert total == 188
+
+        await orchestrator.ingest_http_mpegts("cam-1", FakeRequest([b"\x47" * 376]))
+        assert bridge.is_attached("ingest:cam-1")
+        total, _, _ = owner.runtime.media_buffer.snapshot()
+        assert total >= 188
+
+    asyncio.run(run())
+
+
+def test_ingest_http_mpegts_attaches_analysis_once_per_camera(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        lambda payload: True,
+    )
+    orchestrator, _manager, bridge = make_orchestrator()
+
+    class FakeRequest:
+        def __init__(self, chunks):
+            self._chunks = list(chunks)
+
+        async def stream(self):
+            for chunk in self._chunks:
+                yield chunk
+
+    async def run():
+        await orchestrator.ingest_http_mpegts("cam-2", FakeRequest([b"\x47" * 188]))
+        assert "ingest:cam-2" in bridge._session_camera_ids
+        assert bridge._session_camera_ids["ingest:cam-2"] == "cam-2"
+
+        await orchestrator.ingest_http_mpegts("cam-2", FakeRequest([b"\x47" * 188]))
+        assert bridge._session_camera_ids["ingest:cam-2"] == "cam-2"
+
+    asyncio.run(run())
+
+
+def test_ingest_http_mpegts_idle_reaper_stops_analysis(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        lambda payload: True,
+    )
+    orchestrator, _manager, _bridge = make_orchestrator(
+        stream_ingest_camera_idle_seconds=0.05,
+    )
+
+    class FakeRequest:
+        async def stream(self):
+            yield b"\x47" * 188
+
+    async def run():
+        await orchestrator.ingest_http_mpegts("cam-reap", FakeRequest())
+        from cortex.orchestrator.camera_registry import get_registry
+
+        owner = get_registry().get_owner("cam-reap")
+        assert owner is not None
+        await asyncio.sleep(0.15)
+        owner = get_registry().get_owner("cam-reap")
+        assert owner is None
+
+    asyncio.run(run())
+
+
+def test_ingest_http_mpegts_pumps_bytes_into_camera_buffer(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        lambda payload: True,
+    )
     orchestrator, _manager, _bridge = make_orchestrator()
 
-    class FakeIngestProvider(FakeProvider):
-        def __init__(
-            self,
-            request,
-            media_buffer,
-            on_first_payload=None,
-            idle_timeout_seconds=15.0,
-        ):
-            del request
-            del idle_timeout_seconds
-            super().__init__("ingest://cam-1", media_buffer, None)
-            self._on_first_payload = on_first_payload
-
-        async def start(self):
-            self.started = True
-            if self._on_first_payload is not None:
-                self._on_first_payload()
-
-        async def wait(self):
-            await asyncio.sleep(0.01)
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.HttpMpegtsIngestProvider",
-        FakeIngestProvider,
-    )
-
     class FakeRequest:
         async def stream(self):
             yield b"\x47" * 188
 
     async def run():
-        first = asyncio.create_task(
-            orchestrator.ingest_http_mpegts("cam-1", FakeRequest())
-        )
-        await asyncio.sleep(0)
-        with pytest.raises(Exception, match="active ingest"):
-            await orchestrator.ingest_http_mpegts("cam-1", FakeRequest())
-        await first
+        from cortex.orchestrator.camera_registry import get_registry
 
-    asyncio.run(run())
-
-
-def test_ingest_http_mpegts_attaches_and_detaches_analysis(monkeypatch) -> None:
-    orchestrator, manager, bridge = make_orchestrator()
-
-    class FakeIngestProvider(FakeProvider):
-        def __init__(
-            self,
-            request,
-            media_buffer,
-            on_first_payload=None,
-            idle_timeout_seconds=15.0,
-        ):
-            del request
-            del idle_timeout_seconds
-            super().__init__("ingest://cam-2", media_buffer, None)
-            self._on_first_payload = on_first_payload
-
-        async def start(self):
-            self.started = True
-            if self._on_first_payload is not None:
-                self._on_first_payload()
-
-        async def wait(self):
-            return None
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.HttpMpegtsIngestProvider",
-        FakeIngestProvider,
-    )
-
-    class FakeRequest:
-        async def stream(self):
-            yield b"\x47" * 188
-
-    async def run():
         await orchestrator.ingest_http_mpegts("cam-2", FakeRequest())
-        sessions = manager.list_sessions()
-        assert sessions[0].metadata["camera_id"] == "cam-2"
-        assert bridge.attached == [(sessions[0].session_id, "cam-2")]
-        assert bridge.detached == [sessions[0].session_id]
-        assert sessions[0].state == SessionState.CLOSED
+        owner = get_registry().get_owner("cam-2")
+        assert owner is not None
+        total, _, _ = owner.runtime.media_buffer.snapshot()
+        assert total == 188
 
     asyncio.run(run())
 
 
-def test_ingest_http_mpegts_logs_session_activation_and_close(
-    monkeypatch, caplog
-) -> None:
-    orchestrator, manager, _bridge = make_orchestrator()
-
-    class FakeIngestProvider(FakeProvider):
-        def __init__(
-            self,
-            request,
-            media_buffer,
-            on_first_payload=None,
-            idle_timeout_seconds=15.0,
-        ):
-            del request
-            del idle_timeout_seconds
-            super().__init__("ingest://cam-log", media_buffer, None)
-            self._on_first_payload = on_first_payload
-
-        async def start(self):
-            self.started = True
-            if self._on_first_payload is not None:
-                self._on_first_payload()
-
-        async def wait(self):
-            return None
-
+def test_ingest_http_mpegts_logs_camera_acceptance(monkeypatch, caplog) -> None:
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.HttpMpegtsIngestProvider",
-        FakeIngestProvider,
+        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        lambda payload: True,
     )
+    orchestrator, _manager, _bridge = make_orchestrator()
 
     class FakeRequest:
         async def stream(self):
             yield b"\x47" * 188
 
-    with caplog.at_level(
-        logging.INFO, logger="cortex.orchestrator.stream_orchestrator"
-    ):
+    with caplog.at_level(logging.INFO, logger="cortex.orchestrator.camera_registry"):
         asyncio.run(orchestrator.ingest_http_mpegts("cam-log", FakeRequest()))
 
-    session = manager.list_sessions()[0]
-    assert (
-        f"Created HTTP MPEG-TS ingest session {session.session_id} for camera cam-log"
-        in caplog.text
-    )
-    assert (
-        f"Closed HTTP MPEG-TS ingest session {session.session_id} for camera cam-log"
-        in caplog.text
-    )
+    assert "Created owner for camera_id=cam-log" in caplog.text
 
 
 def test_startup_no_longer_initializes_whip_runtime(monkeypatch) -> None:

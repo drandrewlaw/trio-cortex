@@ -6,18 +6,22 @@ from urllib.parse import parse_qs, urlparse
 
 from cortex.orchestrator.analysis_bridge import AnalysisBridge
 from cortex.orchestrator.camera_registry import OwnerSourceSpec, get_registry
+import time
+
 from cortex.stream.config import StreamSettings
 from cortex.stream.exceptions import (
-    CameraIngestConflict,
     SessionNotFound,
     StreamError,
     StreamResolutionError,
 )
+from cortex.stream.media.shared import SharedBuffer
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.providers.earthcam import EarthCamIngestProvider
-from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
+from cortex.stream.providers.ffmpeg_http import (
+    FfmpegHttpIngest,
+    mpegts_contains_decodable_keyframe,
+)
 from cortex.stream.manager import StreamManager
-from cortex.stream.providers.http_mpegts_ingest import HttpMpegtsIngestProvider
 from cortex.stream.providers.rtsp import RTSPProvider
 from cortex.stream.providers.youtube import YouTubeProvider
 from cortex.stream.types import ProviderType, SessionState
@@ -47,6 +51,7 @@ class StreamOrchestrator:
         self._manager = stream_manager
         self._bridge = analysis_bridge
         self._settings = settings
+        self._ingest_idle_tasks: dict[str, asyncio.Task] = {}
 
     @staticmethod
     def _detect_provider(url: str) -> ProviderType:
@@ -266,6 +271,57 @@ class StreamOrchestrator:
             return session
         return None
 
+    # ------------------------------------------------------------------
+    # Per-camera idle reaper for HTTP ingest byte-sink mode
+    # ------------------------------------------------------------------
+
+    def _reset_ingest_idle_timer(self, camera_id: str) -> None:
+        """Reset (or start) the idle timer for a camera's ingest.
+
+        Each incoming POST resets the timer.  If no POST arrives within
+        ``stream_ingest_camera_idle_seconds`` the analysis is detached and
+        the owner reaped.
+        """
+        old_task = self._ingest_idle_tasks.get(camera_id)
+        if old_task is not None and not old_task.done():
+            old_task.cancel()
+
+        timeout = self._settings.stream_ingest_camera_idle_seconds
+
+        async def _idle_reaper() -> None:
+            try:
+                await asyncio.sleep(timeout)
+            except asyncio.CancelledError:
+                return
+            logger.info(
+                "Ingest idle timeout (%.0fs) for camera %s — stopping analysis",
+                timeout,
+                camera_id,
+            )
+            self._ingest_idle_tasks.pop(camera_id, None)
+            registry = get_registry()
+            owner = registry.get_owner(camera_id)
+            if owner is not None:
+                analysis_task = owner.runtime.analysis_task
+                if analysis_task is not None and not analysis_task.done():
+                    analysis_task.cancel()
+                    try:
+                        await analysis_task
+                    except asyncio.CancelledError:
+                        pass
+                registry.reap_owner(camera_id)
+
+        task = asyncio.create_task(
+            _idle_reaper(), name=f"ingest-idle-reaper-{camera_id}"
+        )
+        self._ingest_idle_tasks[camera_id] = task
+
+    def cancel_ingest_idle_timer(self, camera_id: str) -> None:
+        """Cancel the idle reaper for a camera (e.g. during shutdown)."""
+        task = self._ingest_idle_tasks.pop(camera_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+
     async def create_session(
         self,
         source_url: str,
@@ -404,71 +460,93 @@ class StreamOrchestrator:
         )
         return self._manager.get_session(session_id), sdp_answer
 
+    async def _ensure_ingest_analysis(self, camera_id: str) -> None:
+        """Attach analysis for an HTTP ingest camera (idempotent).
+
+        Uses a stable ``ingest:{camera_id}`` key so the bridge recognises
+        repeat calls and does not re-create the analysis task.
+        """
+        ingest_session_id = f"ingest:{camera_id}"
+        if self._bridge.is_attached(ingest_session_id):
+            return
+
+        registry = get_registry()
+        owner = registry.get_owner(camera_id)
+        if owner is None:
+            return
+
+        shared = SharedBuffer(owner.runtime.media_buffer, owner_id=ingest_session_id)
+        shared.__enter__()
+        self._bridge._session_buffers[ingest_session_id] = shared
+        self._bridge._session_camera_ids[ingest_session_id] = camera_id
+
+        task = owner.runtime.analysis_task
+        if task is None or task.done():
+            pipeline = owner.runtime.pipeline
+            if pipeline is None:
+                pipeline = await asyncio.to_thread(registry.ensure_pipeline, camera_id)
+
+            async def _run() -> None:
+                from cortex.orchestrator.analysis_bridge import (
+                    _OwnerAnalysisSession,
+                    run_stream_session,
+                )
+
+                analysis_session = _OwnerAnalysisSession(
+                    camera_id=camera_id,
+                    shared_buffer=self._bridge._session_buffers.get(ingest_session_id),
+                )
+                await run_stream_session(
+                    pipeline,
+                    analysis_session,
+                    bridge=self._bridge,
+                    bridge_session_id=ingest_session_id,
+                )
+
+            task = asyncio.create_task(_run(), name=f"ingest-analysis-{camera_id}")
+            owner.runtime.analysis_task = task
+            task.add_done_callback(
+                lambda completed_task: self._bridge._handle_owner_task_done(
+                    camera_id,
+                    completed_task,
+                )
+            )
+
+        self._bridge._tasks[ingest_session_id] = task
+        registry.add_subscriber(camera_id, ingest_session_id)
+
     async def ingest_http_mpegts(self, camera_id: str, request) -> None:
-        if self._find_active_camera_ingest(camera_id) is not None:
-            raise CameraIngestConflict(
-                f"Camera {camera_id} already has an active ingest"
+        registry = get_registry()
+        owner = registry.get_owner(camera_id)
+        if owner is None:
+            owner = self.ensure_camera_owner(
+                camera_id=camera_id,
+                source_url=f"http-ingest://{camera_id}",
             )
+        media_buffer = owner.runtime.media_buffer
 
-        session = self._manager.create_session(
-            f"http-ingest://{camera_id}",
-            ProviderType.HTTP_MPEGTS,
-        )
-        session.metadata["camera_id"] = camera_id
-        session.metadata["auto_analyze"] = True
-        session.metadata["ingest_transport"] = "http_mpegts"
-        logger.info(
-            "Created HTTP MPEG-TS ingest session %s for camera %s",
-            session.session_id,
-            camera_id,
-        )
+        await self._ensure_ingest_analysis(camera_id)
+        self._reset_ingest_idle_timer(camera_id)
 
-        def activate_session() -> None:
-            if session.state == SessionState.CONNECTING:
-                session.transition_to(SessionState.ACTIVE)
+        stream = request.stream().__aiter__()
+        while True:
+            try:
+                async with asyncio.timeout(
+                    self._settings.stream_ingest_idle_timeout_seconds
+                ):
+                    chunk = await anext(stream)
+            except StopAsyncIteration:
+                return
+            except TimeoutError:
+                return
 
-        provider = HttpMpegtsIngestProvider(
-            request,
-            session.media_buffer,
-            on_first_payload=activate_session,
-            idle_timeout_seconds=self._settings.stream_ingest_idle_timeout_seconds,
-        )
-        session.provider_handle = provider
-        self._manager.persist_session(session)
+            if not chunk:
+                continue
 
-        try:
-            session.transition_to(SessionState.CONNECTING)
-            await provider.start()
-            await self.attach_analysis(session.session_id, camera_id)
-            await provider.wait()
-        except Exception as exc:
-            session.error = str(exc)
-            if session.state != SessionState.ACTIVE:
-                session.transition_to(SessionState.FAILED)
-            logger.warning(
-                "HTTP MPEG-TS ingest session %s for camera %s failed: %s",
-                session.session_id,
-                camera_id,
-                session.error,
-            )
-            raise
-        finally:
-            await self.detach_analysis(session.session_id)
-            if session.provider_handle is not None:
-                await session.provider_handle.stop()
-            if session.state == SessionState.ACTIVE:
-                session.transition_to(SessionState.DRAINING)
-            buffered_bytes = 0
-            if session.media_buffer is not None:
-                buffered_bytes = session.media_buffer.snapshot()[0]
-            self._manager.close_session(session.session_id)
-            logger.info(
-                "Closed HTTP MPEG-TS ingest session %s for camera %s (state=%s buffered_bytes=%d error=%s)",
-                session.session_id,
-                camera_id,
-                session.state.value,
-                buffered_bytes,
-                session.error or "",
+            media_buffer.append(
+                chunk,
+                captured_at=time.monotonic(),
+                is_keyframe=mpegts_contains_decodable_keyframe(chunk),
             )
 
     async def stop_session(self, session_id: str) -> None:

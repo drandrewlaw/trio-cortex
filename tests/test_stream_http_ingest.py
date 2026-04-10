@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from starlette.requests import ClientDisconnect
 
 from api.routers.stream import router as stream_router
-from cortex.stream.exceptions import CameraIngestConflict
 
 
 class FakeStore:
@@ -21,13 +20,8 @@ class FakeStore:
 class FakeOrchestrator:
     def __init__(self):
         self.calls = []
-        self.raise_conflict = False
 
     async def ingest_http_mpegts(self, camera_id: str, request):
-        if self.raise_conflict:
-            raise CameraIngestConflict(
-                f"Camera {camera_id} already has an active ingest"
-            )
         body = bytearray()
         async for chunk in request.stream():
             if chunk:
@@ -211,28 +205,6 @@ def test_post_ingest_rejects_forbidden_camera(monkeypatch) -> None:
             headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
         )
     assert response.status_code == 403
-
-
-def test_post_ingest_returns_conflict_for_duplicate_camera(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "api.routers.stream.require_api_key_auth",
-        lambda authorization, x_api_key: {"tenant": "home"},
-        raising=False,
-    )
-    monkeypatch.setattr(
-        "api.routers.stream.get_tenant_camera_ids",
-        _allowed_camera_ids,
-        raising=False,
-    )
-    app = make_app()
-    app.state.stream_orchestrator.raise_conflict = True
-    with TestClient(app) as client:
-        response = client.post(
-            "/api/stream/ingest/cam-1",
-            content=b"ts",
-            headers={"X-API-Key": "trio_test_key", "Content-Type": "video/mp2t"},
-        )
-    assert response.status_code == 409
 
 
 def test_post_ingest_streams_body_and_returns_204(monkeypatch) -> None:

@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from api.routers.auth import require_auth
 
 from api.console_models import CameraIn, CameraOut, IntentConfigOut, IntentRequest
@@ -199,28 +199,24 @@ async def list_cameras(request: Request):
     return result
 
 
-@router.post("/api/cameras", response_model=CameraOut, status_code=201)
-async def create_camera(
-    request: Request, body: CameraIn, user: dict = Depends(require_auth)
-):
-    """Register a new camera."""
+@router.post("/api/cameras", response_model=CameraOut)
+async def create_camera(request: Request, body: CameraIn, user: dict = Depends(require_auth)):
+    """Register a new camera. Returns 201 if created, 200 if already existed (idempotent)."""
     store = _get_store(request)
     camera_payload = body.model_dump()
     camera_payload["tenant"] = user["tenant"]
-    cam_id = await store.create_camera(camera_payload)
-    # Fetch back the created camera
-    cameras = await store.list_cameras()
-    cam = next((c for c in cameras if c["id"] == cam_id), None)
+    cam_id, was_created = await store.create_camera(camera_payload)
+    cam = await store.get_camera(cam_id)
     if cam is None:
         raise HTTPException(500, "Failed to create camera")
 
-    return CameraOut(**cam)
+    if was_created:
+        return JSONResponse(content=cam, status_code=201)
+    return cam
 
 
 @router.delete("/api/cameras/{camera_id}", status_code=204)
-async def delete_camera(
-    request: Request, camera_id: str, user: dict = Depends(require_auth)
-):
+async def delete_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Delete a camera."""
     store = _get_store(request)
     await _verify_camera_ownership(camera_id, request, store)
@@ -283,9 +279,7 @@ async def _call_llm_intent(intent: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/start-watch")
-async def start_camera_watch(
-    request: Request, camera_id: str, user: dict = Depends(require_auth)
-):
+async def start_camera_watch(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Start watching a registered camera with auto-configured conditions.
 
     Uses the camera's intent_config to generate VLM conditions.
@@ -330,9 +324,7 @@ async def start_camera_watch(
     }
 
 
-@router.post(
-    "/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut
-)
+@router.post("/api/cameras/{camera_id}/configure-intent", response_model=IntentConfigOut)
 async def configure_intent(
     request: Request,
     camera_id: str,
@@ -358,9 +350,7 @@ async def configure_intent(
 
 
 @router.get("/api/cameras/{camera_id}/snapshot")
-async def camera_snapshot(
-    request: Request, camera_id: str, user: dict = Depends(require_auth)
-):
+async def camera_snapshot(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Capture a live snapshot from a camera, with in-memory + disk caching."""
     store = _get_store(request)
     cam = await _verify_camera_ownership(camera_id, request, store)
@@ -396,9 +386,7 @@ async def camera_snapshot(
 
 
 @router.post("/api/cameras/{camera_id}/calibrate")
-async def calibrate_camera(
-    request: Request, camera_id: str, user: dict = Depends(require_auth)
-):
+async def calibrate_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Auto-calibrate counting correction factor using Gemini cloud vision.
 
     Captures 5 frames from the camera, sends to Gemini for accurate counting,
@@ -509,9 +497,7 @@ async def _auto_detect_scene(source_url: str) -> dict:
 
 
 @router.post("/api/cameras/{camera_id}/auto-setup")
-async def auto_setup_camera(
-    request: Request, camera_id: str, user: dict = Depends(require_auth)
-):
+async def auto_setup_camera(request: Request, camera_id: str, user: dict = Depends(require_auth)):
     """Zero-config camera setup: auto-detect scene + auto-calibrate.
 
     1. Captures a frame → Gemini detects scene type → configures intent/prompts
@@ -625,9 +611,7 @@ async def refresh_snapshots(
                 await st.save_camera_snapshot(cam_id, frame_bytes)
                 logger.info("Refreshed snapshot for camera %s", cam_id)
             except Exception:
-                logger.warning(
-                    "Failed to refresh snapshot for camera %s", cam_id, exc_info=True
-                )
+                logger.warning("Failed to refresh snapshot for camera %s", cam_id, exc_info=True)
 
         await asyncio.gather(*[_refresh_one(c) for c in camera_list])
 

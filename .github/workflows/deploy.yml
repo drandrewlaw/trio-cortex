@@ -37,7 +37,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -p ${{ secrets.VAST_SSH_PORT }} ${{ env.SSH_OPTS }} \
             ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }} \
-            "if [ ! -d /workspace/trio-core/.git ]; then git clone https://github.com/machinefi/trio-core.git /workspace/trio-core; else cd /workspace/trio-core && git pull; fi"
+            "if [ ! -d /workspace/trio-core/.git ]; then git clone https://github.com/machinefi/trio-core.git /workspace/trio-core && cd /workspace/trio-core && pip3 install -e .; else cd /workspace/trio-core && git pull && pip3 install -e .; fi"
 
       - name: Restart API
         if: inputs.restart_api

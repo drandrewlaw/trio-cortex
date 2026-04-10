@@ -92,9 +92,7 @@ class EventStore:
 
         async with self._pg_pool.connection() as conn:
             row = await (
-                await conn.execute(
-                    f"SELECT COUNT(*) FROM cortex.observations {w}", params
-                )
+                await conn.execute(f"SELECT COUNT(*) FROM cortex.observations {w}", params)
             ).fetchone()
             total = row[0] if row else 0
 
@@ -210,9 +208,7 @@ class EventStore:
 
     # ── Frames ──────────────────────────────────────────────────────────
 
-    async def save_frame(
-        self, event_id: str, camera_id: str, frame_bytes: bytes
-    ) -> str:
+    async def save_frame(self, event_id: str, camera_id: str, frame_bytes: bytes) -> str:
         cam_dir = os.path.join(self.frames_dir, camera_id)
         os.makedirs(cam_dir, exist_ok=True)
         rel_path = os.path.join(camera_id, f"{event_id}.jpg")
@@ -279,34 +275,72 @@ class EventStore:
             ).fetchall()
         return [_row_to_camera(dict(zip(cols, r))) for r in rows]
 
-    async def create_camera(self, camera: dict) -> str:
+    async def get_camera(self, camera_id: str) -> dict | None:
+        self._ensure_pool()
+        cols = [
+            "id",
+            "name",
+            "source_url",
+            "watch_condition",
+            "intent",
+            "intent_config",
+            "enabled",
+            "created_at",
+            "metadata_json",
+            "tenant",
+        ]
+        async with self._pg_pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    f"SELECT {', '.join(cols)} FROM cameras WHERE id = %s",
+                    [camera_id],
+                )
+            ).fetchone()
+        return _row_to_camera(dict(zip(cols, row))) if row else None
+
+    async def create_camera(self, camera: dict) -> tuple[str, bool]:
+        """Insert or update a camera. Returns (cam_id, was_created).
+
+        Uses ON CONFLICT DO UPDATE so re-registering an existing camera with the
+        same id updates ``name``, ``source_url``, and ``metadata`` (e.g. when a
+        relay restarts with changed config).  ``was_created`` is ``True`` when
+        the row was freshly inserted and ``False`` when an existing row was
+        updated.
+        """
         self._ensure_pool()
         cam_id = camera.get("id") or f"cam_{uuid.uuid4().hex[:8]}"
         now = datetime.utcnow().isoformat() + "Z"
         async with self._pg_pool.connection() as conn:
-            await conn.execute(
-                """INSERT INTO cameras (id, name, source_url, watch_condition, intent, intent_config,
-                                       enabled, created_at, metadata_json, tenant)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                   ON CONFLICT (id) DO NOTHING""",
-                [
-                    cam_id,
-                    camera.get("name", ""),
-                    camera.get("source_url", ""),
-                    camera.get("watch_condition", ""),
-                    camera.get("intent", ""),
-                    json.dumps(camera.get("intent_config", {})),
-                    int(bool(camera.get("enabled", True))),  # cameras.enabled is INTEGER in frontend schema
-                    now,
-                    json.dumps(camera.get("metadata", {})),
-                    camera.get("tenant", ""),
-                ],
-            )
-        return cam_id
+            row = await (
+                await conn.execute(
+                    """INSERT INTO cameras (id, name, source_url, watch_condition, intent, intent_config,
+                                           enabled, created_at, metadata_json, tenant)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                       ON CONFLICT (id) DO UPDATE SET
+                           name = EXCLUDED.name,
+                           source_url = EXCLUDED.source_url,
+                           metadata_json = EXCLUDED.metadata_json
+                       RETURNING id, (xmax = 0) AS was_created""",
+                    [
+                        cam_id,
+                        camera.get("name", ""),
+                        camera.get("source_url", ""),
+                        camera.get("watch_condition", ""),
+                        camera.get("intent", ""),
+                        json.dumps(camera.get("intent_config", {})),
+                        int(
+                            bool(camera.get("enabled", True))
+                        ),  # cameras.enabled is INTEGER in frontend schema
+                        now,
+                        json.dumps(camera.get("metadata", {})),
+                        camera.get("tenant", ""),
+                    ],
+                )
+            ).fetchone()
+        was_created = bool(row[1])
+        return cam_id, was_created
 
-    async def update_camera_intent(
-        self, cam_id: str, intent: str, intent_config: dict
-    ) -> bool:
+    async def update_camera_intent(self, cam_id: str, intent: str, intent_config: dict) -> bool:
         self._ensure_pool()
         async with self._pg_pool.connection() as conn:
             result = await conn.execute(
@@ -377,9 +411,7 @@ class EventStore:
     async def clear_chat_messages(self, tenant: str) -> int:
         self._ensure_pool()
         async with self._pg_pool.connection() as conn:
-            result = await conn.execute(
-                "DELETE FROM chat_messages WHERE tenant = %s", [tenant]
-            )
+            result = await conn.execute("DELETE FROM chat_messages WHERE tenant = %s", [tenant])
             return result.rowcount
 
     # ── Alert Rules ─────────────────────────────────────────────────────
@@ -396,9 +428,7 @@ class EventStore:
                 "name": r[1],
                 "camera_id": r[2],
                 "condition": r[3],
-                "channels": r[4]
-                if isinstance(r[4], list)
-                else json.loads(r[4] or "[]"),
+                "channels": r[4] if isinstance(r[4], list) else json.loads(r[4] or "[]"),
                 "cooldown_s": r[5],
                 "enabled": bool(r[6]),
                 "created_at": _ts(r[7]),
@@ -427,9 +457,7 @@ class EventStore:
     async def delete_alert_rule(self, rule_id: str) -> bool:
         self._ensure_pool()
         async with self._pg_pool.connection() as conn:
-            result = await conn.execute(
-                "DELETE FROM alert_rules WHERE id = %s", [rule_id]
-            )
+            result = await conn.execute("DELETE FROM alert_rules WHERE id = %s", [rule_id])
             return result.rowcount > 0
 
     # ── Alert History ───────────────────────────────────────────────────
@@ -507,11 +535,7 @@ class EventStore:
         camera_id = metric.get("camera_id", "")
         metric_type = metric.get("metric_type", "")
         value = float(metric.get("value", 0))
-        people = (
-            int(value)
-            if metric_type in ("people_in", "people_count", "count_person")
-            else 0
-        )
+        people = int(value) if metric_type in ("people_in", "people_count", "count_person") else 0
         vehicles = int(value) if metric_type in ("vehicle_count", "count_car") else 0
 
         async with self._pg_pool.connection() as conn:
@@ -545,9 +569,7 @@ class EventStore:
         vehicle_count are stored; other types return the closest match.
         """
         self._ensure_pool()
-        trunc = {"minute": "minute", "hour": "hour", "day": "day"}.get(
-            granularity, "hour"
-        )
+        trunc = {"minute": "minute", "hour": "hour", "day": "day"}.get(granularity, "hour")
         col_map = {
             "vehicle_count": "vehicle_count",
             "count_car": "vehicle_count",
@@ -578,8 +600,7 @@ class EventStore:
                 )
             ).fetchall()
         return [
-            {"timestamp": _ts(r[0]), "value": float(r[1] or 0), "count": int(r[2])}
-            for r in rows
+            {"timestamp": _ts(r[0]), "value": float(r[1] or 0), "count": int(r[2])} for r in rows
         ]
 
     async def latest_metrics(self, camera_id: str) -> dict:
@@ -665,10 +686,7 @@ class EventStore:
                     params,
                 )
             ).fetchall()
-            hourly = [
-                {"hour": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)}
-                for r in rows
-            ]
+            hourly = [{"hour": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)} for r in rows]
 
             rows = await (
                 await conn.execute(
@@ -737,9 +755,7 @@ class EventStore:
                 )
             ).fetchall()
 
-        days = [
-            {"date": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)} for r in rows
-        ]
+        days = [{"date": r[0], "events": int(r[1]), "alerts": int(r[2] or 0)} for r in rows]
         return {
             "from_date": from_date,
             "to_date": to_date,
@@ -750,9 +766,7 @@ class EventStore:
 
     # ── Cached Reports ──────────────────────────────────────────────────
 
-    async def get_cached_report(
-        self, report_type: str, camera_id: str, date: str
-    ) -> dict | None:
+    async def get_cached_report(self, report_type: str, camera_id: str, date: str) -> dict | None:
         self._ensure_pool()
         async with self._pg_pool.connection() as conn:
             row = await (
@@ -766,9 +780,7 @@ class EventStore:
             return None
         return {
             "report": row[0],
-            "metrics_summary": row[1]
-            if isinstance(row[1], dict)
-            else json.loads(row[1] or "{}"),
+            "metrics_summary": row[1] if isinstance(row[1], dict) else json.loads(row[1] or "{}"),
             "generated_at": _ts(row[2]),
         }
 
