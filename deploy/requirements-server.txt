@@ -24,3 +24,5 @@ einops
 huggingface_hub
 transformers
 accelerate
+easyocr
+insightface
