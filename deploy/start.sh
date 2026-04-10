@@ -75,7 +75,12 @@ fi
 cleanup_cortex_runtime
 sleep 3
 
+# ── Install/update Python dependencies ─────────────────────────────────
 cd "$TRIO_CORTEX_DIR"
+echo "Installing dependencies..."
+$PY -m pip install -q -r deploy/requirements-server.txt 2>&1 | tail -5
+echo "Dependencies up to date"
+
 nohup $PY -m api.server > "$CORTEX_LOG_FILE" 2>&1 &
 CORTEX_PID=$!
 echo "Cortex API PID: $CORTEX_PID"

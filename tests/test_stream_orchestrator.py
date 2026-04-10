@@ -1010,3 +1010,101 @@ def test_five_sessions_same_url_single_provider(monkeypatch) -> None:
         assert provider.stopped
 
     asyncio.run(run())
+
+
+def test_extract_youtube_video_id() -> None:
+    extract = StreamOrchestrator._extract_youtube_video_id
+
+    # Standard watch URL
+    assert extract("https://www.youtube.com/watch?v=abc123_xyz") == "abc123_xyz"
+    assert extract("https://youtube.com/watch?v=abc123_xyz&t=42") == "abc123_xyz"
+
+    # Short URL
+    assert extract("https://youtu.be/abc123_xyz") == "abc123_xyz"
+    assert extract("https://youtu.be/abc123_xyz?t=42") == "abc123_xyz"
+
+    # Embed URL
+    assert extract("https://www.youtube.com/embed/abc123_xyz") == "abc123_xyz"
+    assert extract("https://youtube.com/embed/abc123_xyz?autoplay=1") == "abc123_xyz"
+
+    # Live URL
+    assert extract("https://www.youtube.com/live/abc123_xyz") == "abc123_xyz"
+    assert extract("https://youtube.com/live/abc123_xyz?feature=share") == "abc123_xyz"
+
+    # Invalid URLs
+    assert extract("https://vimeo.com/12345") is None
+    assert extract("https://www.youtube.com/otherpage") is None
+    assert extract("https://youtube.com/watch?other_param=123") is None
+
+
+def test_build_owner_source_spec() -> None:
+    orchestrator, _, _ = make_orchestrator()
+
+    # Earthcam
+    spec = orchestrator._build_owner_source_spec("earthcam://timessquare/")
+    assert spec.provider == "earthcam"
+    assert spec.normalized_source == "earthcam://timessquare"
+    assert spec.provider_data == {"earthcam_key": "timessquare"}
+
+    # YouTube
+    spec = orchestrator._build_owner_source_spec("https://youtu.be/test_id")
+    assert spec.provider == "youtube"
+    assert spec.normalized_source == "youtube:test_id"
+    assert spec.provider_data == {"youtube_id": "test_id"}
+
+    # RTSP
+    spec = orchestrator._build_owner_source_spec("rtsp://a.com/live/")
+    assert spec.provider == "rtsp"
+    assert spec.normalized_source == "rtsp://a.com/live"
+    assert spec.provider_data == {"rtsp_url": "rtsp://a.com/live/"}
+
+    # HLS (HTTP)
+    spec = orchestrator._build_owner_source_spec("https://b.com/stream.m3u8/")
+    assert spec.provider == "hls"
+    assert spec.normalized_source == "https://b.com/stream.m3u8"
+    assert spec.provider_data == {"hls_url": "https://b.com/stream.m3u8/"}
+
+    # Generic
+    spec = orchestrator._build_owner_source_spec("other://abc/")
+    assert spec.provider == "generic"
+    assert spec.normalized_source == "other://abc"
+    assert spec.provider_data is None or spec.provider_data == {}
+
+
+def test_autostart_enabled_cameras_suppresses_exceptions(monkeypatch, caplog) -> None:
+    orchestrator, manager, bridge = make_orchestrator()
+
+    # We will mock ensure_camera_owner to fail on the second camera
+    # and succeed on the first and third.
+    successful_cameras = []
+
+    def mock_ensure_camera_owner(camera_id: str, source_url: str, **kwargs):
+        if camera_id == "cam-fail":
+            raise RuntimeError(f"SourceCollisionError-like failure for {camera_id}")
+        successful_cameras.append(camera_id)
+
+        # return a dummy owner
+        class DummyOwner:
+            pass
+
+        return DummyOwner()
+
+    monkeypatch.setattr(orchestrator, "ensure_camera_owner", mock_ensure_camera_owner)
+
+    cameras = [
+        {"id": "cam-1", "source_url": "rtsp://example/live1", "enabled": True},
+        {"id": "cam-fail", "source_url": "rtsp://example/live2", "enabled": True},
+        {"id": "cam-2", "source_url": "rtsp://example/live3", "enabled": True},
+    ]
+
+    async def run():
+        with caplog.at_level(logging.WARNING):
+            registered = await orchestrator.autostart_enabled_cameras(cameras)
+
+            # Should register 2 out of 3 cameras
+            assert registered == 2
+            assert successful_cameras == ["cam-1", "cam-2"]
+
+            assert "Auto-start failed for cam-fail" in caplog.text
+
+    asyncio.run(run())

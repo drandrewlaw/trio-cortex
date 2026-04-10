@@ -205,8 +205,16 @@ class StreamOrchestrator:
                 )
                 continue
 
-            self.ensure_camera_owner(camera_id=camera_id, source_url=source_url)
-            registered += 1
+            try:
+                self.ensure_camera_owner(camera_id=camera_id, source_url=source_url)
+                registered += 1
+            except Exception:
+                logger.warning(
+                    "Auto-start failed for %s (%s), skipping",
+                    camera_id,
+                    source_url[:50],
+                    exc_info=True,
+                )
 
         return registered
 
