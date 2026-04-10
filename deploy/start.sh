@@ -102,11 +102,11 @@ CORTEX_PID=$!
 echo "Cortex API PID: $CORTEX_PID"
 
 # ── Cloudflare tunnel (named, persistent domain) ───────────────────────
-if ! pgrep -f "cloudflared tunnel.*run trio" > /dev/null 2>&1; then
+if ! pgrep -f "cloudflared tunnel" > /dev/null 2>&1; then
     echo "Starting Cloudflare tunnel..."
     pkill -f cloudflared 2>/dev/null || true
     sleep 1
-    nohup cloudflared tunnel --protocol http2 run trio > /tmp/cf_named_tunnel.log 2>&1 &
+    nohup cloudflared tunnel --protocol http2 --loglevel debug run trio > /tmp/cf_named_tunnel.log 2>&1 &
     echo "CF tunnel PID: $!"
 else
     echo "Cloudflare tunnel already running"
