@@ -113,7 +113,8 @@ def test_post_sessions_with_unsupported_url_returns_error() -> None:
     app = make_app()
     with TestClient(app) as client:
         response = client.post(
-            "/api/stream/sessions", json={"source_url": "https://example.com/video.mp4"}
+            "/api/stream/sessions",
+            json={"source_url": "ftp://example.com/video.mp4"},
         )
 
     assert response.status_code == 502

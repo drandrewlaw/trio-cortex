@@ -253,22 +253,13 @@ def test_registry_boot_provider_parity_earthcam(monkeypatch) -> None:
     assert provider._provider.media_buffer is owner.runtime.media_buffer
 
 
-def test_boot_autostart_routes_through_registry_only(monkeypatch) -> None:
+def test_boot_autostart_creates_session_with_analysis(monkeypatch) -> None:
     from cortex.orchestrator.camera_registry import get_registry
 
     orchestrator, manager, bridge = make_orchestrator()
     monkeypatch.setattr(
         "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
     )
-
-    ensure_calls: list[tuple[str, str]] = []
-    original_ensure = orchestrator.ensure_camera_owner
-
-    def tracked_ensure(camera_id: str, source_url: str, **kwargs):
-        ensure_calls.append((camera_id, source_url))
-        return original_ensure(camera_id, source_url, **kwargs)
-
-    monkeypatch.setattr(orchestrator, "ensure_camera_owner", tracked_ensure)
 
     async def run():
         started = await orchestrator.autostart_enabled_cameras(
@@ -291,24 +282,29 @@ def test_boot_autostart_routes_through_registry_only(monkeypatch) -> None:
         owner = registry.get_owner("cam-boot")
 
         assert started == 1
-        assert ensure_calls == [("cam-boot", "https://youtube.com/watch?v=boot")]
         assert owner is not None
-        assert owner.runtime.create_ingest_provider is not None
-        assert owner.subscribers == []
+        assert owner.runtime.ingest_provider is not None
+        assert len(owner.subscribers) == 1
+
+        autostart_session_id = owner.subscribers[0]
+        autostart_session = manager.get_session(autostart_session_id)
+        assert autostart_session.state.value == "active"
+        assert autostart_session.metadata.get("camera_id") == "cam-boot"
+        assert autostart_session.metadata.get("auto_analyze") is True
 
         session = await orchestrator.create_session(
             "https://youtube.com/watch?v=boot",
             camera_id="cam-boot",
+            auto_analyze=True,
         )
-        await orchestrator.attach_analysis(session.session_id, "cam-boot")
 
         assert registry.owner_count() == 1
         assert registry.get_owner("cam-boot") is owner
-        assert owner.subscribers == [session.session_id]
-        assert bridge.attached == [(session.session_id, "cam-boot")]
-        assert manager.get_session(session.session_id).analysis_job_ids == [
-            session.session_id
-        ]
+        assert len(owner.subscribers) == 2
+        assert autostart_session_id in owner.subscribers
+        assert session.session_id in owner.subscribers
+        assert bridge.is_attached(autostart_session_id)
+        assert bridge.is_attached(session.session_id)
 
     asyncio.run(run())
 
@@ -1073,23 +1069,23 @@ def test_build_owner_source_spec() -> None:
 
 def test_autostart_enabled_cameras_suppresses_exceptions(monkeypatch, caplog) -> None:
     orchestrator, manager, bridge = make_orchestrator()
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
 
-    # We will mock ensure_camera_owner to fail on the second camera
-    # and succeed on the first and third.
-    successful_cameras = []
+    successful_camera_ids: list[str] = []
+    original_create_session = orchestrator.create_session
 
-    def mock_ensure_camera_owner(camera_id: str, source_url: str, **kwargs):
+    async def tracked_create_session(*args, **kwargs):
+        camera_id = kwargs.get("camera_id")
         if camera_id == "cam-fail":
             raise RuntimeError(f"SourceCollisionError-like failure for {camera_id}")
-        successful_cameras.append(camera_id)
+        session = await original_create_session(*args, **kwargs)
+        if camera_id:
+            successful_camera_ids.append(camera_id)
+        return session
 
-        # return a dummy owner
-        class DummyOwner:
-            pass
-
-        return DummyOwner()
-
-    monkeypatch.setattr(orchestrator, "ensure_camera_owner", mock_ensure_camera_owner)
+    monkeypatch.setattr(orchestrator, "create_session", tracked_create_session)
 
     cameras = [
         {"id": "cam-1", "source_url": "rtsp://example/live1", "enabled": True},
@@ -1099,11 +1095,10 @@ def test_autostart_enabled_cameras_suppresses_exceptions(monkeypatch, caplog) ->
 
     async def run():
         with caplog.at_level(logging.WARNING):
-            registered = await orchestrator.autostart_enabled_cameras(cameras)
+            started = await orchestrator.autostart_enabled_cameras(cameras)
 
-            # Should register 2 out of 3 cameras
-            assert registered == 2
-            assert successful_cameras == ["cam-1", "cam-2"]
+            assert started == 2
+            assert successful_camera_ids == ["cam-1", "cam-2"]
 
             assert "Auto-start failed for cam-fail" in caplog.text
 

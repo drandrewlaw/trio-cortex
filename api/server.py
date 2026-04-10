@@ -139,7 +139,7 @@ async def lifespan(app: FastAPI):
             )
             if started:
                 logger.info(
-                    "Auto-start registered %d camera owner(s) on server boot",
+                    "Auto-started %d autonomous camera pipeline(s) on server boot",
                     started,
                 )
         except Exception:

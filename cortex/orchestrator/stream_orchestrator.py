@@ -54,6 +54,8 @@ class StreamOrchestrator:
             return ProviderType.YOUTUBE
         if url.startswith("rtsp://") or url.startswith("rtsps://"):
             return ProviderType.RTSP
+        if url.startswith("earthcam://") or url.startswith(("http://", "https://")):
+            return ProviderType.HTTP_MPEGTS
         raise StreamResolutionError(f"Cannot detect provider for URL: {url}")
 
     @staticmethod
@@ -185,8 +187,14 @@ class StreamOrchestrator:
         return get_registry().ensure_ingest_provider(camera_id)
 
     async def autostart_enabled_cameras(self, cameras: list[dict]) -> int:
-        """Register enabled camera owners through the registry at boot."""
-        registered = 0
+        """Start autonomous ingest + analysis for every enabled camera at boot.
+
+        Creates a real session per camera via :meth:`create_session` so that
+        ffmpeg ingest starts, the shared ``MediaBuffer`` fills, and the
+        analysis pipeline (YOLO → V-JEPA → VLM) begins processing frames
+        immediately — no client connection required.
+        """
+        started = 0
         for camera in cameras:
             if not camera.get("enabled", True):
                 continue
@@ -206,8 +214,14 @@ class StreamOrchestrator:
                 continue
 
             try:
-                self.ensure_camera_owner(camera_id=camera_id, source_url=source_url)
-                registered += 1
+                provider_type = self._detect_provider(source_url)
+                await self.create_session(
+                    source_url,
+                    provider_type=provider_type,
+                    auto_analyze=True,
+                    camera_id=camera_id,
+                )
+                started += 1
             except Exception:
                 logger.warning(
                     "Auto-start failed for %s (%s), skipping",
@@ -216,7 +230,7 @@ class StreamOrchestrator:
                     exc_info=True,
                 )
 
-        return registered
+        return started
 
     def list_sessions(self):
         return self._manager.list_sessions()
