@@ -49,7 +49,13 @@ def describe_frame(
     image_b64: str, prompt: str, max_tokens: int = 512, temperature: float = 0.1
 ) -> dict:
     if _use_trio_core():
-        return _describe_trio_core(image_b64, prompt)
+        result = _describe_trio_core(image_b64, prompt)
+        if result.get("error") == "HTTPStatusError" and VLM_API_BASE:
+            logger.warning(
+                "trio-core native describe endpoint unavailable; falling back to OpenAI-compatible API"
+            )
+            return _describe_openai(image_b64, prompt, max_tokens, temperature)
+        return result
     return _describe_openai(image_b64, prompt, max_tokens, temperature)
 
 

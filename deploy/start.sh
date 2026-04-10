@@ -22,14 +22,33 @@ CORTEX_HEALTH_REQUEST_TIMEOUT_SECONDS=${CORTEX_HEALTH_REQUEST_TIMEOUT_SECONDS:-1
 
 cleanup_cortex_runtime() {
     local pid="${1:-}"
+    local pattern="api.server"
+    local pipeline_pattern="pipeline_unified"
+    local deadline=10
 
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
         kill "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
     fi
 
-    pkill -f "pipeline_unified" 2>/dev/null || true
-    pkill -f "python3 -m api.server" 2>/dev/null || true
+    pkill -f "$pipeline_pattern" 2>/dev/null || true
+    pkill -f "$pattern" 2>/dev/null || true
+
+    while [ "$deadline" -gt 0 ]; do
+        if ! pgrep -f "$pipeline_pattern" >/dev/null 2>&1 && ! pgrep -f "$pattern" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+        deadline=$((deadline - 1))
+    done
+
+    if pgrep -f "$pipeline_pattern" >/dev/null 2>&1; then
+        pkill -9 -f "$pipeline_pattern" 2>/dev/null || true
+    fi
+    if pgrep -f "$pattern" >/dev/null 2>&1; then
+        pkill -9 -f "$pattern" 2>/dev/null || true
+    fi
+
+    wait "$pid" 2>/dev/null || true
 }
 
 RESTART_ONLY=false
@@ -59,16 +78,12 @@ if $RESTART_ONLY; then
 fi
 
 if ! $RESTART_ONLY; then
-    pkill -f "trio_core.api.server" 2>/dev/null || true
+    pkill -f "trio_core.api.inference_server" 2>/dev/null || true
     pkill -f "uvicorn.*11565" 2>/dev/null || true
     sleep 2
 
     cd "$TRIO_CORE_DIR"
-    nohup $PY -c "
-from trio_core.api.server import create_app
-import uvicorn
-uvicorn.run(create_app(), host='0.0.0.0', port=11565)
-" > "$VLM_LOG_FILE" 2>&1 &
+    nohup $PY -m trio_core.api.inference_server > "$VLM_LOG_FILE" 2>&1 &
     echo "Trio-core PID: $!"
 fi
 
