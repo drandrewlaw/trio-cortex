@@ -251,8 +251,17 @@ class CameraPipelineRegistry:
                     camera_id,
                 )
                 return None
+            if owner.runtime.pipeline is not None:
+                return owner.runtime.pipeline
+
+        pipeline = _create_pipeline(camera_id)
+
+        with self._lock:
+            owner = self._owners.get(camera_id)
+            if owner is None:
+                return None
             if owner.runtime.pipeline is None:
-                owner.runtime.pipeline = _create_pipeline(camera_id)
+                owner.runtime.pipeline = pipeline
             return owner.runtime.pipeline
 
     def ensure_ingest_provider(self, camera_id: str) -> Any:
