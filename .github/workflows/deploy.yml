@@ -33,6 +33,12 @@ jobs:
             -e "ssh -i ~/.ssh/deploy_key -p ${{ secrets.VAST_SSH_PORT }} ${{ env.SSH_OPTS }}" \
             . ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }}:${{ env.REMOTE_DIR }}/
 
+      - name: Sync trio-core
+        run: |
+          ssh -i ~/.ssh/deploy_key -p ${{ secrets.VAST_SSH_PORT }} ${{ env.SSH_OPTS }} \
+            ${{ secrets.VAST_SSH_USER }}@${{ secrets.VAST_SSH_HOST }} \
+            "if [ ! -d /workspace/trio-core/.git ]; then git clone https://github.com/machinefi/trio-core.git /workspace/trio-core; else cd /workspace/trio-core && git pull; fi"
+
       - name: Restart API
         if: inputs.restart_api
         run: |
