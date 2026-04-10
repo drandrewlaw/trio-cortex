@@ -296,7 +296,7 @@ class EventStore:
                     camera.get("watch_condition", ""),
                     camera.get("intent", ""),
                     json.dumps(camera.get("intent_config", {})),
-                    bool(camera.get("enabled", True)),
+                    int(bool(camera.get("enabled", True))),  # cameras.enabled is INTEGER in frontend schema
                     now,
                     json.dumps(camera.get("metadata", {})),
                     camera.get("tenant", ""),
