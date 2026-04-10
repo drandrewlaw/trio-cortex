@@ -118,7 +118,10 @@ if ! "$GUARD_PYTHON_BIN" "$SCRIPT_DIR/startup_guard.py" \
 fi
 echo ""
 echo "=== Camera Owners ==="
-curl -sf http://127.0.0.1:8000/api/streams/sessions 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'Camera owners: {len(d.get(\"sessions\",[]))}')" || echo "Could not query sessions"
+if ! curl -sf http://127.0.0.1:8000/api/stream/health 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'Active sessions: {d.get(\"active_sessions\", 0)} / Total sessions: {d.get(\"total_sessions\", 0)}')"; then
+    echo "Could not query stream health"
+    exit 1
+fi
 echo ""
 echo "=== Tunnel ==="
 curl -sf https://trio-relay.machinefi.com/health 2>/dev/null || echo "Tunnel not ready yet"
