@@ -29,7 +29,8 @@ class EarthCamIngestProvider:
         self.source_url = f"earthcam://{earthcam_key}"
         self._media_buffer = media_buffer
         self._settings = settings
-        self._provider = self._create_provider()
+        self.stream_url: str | None = None
+        self._provider: FfmpegHttpIngest | None = None
         self._refresh_task: asyncio.Task | None = None
 
     def _fetch_stream_url(self) -> str:
@@ -43,9 +44,10 @@ class EarthCamIngestProvider:
         return stream_url
 
     def _create_provider(self) -> FfmpegHttpIngest:
-        self.stream_url = self._fetch_stream_url()
+        stream_url = self._fetch_stream_url()
+        self.stream_url = stream_url
         return FfmpegHttpIngest(
-            self.stream_url,
+            stream_url,
             self._media_buffer,
             settings=self._settings,
             headers=EARTHCAM_HEADERS,
@@ -55,7 +57,7 @@ class EarthCamIngestProvider:
         while True:
             await asyncio.sleep(20 * 60)
             try:
-                refreshed_url = self._fetch_stream_url()
+                refreshed_url = await asyncio.to_thread(self._fetch_stream_url)
             except Exception:
                 logger.warning(
                     "EarthCam refresh failed for %s",
@@ -64,9 +66,12 @@ class EarthCamIngestProvider:
                 )
                 continue
             self.stream_url = refreshed_url
-            self._provider.refresh_url(refreshed_url)
+            if self._provider is not None:
+                self._provider.refresh_url(refreshed_url)
 
     async def start(self) -> None:
+        if self._provider is None:
+            self._provider = await asyncio.to_thread(self._create_provider)
         await self._provider.start()
         if self._refresh_task is None or self._refresh_task.done():
             self._refresh_task = asyncio.create_task(self._refresh_loop())
@@ -77,7 +82,8 @@ class EarthCamIngestProvider:
             with suppress(asyncio.CancelledError):
                 await self._refresh_task
             self._refresh_task = None
-        await self._provider.stop()
+        if self._provider is not None:
+            await self._provider.stop()
 
     def is_connected(self) -> bool:
-        return self._provider.is_connected()
+        return self._provider is not None and self._provider.is_connected()

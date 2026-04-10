@@ -246,11 +246,9 @@ def test_registry_boot_provider_parity_earthcam(monkeypatch) -> None:
     assert owner.owner_source.provider_data == {"earthcam_key": "timessquare"}
     assert owner.normalized_source == "earthcam://timessquare"
     assert provider.earthcam_key == "timessquare"
-    assert (
-        provider.stream_url
-        == "https://earthcam.example/timessquare/index.m3u8?token=abc"
-    )
-    assert provider._provider.media_buffer is owner.runtime.media_buffer
+    assert provider.stream_url is None
+    assert provider._provider is None
+    assert provider._media_buffer is owner.runtime.media_buffer
 
 
 def test_boot_autostart_creates_session_with_analysis(monkeypatch) -> None:
@@ -305,6 +303,43 @@ def test_boot_autostart_creates_session_with_analysis(monkeypatch) -> None:
         assert session.session_id in owner.subscribers
         assert bridge.is_attached(autostart_session_id)
         assert bridge.is_attached(session.session_id)
+
+    asyncio.run(run())
+
+
+def test_autostart_enabled_cameras_uses_bounded_concurrency() -> None:
+    orchestrator, _manager, _bridge = make_orchestrator(
+        stream_autostart_max_concurrency=2
+    )
+
+    active = 0
+    max_active = 0
+    lock = asyncio.Lock()
+
+    async def fake_create_session(*args, **kwargs):
+        del args, kwargs
+        nonlocal active, max_active
+        async with lock:
+            active += 1
+            max_active = max(max_active, active)
+        await asyncio.sleep(0.05)
+        async with lock:
+            active -= 1
+        return object()
+
+    orchestrator.create_session = fake_create_session
+
+    async def run():
+        started = await orchestrator.autostart_enabled_cameras(
+            [
+                {"id": "cam-1", "source_url": "rtsp://example/live1", "enabled": True},
+                {"id": "cam-2", "source_url": "rtsp://example/live2", "enabled": True},
+                {"id": "cam-3", "source_url": "rtsp://example/live3", "enabled": True},
+            ]
+        )
+
+        assert started == 3
+        assert max_active == 2
 
     asyncio.run(run())
 

@@ -194,7 +194,10 @@ class StreamOrchestrator:
         analysis pipeline (YOLO → V-JEPA → VLM) begins processing frames
         immediately — no client connection required.
         """
-        started = 0
+        concurrency_limit = max(1, self._settings.stream_autostart_max_concurrency)
+        semaphore = asyncio.Semaphore(concurrency_limit)
+        candidates: list[tuple[str, str]] = []
+
         for camera in cameras:
             if not camera.get("enabled", True):
                 continue
@@ -213,24 +216,38 @@ class StreamOrchestrator:
                 )
                 continue
 
-            try:
-                provider_type = self._detect_provider(source_url)
-                await self.create_session(
-                    source_url,
-                    provider_type=provider_type,
-                    auto_analyze=True,
-                    camera_id=camera_id,
-                )
-                started += 1
-            except Exception:
-                logger.warning(
-                    "Auto-start failed for %s (%s), skipping",
-                    camera_id,
-                    source_url[:50],
-                    exc_info=True,
-                )
+            candidates.append((camera_id, source_url))
 
-        return started
+        async def _autostart_camera(camera_id: str, source_url: str) -> bool:
+            async with semaphore:
+                try:
+                    provider_type = self._detect_provider(source_url)
+                    await self.create_session(
+                        source_url,
+                        provider_type=provider_type,
+                        auto_analyze=True,
+                        camera_id=camera_id,
+                    )
+                    return True
+                except Exception:
+                    logger.warning(
+                        "Auto-start failed for %s (%s), skipping",
+                        camera_id,
+                        source_url[:50],
+                        exc_info=True,
+                    )
+                    return False
+
+        if not candidates:
+            return 0
+
+        results = await asyncio.gather(
+            *[
+                _autostart_camera(camera_id, source_url)
+                for camera_id, source_url in candidates
+            ]
+        )
+        return sum(1 for started in results if started)
 
     def list_sessions(self):
         return self._manager.list_sessions()

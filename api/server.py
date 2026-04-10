@@ -14,6 +14,7 @@ Runs on port 8000.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sys
@@ -49,6 +50,26 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger("trio.cortex")
+
+
+async def _run_camera_autostart(app: FastAPI, store: EventStore) -> None:
+    orchestrator = getattr(app.state, "stream_orchestrator", None)
+    if orchestrator is None:
+        return
+
+    try:
+        cameras = await store.list_cameras()
+        started = await orchestrator.autostart_enabled_cameras(cameras)
+        if started:
+            logger.info(
+                "Auto-started %d autonomous camera pipeline(s) on server boot",
+                started,
+            )
+    except asyncio.CancelledError:
+        logger.info("Camera auto-start task cancelled during shutdown")
+        raise
+    except Exception:
+        logger.warning("Pipeline auto-start failed", exc_info=True)
 
 
 def register_stream_error_handlers(app: FastAPI) -> None:
@@ -132,23 +153,22 @@ async def lifespan(app: FastAPI):
 
     # ── Register enabled camera owners through orchestrator ──────────────
     if hasattr(app.state, "stream_orchestrator"):
-        try:
-            cameras = await store.list_cameras()
-            started = await app.state.stream_orchestrator.autostart_enabled_cameras(
-                cameras
-            )
-            if started:
-                logger.info(
-                    "Auto-started %d autonomous camera pipeline(s) on server boot",
-                    started,
-                )
-        except Exception:
-            logger.warning("Pipeline auto-start failed", exc_info=True)
+        app.state.autostart_task = asyncio.create_task(
+            _run_camera_autostart(app, store)
+        )
 
     logger.info("Cortex application server ready — event store loaded")
     yield
 
     # ── Shutdown ─────────────────────────────────────────────────────────
+    autostart_task = getattr(app.state, "autostart_task", None)
+    if autostart_task is not None and not autostart_task.done():
+        autostart_task.cancel()
+        try:
+            await autostart_task
+        except asyncio.CancelledError:
+            pass
+
     if hasattr(app.state, "stream_orchestrator"):
         try:
             await app.state.stream_orchestrator.shutdown()

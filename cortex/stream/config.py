@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class StreamSettings(BaseSettings):
     stream_max_sessions: int = 10
+    stream_autostart_max_concurrency: int = 3
     stream_buffer_max_seconds: float = 15.0
     stream_buffer_max_bytes: int = 8_000_000
     stream_analysis_width: int = 854

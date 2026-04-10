@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 from fastapi.testclient import TestClient
 
@@ -134,3 +135,44 @@ def test_removed_whip_and_legacy_jpeg_ingest_routes_return_404(
             == 404
         )
         assert client.get("/api/stream/snapshot/cam-1").status_code == 404
+
+
+def test_app_lifespan_does_not_block_on_camera_autostart(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("TRIO_DB_PATH", str(tmp_path / "trio_cortex_autostart.db"))
+
+    started = threading.Event()
+    cancelled = threading.Event()
+
+    async def fake_list_cameras(self):
+        del self
+        return [
+            {
+                "id": "cam-boot",
+                "source_url": "https://youtube.com/watch?v=boot",
+                "enabled": True,
+            }
+        ]
+
+    async def fake_autostart(self, cameras):
+        del self, cameras
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return 1
+
+    monkeypatch.setattr("api.server.EventStore.list_cameras", fake_list_cameras)
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.StreamOrchestrator.autostart_enabled_cameras",
+        fake_autostart,
+    )
+
+    with TestClient(create_app()) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "ok"
+        assert started.wait(timeout=2)
+
+    assert cancelled.wait(timeout=2)
