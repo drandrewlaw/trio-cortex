@@ -83,7 +83,7 @@ if ! $RESTART_ONLY; then
     sleep 2
 
     cd "$TRIO_CORE_DIR"
-    nohup $PY -m trio_core.api.inference_server > "$VLM_LOG_FILE" 2>&1 &
+    nohup $PY -c "from trio_core.api.inference_server import main; main(host='0.0.0.0', port=11565)" > "$VLM_LOG_FILE" 2>&1 &
     echo "Trio-core PID: $!"
 fi
 
