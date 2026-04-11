@@ -10,25 +10,13 @@ The LLM fallback uses the same OpenAI-compatible API configured for VLM.
 from __future__ import annotations
 
 import logging
-import os
 import re
 
 import httpx
 
-logger = logging.getLogger("trio.rule_eval")
+from cortex.config import get_config
 
-
-# Reuse VLM API config for text-only LLM calls — read lazily so dotenv can load first
-def _vlm_api_base() -> str:
-    return os.environ.get("VLM_API_BASE", "http://localhost:8899/v1")
-
-
-def _vlm_api_key() -> str:
-    return os.environ.get("VLM_API_KEY", "not-needed")
-
-
-def _vlm_model() -> str:
-    return os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-8B-Instruct-4bit")
+logger = logging.getLogger("cortex.rule_eval")
 
 
 _COMPLEX_CONDITION_PATTERN = re.compile(
@@ -147,11 +135,12 @@ def _llm_match(condition: str, description: str) -> bool:
     )
 
     try:
+        cfg = get_config()
         resp = httpx.post(
-            f"{_vlm_api_base()}/chat/completions",
-            headers={"Authorization": f"Bearer {_vlm_api_key()}"},
+            f"{cfg.vlm_api_base}/chat/completions",
+            headers={"Authorization": f"Bearer {cfg.vlm_api_key}"},
             json={
-                "model": _vlm_model(),
+                "model": cfg.vlm_model,
                 "messages": [{"role": "user", "content": prompt}],
                 "max_tokens": 10,
                 "temperature": 0.0,

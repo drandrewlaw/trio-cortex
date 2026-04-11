@@ -1,25 +1,19 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 import torch
 
+from cortex.config import get_config
 from cortex.inference.base import select_device
 
-logger = logging.getLogger("trio.inference.yolo")
+logger = logging.getLogger("cortex.inference.yolo")
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-
-YOLO_PT_PATH = os.environ.get(
-    "TRIO_YOLO_MODEL",
-    str(_PROJECT_ROOT / "models" / "yolov10n.pt"),
-)
+YOLO_PT_PATH = get_config().trio_yolo_model
 YOLO_CONFIDENCE = 0.25
 
 TRACKED_CLASS_IDS = {0, 1, 2, 3, 5, 7, 16, 17}
@@ -112,7 +106,6 @@ class YoloRuntime:
                 raise RuntimeError(f"YOLO unavailable: {exc}") from exc
 
     def detect(self, frame_bgr: np.ndarray, caller_tag: str = "") -> DetectResult:
-
         model = self.ensure_loaded()
         t0 = time.time()
         with self._infer_lock:

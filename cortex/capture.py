@@ -19,7 +19,7 @@ import httpx
 import numpy as np
 from PIL import Image
 
-logger = logging.getLogger("trio.capture")
+logger = logging.getLogger("cortex.capture")
 
 
 class SmartCapture:

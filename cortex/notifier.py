@@ -12,23 +12,13 @@ from __future__ import annotations
 import html
 import json
 import logging
-import os
 import time
 
 import httpx
 
-logger = logging.getLogger("trio.notifier")
+from cortex.config import get_config
 
-# ── Resend config (env vars, read lazily so dotenv can load first) ────────
-
-
-def _resend_api_key() -> str:
-    return os.environ.get("RESEND_API_KEY", "")
-
-
-def _resend_from() -> str:
-    return os.environ.get("RESEND_FROM", "Trio Alerts <notifications@trio.dev>")
-
+logger = logging.getLogger("cortex.notifier")
 
 # ── PG config cache (refreshed every 60s) ────────────────────────────────
 
@@ -85,7 +75,7 @@ def is_channel_configured(channel: str, db) -> bool:
     if channel == "slack":
         return bool(cfg.get("webhook_url"))
     if channel == "email":
-        return bool(_resend_api_key() and cfg.get("smtp_to"))
+        return bool(get_config().resend_api_key and cfg.get("smtp_to"))
     return False
 
 
@@ -156,7 +146,7 @@ def send_email(subject: str, body: str, db) -> bool:
     """
     cfg = _get_config("email", db)
     to_addr = cfg.get("smtp_to", "")
-    api_key = _resend_api_key()
+    api_key = get_config().resend_api_key
     if not api_key:
         logger.warning("Email not configured (missing RESEND_API_KEY env var)")
         return False
@@ -171,7 +161,7 @@ def send_email(subject: str, body: str, db) -> bool:
                 "Content-Type": "application/json",
             },
             json={
-                "from": _resend_from(),
+                "from": get_config().resend_from,
                 "to": [to_addr],
                 "subject": subject,
                 "text": body,

@@ -264,12 +264,12 @@ Return ONLY valid JSON, no explanation."""
 
 async def _call_llm_intent(intent: str) -> dict:
     """Call LLM to translate natural language intent to structured config."""
-    from cortex.llm import allm_complete
+    from cortex.llm import async_llm_complete
 
     prompt = _GEMINI_SYSTEM_PROMPT.replace("{user_intent}", intent)
 
     try:
-        text = await allm_complete(prompt, temperature=0.3, max_tokens=512)
+        text = await async_llm_complete(prompt, temperature=0.3, max_tokens=512)
     except ValueError:
         logger.warning("LLM_API_KEY not set, returning default intent config")
         return dict(DEFAULT_INTENT_CONFIG)
@@ -481,9 +481,9 @@ async def _auto_detect_scene(source_url: str) -> dict:
         # Capture one frame
         jpeg_bytes = await _capture_snapshot(source_url)
 
-        from cortex.llm import allm_complete_vision
+        from cortex.llm import async_llm_complete_vision
 
-        text = await allm_complete_vision(
+        text = await async_llm_complete_vision(
             _SCENE_DETECT_PROMPT,
             jpeg_bytes,
             temperature=0.2,

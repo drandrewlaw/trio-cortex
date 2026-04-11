@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-logger = logging.getLogger("trio.adaptive_motion")
+logger = logging.getLogger("cortex.adaptive_motion")
 
 
 @dataclass

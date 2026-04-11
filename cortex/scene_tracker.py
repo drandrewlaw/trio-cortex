@@ -18,7 +18,9 @@ import logging
 import numpy as np
 from dataclasses import dataclass, field
 
-logger = logging.getLogger("trio.kg.tracker")
+from cortex.utils import vehicle_key as _vehicle_key
+
+logger = logging.getLogger("cortex.scene_tracker")
 
 
 @dataclass
@@ -159,11 +161,3 @@ class SceneTracker:
     def idle_cycles(self) -> int:
         """Number of consecutive cycles with no motion."""
         return self._no_change_count
-
-
-def _vehicle_key(v: dict) -> str:
-    """Create a dedup key for a vehicle."""
-    vtype = v.get("type", "car").lower()
-    color = v.get("color", "").lower()
-    brand = v.get("brand", "").lower()
-    return f"{color} {brand} {vtype}".strip()

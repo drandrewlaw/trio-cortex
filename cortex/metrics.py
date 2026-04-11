@@ -16,7 +16,9 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from threading import Lock
 
-logger = logging.getLogger("trio.metrics")
+from cortex._singletons import Singleton
+
+logger = logging.getLogger("cortex.metrics")
 
 # Max samples to keep for histograms
 MAX_SAMPLES = 500
@@ -206,22 +208,22 @@ class PipelineMetrics:
 # Global registry — one PipelineMetrics per camera
 # ---------------------------------------------------------------------------
 
-_registry: dict[str, PipelineMetrics] = {}
-_registry_lock = Lock()
+_metrics_registry = Singleton(dict)
+_metrics_lock = Lock()
 
 
 def get_metrics(camera_id: str) -> PipelineMetrics:
-    """Get or create metrics collector for a camera."""
-    with _registry_lock:
-        if camera_id not in _registry:
-            _registry[camera_id] = PipelineMetrics(camera_id)
-        return _registry[camera_id]
+    registry = _metrics_registry.get()
+    with _metrics_lock:
+        if camera_id not in registry:
+            registry[camera_id] = PipelineMetrics(camera_id)
+        return registry[camera_id]
 
 
 def all_metrics() -> dict[str, dict]:
-    """Get metrics for all cameras."""
-    with _registry_lock:
-        return {cid: m.report() for cid, m in _registry.items()}
+    registry = _metrics_registry.get()
+    with _metrics_lock:
+        return {cid: m.report() for cid, m in registry.items()}
 
 
 def save_metrics(path: str):

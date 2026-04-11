@@ -23,7 +23,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-logger = logging.getLogger("trio.describer")
+logger = logging.getLogger("cortex.describer")
 
 # Working memory: keep last N observations for context
 MAX_WORKING_MEMORY = 5

@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-logger = logging.getLogger("trio.world_model")
+logger = logging.getLogger("cortex.world_model")
 
 
 # ---------------------------------------------------------------------------

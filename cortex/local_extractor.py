@@ -10,7 +10,7 @@ import json
 import logging
 import httpx
 
-logger = logging.getLogger("trio.kg.local")
+logger = logging.getLogger("cortex.kg.local")
 
 RAPID_MLX_URL = "http://localhost:8002/v1/chat/completions"
 MODEL = "mlx-community/Qwen3.5-9B-4bit"

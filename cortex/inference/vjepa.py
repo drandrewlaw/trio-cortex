@@ -12,7 +12,7 @@ import torch
 from PIL import Image
 from torchvision import transforms
 
-logger = logging.getLogger("trio.inference.vjepa")
+logger = logging.getLogger("cortex.inference.vjepa")
 
 VJEPA_REPO = "facebookresearch/vjepa2"
 VJEPA_MODEL = "vjepa2_1_vit_base_384"

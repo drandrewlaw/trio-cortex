@@ -15,29 +15,18 @@ Config via env vars:
 from __future__ import annotations
 
 import logging
-import os
 import re
 import time
 
 import httpx
 
-logger = logging.getLogger("trio.vlm")
+from cortex.config import get_config
 
-# Config
-TRIO_INFERENCE_URL = os.environ.get("TRIO_INFERENCE_URL", "")
-VLM_API_BASE = os.environ.get("VLM_API_BASE", "")
-VLM_API_KEY = os.environ.get("VLM_API_KEY", "not-needed")
-VLM_MODEL = os.environ.get("VLM_MODEL", "mlx-community/Qwen3-VL-8B-Instruct-4bit")
-
-
-# Fallback so the OpenAI path still has a usable base URL.
-if not VLM_API_BASE:
-    VLM_API_BASE = "http://localhost:8899/v1"
+logger = logging.getLogger("cortex.vlm")
 
 
 def _use_trio_core() -> bool:
-    """Return True if we should use trio-core's native inference API."""
-    return bool(TRIO_INFERENCE_URL)
+    return bool(get_config().trio_inference_url)
 
 
 def _strip_thinking(text: str) -> str:
@@ -50,7 +39,7 @@ def describe_frame(
 ) -> dict:
     if _use_trio_core():
         result = _describe_trio_core(image_b64, prompt)
-        if result.get("error") == "HTTPStatusError" and VLM_API_BASE:
+        if result.get("error") == "HTTPStatusError" and get_config().vlm_api_base:
             logger.warning(
                 "trio-core native describe endpoint unavailable; falling back to OpenAI-compatible API"
             )
@@ -60,11 +49,11 @@ def describe_frame(
 
 
 def _describe_trio_core(image_b64: str, prompt: str) -> dict:
-    """Call trio-core's /api/inference/describe endpoint."""
+    cfg = get_config()
     t0 = time.time()
     try:
         resp = httpx.post(
-            f"{TRIO_INFERENCE_URL}/api/inference/describe",
+            f"{cfg.trio_inference_url}/api/inference/describe",
             json={"image_b64": image_b64, "prompt": prompt},
             timeout=120,
         )
@@ -96,6 +85,7 @@ def _describe_trio_core(image_b64: str, prompt: str) -> dict:
 def _describe_openai(
     image_b64: str, prompt: str, max_tokens: int = 512, temperature: float = 0.1
 ) -> dict:
+    cfg = get_config()
     t0 = time.time()
     messages = [
         {
@@ -111,13 +101,13 @@ def _describe_openai(
     ]
     try:
         resp = httpx.post(
-            f"{VLM_API_BASE}/chat/completions",
+            f"{cfg.vlm_api_base}/chat/completions",
             headers={
-                "Authorization": f"Bearer {VLM_API_KEY}",
+                "Authorization": f"Bearer {cfg.vlm_api_key}",
                 "Content-Type": "application/json",
             },
             json={
-                "model": VLM_MODEL,
+                "model": cfg.vlm_model,
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
@@ -133,12 +123,12 @@ def _describe_openai(
             "VLM describe (openai): %d chars, %.0fms, model=%s",
             len(text),
             latency,
-            VLM_MODEL,
+            cfg.vlm_model,
         )
         return {
             "text": text,
             "latency_ms": latency,
-            "model": VLM_MODEL,
+            "model": cfg.vlm_model,
             "usage": data.get("usage", {}),
         }
     except Exception as e:
@@ -147,7 +137,7 @@ def _describe_openai(
         return {
             "text": "ERROR: VLM inference failed",
             "latency_ms": latency,
-            "model": VLM_MODEL,
+            "model": cfg.vlm_model,
             "error": type(e).__name__,
         }
 
@@ -168,7 +158,7 @@ def detect_objects(image_b64: str) -> dict:
 
     try:
         resp = httpx.post(
-            f"{TRIO_INFERENCE_URL}/api/inference/detect",
+            f"{get_config().trio_inference_url}/api/inference/detect",
             json={"image_b64": image_b64},
             timeout=30,
         )

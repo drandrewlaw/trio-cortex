@@ -12,9 +12,10 @@ Requires DATABASE_URL env var.
 
 from __future__ import annotations
 
-import os
 import re
 from contextlib import contextmanager
+
+from cortex.config import get_config
 
 
 def _convert_placeholders(sql: str) -> str:
@@ -47,7 +48,7 @@ class _PgWrapper:
 @contextmanager
 def db_conn():
     """PG connection context manager. Accepts SQLite-style ? placeholders."""
-    url = os.environ.get("DATABASE_URL", "")
+    url = get_config().database_url
     if not url:
         raise RuntimeError("DATABASE_URL not set")
     import psycopg

@@ -22,7 +22,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-logger = logging.getLogger("trio.memory_agent")
+from cortex.utils import person_key as _person_key, vehicle_key as _vehicle_key
+
+logger = logging.getLogger("cortex.memory_agent")
 
 
 @dataclass
@@ -418,28 +420,3 @@ class MemoryAgent:
                         brief_parts.append(f"🕐 ROUTINE: {p.description}")
 
         return "\n".join(brief_parts)
-
-
-def _vehicle_key(v: dict) -> str:
-    vtype = v.get("type", "").lower().strip()
-    color = v.get("color", "").lower().strip()
-    brand = v.get("brand", v.get("make", "")).lower().strip()
-    key = f"{color} {brand} {vtype}".strip()
-    key = " ".join(key.split())  # collapse multiple spaces
-    if not key or len(key) <= 2:
-        return ""
-    # Filter garbage entities from VLM hallucinations
-    garbage = ("no vehicle", "unknown unknown", "not visible", "no visible", "unknown")
-    if any(g == key for g in garbage) or not key.strip():
-        return ""
-    return key
-
-
-def _person_key(p: dict) -> str:
-    role = p.get("role", "").lower()
-    attire = p.get("attire", p.get("appearance", "")).lower()
-    action = p.get("action", "").lower()
-    if not attire and not role and not action:
-        return ""
-    key = attire or role or action
-    return key.strip()[:60]  # cap length for reasonable keys

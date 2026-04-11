@@ -176,10 +176,10 @@ def run_eval(config: dict | None = None, verbose: bool = False) -> EvalResult:
     logger.info("Loaded %d ground truth frames", len(gt_data))
 
     # Initialize pipeline components
-    from cortex.detector import init_yolo, detect_with_crops
+    from cortex.detector import init_detector, detect_with_crops
     from cortex.describer import VLMDescriber
 
-    init_yolo()
+    init_detector()
 
     # YOLO config overrides: no-op under shared-service-only architecture.
     # YOLO confidence is configured on the shared inference service, not in cortex.

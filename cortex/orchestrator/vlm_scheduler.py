@@ -21,6 +21,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable
 
+from cortex._singletons import Singleton
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_CONCURRENCY: int = 3
@@ -438,20 +440,14 @@ class VlmScheduler:
             }
 
 
-_scheduler: VlmScheduler | None = None
+_scheduler = Singleton(lambda: VlmScheduler(max_queue_size=64))
 
 
 def get_vlm_scheduler() -> VlmScheduler:
-    global _scheduler
-    if _scheduler is None:
-        _scheduler = VlmScheduler(
-            max_queue_size=64,
-        )
-    return _scheduler
+    return _scheduler.get()
 
 
 def reset_vlm_scheduler() -> None:
-    global _scheduler
-    if _scheduler is not None:
-        _scheduler.shutdown(wait=True)
-    _scheduler = None
+    if _scheduler._instance is not None:
+        _scheduler._instance.shutdown(wait=True)
+    _scheduler.reset()

@@ -7,7 +7,7 @@ import time
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.metrics import record_consumer_lag
 
-logger = logging.getLogger("trio.shared_buffer")
+logger = logging.getLogger("cortex.stream.media.shared")
 
 
 class SharedBuffer:

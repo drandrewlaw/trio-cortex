@@ -8,7 +8,9 @@ import httpx
 
 def test_describe_frame_falls_back_to_openai_on_trio_core_404(monkeypatch) -> None:
     module_name = "cortex.vlm_client"
+    config_name = "cortex.config"
     sys.modules.pop(module_name, None)
+    sys.modules.pop(config_name, None)
 
     monkeypatch.setenv("TRIO_INFERENCE_URL", "http://localhost:11565")
     monkeypatch.setenv("VLM_API_BASE", "http://localhost:11565/v1")

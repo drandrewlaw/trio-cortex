@@ -43,6 +43,25 @@ class FakeBridge:
     def _handle_owner_task_done(self, camera_id, task):
         pass
 
+    def register_session(self, session_id, camera_id, buffer):
+        self._session_buffers[session_id] = buffer
+        self._session_camera_ids[session_id] = camera_id
+
+    def register_session_task(self, session_id, task):
+        self._tasks[session_id] = task
+
+    def get_session_buffer(self, session_id):
+        return self._session_buffers.get(session_id)
+
+    def get_camera_id_for_session(self, session_id):
+        return self._session_camera_ids.get(session_id)
+
+    def has_session_camera(self, session_id):
+        return session_id in self._session_camera_ids
+
+    def handle_owner_task_done(self, camera_id, task):
+        self._handle_owner_task_done(camera_id, task)
+
 
 class FakeProvider:
     def __init__(self, source_url, media_buffer, settings):
@@ -522,11 +541,11 @@ def test_ingest_http_mpegts_attaches_analysis_once_per_camera(monkeypatch) -> No
 
     async def run():
         await orchestrator.ingest_http_mpegts("cam-2", FakeRequest([b"\x47" * 188]))
-        assert "ingest:cam-2" in bridge._session_camera_ids
-        assert bridge._session_camera_ids["ingest:cam-2"] == "cam-2"
+        assert bridge.has_session_camera("ingest:cam-2")
+        assert bridge.get_camera_id_for_session("ingest:cam-2") == "cam-2"
 
         await orchestrator.ingest_http_mpegts("cam-2", FakeRequest([b"\x47" * 188]))
-        assert bridge._session_camera_ids["ingest:cam-2"] == "cam-2"
+        assert bridge.get_camera_id_for_session("ingest:cam-2") == "cam-2"
 
     asyncio.run(run())
 

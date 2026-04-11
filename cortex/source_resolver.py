@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess
 
-logger = logging.getLogger("trio.source")
+logger = logging.getLogger("cortex.source")
 
 # YouTube URL patterns
 _YT_PATTERNS = [

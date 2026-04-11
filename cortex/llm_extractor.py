@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 
-logger = logging.getLogger("trio.kg.llm")
+logger = logging.getLogger("cortex.kg.llm")
 
 EXTRACTION_PROMPT = """\
 Extract structured entities and relationships from this camera event description.
@@ -56,7 +56,7 @@ Return ONLY valid JSON with this structure:
 async def extract_with_llm(event: dict) -> dict | None:
     """Extract entities using LLM. Returns structured dict or None on failure."""
     try:
-        from cortex.llm import allm_complete
+        from cortex.llm import async_llm_complete
 
         prompt = EXTRACTION_PROMPT.format(
             description=event.get("description", ""),
@@ -64,7 +64,7 @@ async def extract_with_llm(event: dict) -> dict | None:
             timestamp=event.get("timestamp", ""),
         )
 
-        text = await allm_complete(prompt, temperature=0.1, max_tokens=512)
+        text = await async_llm_complete(prompt, temperature=0.1, max_tokens=512)
         text = text.strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[1] if "\n" in text else text[3:]

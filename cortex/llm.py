@@ -16,32 +16,11 @@ import os
 
 import httpx
 
-logger = logging.getLogger("trio.llm")
+from cortex.config import get_config
 
-# ---------------------------------------------------------------------------
-# Configuration (env vars)
-# ---------------------------------------------------------------------------
-
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://gateway.iotex.ai/v1")
-LLM_API_KEY = os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
-LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-2.5-flash")
+logger = logging.getLogger("cortex.llm")
 
 _timeout = httpx.Timeout(60.0, connect=10.0)
-
-
-def _get_key() -> str:
-    key = os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
-    if not key:
-        raise ValueError("LLM_API_KEY (or GEMINI_API_KEY) not set")
-    return key
-
-
-def _get_model() -> str:
-    return os.environ.get("LLM_MODEL", LLM_MODEL)
-
-
-def _get_base_url() -> str:
-    return os.environ.get("LLM_BASE_URL", LLM_BASE_URL)
 
 
 # ---------------------------------------------------------------------------
@@ -61,9 +40,12 @@ def llm_complete(
 
     Raises ValueError if no API key is set.
     """
-    api_key = _get_key()
-    base_url = _get_base_url()
-    model = model or _get_model()
+    cfg = get_config()
+    api_key = cfg.llm_api_key or os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        raise ValueError("LLM_API_KEY (or GEMINI_API_KEY) not set")
+    base_url = cfg.llm_base_url
+    model = model or cfg.llm_model
 
     messages: list[dict] = []
     if system:
@@ -93,7 +75,7 @@ def llm_complete(
 # ---------------------------------------------------------------------------
 
 
-async def allm_complete(
+async def async_llm_complete(
     prompt: str,
     *,
     system: str | None = None,
@@ -102,9 +84,10 @@ async def allm_complete(
     model: str | None = None,
 ) -> str:
     """Async version of llm_complete."""
-    api_key = _get_key()
-    base_url = _get_base_url()
-    model = model or _get_model()
+    cfg = get_config()
+    api_key = cfg.llm_api_key or os.environ.get("GEMINI_API_KEY", "")
+    base_url = cfg.llm_base_url
+    model = model or cfg.llm_model
 
     messages: list[dict] = []
     if system:
@@ -144,9 +127,12 @@ def llm_complete_vision(
     model: str | None = None,
 ) -> str:
     """Send an image + text prompt to the LLM (vision mode)."""
-    api_key = _get_key()
-    base_url = _get_base_url()
-    model = model or _get_model()
+    cfg = get_config()
+    api_key = cfg.llm_api_key or os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        raise ValueError("LLM_API_KEY (or GEMINI_API_KEY) not set")
+    base_url = cfg.llm_base_url
+    model = model or cfg.llm_model
 
     b64 = base64.b64encode(image_bytes).decode()
 
@@ -183,7 +169,7 @@ def llm_complete_vision(
     return data["choices"][0]["message"]["content"] or ""
 
 
-async def allm_complete_vision(
+async def async_llm_complete_vision(
     prompt: str,
     image_bytes: bytes,
     *,
@@ -193,9 +179,12 @@ async def allm_complete_vision(
     model: str | None = None,
 ) -> str:
     """Async version of llm_complete_vision."""
-    api_key = _get_key()
-    base_url = _get_base_url()
-    model = model or _get_model()
+    cfg = get_config()
+    api_key = cfg.llm_api_key or os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        raise ValueError("LLM_API_KEY (or GEMINI_API_KEY) not set")
+    base_url = cfg.llm_base_url
+    model = model or cfg.llm_model
 
     b64 = base64.b64encode(image_bytes).decode()
 

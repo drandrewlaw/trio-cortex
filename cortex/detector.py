@@ -10,13 +10,13 @@ import logging
 
 import numpy as np
 
-logger = logging.getLogger("trio.detector")
+logger = logging.getLogger("cortex.detector")
 
 _counter = None
 
 
-def init_yolo():
-    """Initialize YOLO detector (lazy, first call only)."""
+def init_detector():
+    """Initialize YOLO-based detector with PeopleCounter (lazy, first call only)."""
     global _counter
     if _counter is not None:
         return
@@ -45,7 +45,7 @@ def detect(frame_bgr: np.ndarray) -> dict:
          "velocity": float, "confidence": float}
     """
     if _counter is None:
-        init_yolo()
+        init_detector()
 
     if _counter is None:
         return {
@@ -102,7 +102,7 @@ def detect_with_crops(frame_bgr: np.ndarray, pad_ratio: float = 0.15) -> dict:
     crops: list of {"class": str, "crop": np.ndarray, "bbox": (x1,y1,x2,y2), "confidence": float}
     """
     if _counter is None:
-        init_yolo()
+        init_detector()
     if _counter is None:
         return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops": []}
 

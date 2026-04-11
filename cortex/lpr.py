@@ -12,7 +12,7 @@ import logging
 import re
 import numpy as np
 
-logger = logging.getLogger("trio.lpr")
+logger = logging.getLogger("cortex.lpr")
 
 # Lazy-loaded OCR reader
 _reader = None

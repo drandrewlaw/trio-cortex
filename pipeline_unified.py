@@ -1308,10 +1308,10 @@ class UnifiedPipeline:
                         anomaly.explanation,
                     )
                     # Convert to insight for storage
-                    from cortex.synthesis import Insight
+                    from cortex.synthesis import SynthesizedInsight
 
                     insights.append(
-                        Insight(
+                        SynthesizedInsight(
                             camera_id=self.camera_id,
                             insight_type=f"world_model_{anomaly.anomaly_type}",
                             severity=anomaly.severity,
@@ -1330,7 +1330,7 @@ class UnifiedPipeline:
 
         # V-JEPA 2 anomaly → insight with semantic retrieval + weather context
         if vjepa_anomaly:
-            from cortex.synthesis import Insight
+            from cortex.synthesis import SynthesizedInsight
 
             pred_err = (
                 m._gauges.get("vjepa.prediction_error", 0)
@@ -1360,9 +1360,7 @@ class UnifiedPipeline:
                 narrative += f" Context: {weather_ctx}."
 
             insights.append(
-                Insight(
-                    camera_id=self.camera_id,
-                    insight_type="vjepa_scene_shift",
+                SynthesizedInsight(
                     severity="high" if vjepa_score > 0.1 else "medium",
                     confidence=min(1.0, vjepa_score * 10),
                     narrative=narrative,

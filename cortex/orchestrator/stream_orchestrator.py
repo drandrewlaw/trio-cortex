@@ -4,7 +4,11 @@ import asyncio
 import logging
 
 from cortex.orchestrator.analysis_bridge import AnalysisBridge
-from cortex.orchestrator.camera_registry import OwnerSourceSpec, get_registry
+from cortex.orchestrator.camera_registry import (
+    CameraOwnerRecord,
+    OwnerSourceSpec,
+    get_registry,
+)
 from cortex.orchestrator.ingest_handler import HttpIngestHandler
 
 from cortex.stream.config import StreamSettings
@@ -18,8 +22,10 @@ from cortex.stream.providers.detector import ProviderDetector
 from cortex.stream.providers.earthcam import EarthCamIngestProvider
 from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
 from cortex.stream.manager import StreamManager
+from cortex.stream.providers.base import StreamProvider
 from cortex.stream.providers.rtsp import RTSPProvider
 from cortex.stream.providers.youtube import YouTubeProvider
+from cortex.stream.session import StreamSession
 from cortex.stream.types import ProviderType, SessionState
 
 logger = logging.getLogger(__name__)
@@ -34,7 +40,7 @@ class StreamOrchestrator:
         stream_manager: StreamManager,
         analysis_bridge: AnalysisBridge,
         settings: StreamSettings,
-    ):
+    ) -> None:
         self._manager = stream_manager
         self._bridge = analysis_bridge
         self._settings = settings
@@ -54,7 +60,7 @@ class StreamOrchestrator:
         self,
         owner_source: OwnerSourceSpec,
         media_buffer: MediaBuffer,
-    ):
+    ) -> StreamProvider:
         if owner_source.provider == "youtube":
             return YouTubeProvider(
                 owner_source.source_url, media_buffer, self._settings
@@ -85,7 +91,7 @@ class StreamOrchestrator:
         *,
         media_buffer: MediaBuffer | None = None,
         pipeline=None,
-    ):
+    ) -> CameraOwnerRecord:
         owner_source = ProviderDetector.build_owner_spec(source_url)
         owner_media_buffer = media_buffer or self._make_owner_media_buffer()
         create_ingest_provider = None
@@ -107,7 +113,7 @@ class StreamOrchestrator:
             normalized_source=owner_source.normalized_source,
         )
 
-    def create_owner_ingest(self, camera_id: str):
+    def create_owner_ingest(self, camera_id: str) -> StreamProvider | None:
         return get_registry().ensure_ingest_provider(camera_id)
 
     async def autostart_enabled_cameras(self, cameras: list[dict]) -> int:
@@ -173,10 +179,10 @@ class StreamOrchestrator:
         )
         return sum(1 for started in results if started)
 
-    def list_sessions(self):
+    def list_sessions(self) -> list[StreamSession]:
         return self._manager.list_sessions()
 
-    def get_session(self, session_id: str):
+    def get_session(self, session_id: str) -> StreamSession:
         return self._manager.get_session(session_id)
 
     async def create_session(
@@ -185,7 +191,7 @@ class StreamOrchestrator:
         provider_type: ProviderType | None = None,
         auto_analyze: bool = False,
         camera_id: str | None = None,
-    ):
+    ) -> StreamSession:
         provider_type = provider_type or ProviderDetector.detect(source_url)
         owner_source = ProviderDetector.build_owner_spec(source_url)
         registry = get_registry()
@@ -212,76 +218,15 @@ class StreamOrchestrator:
             session.transition_to(SessionState.CONNECTING)
             session.transition_to(SessionState.ACTIVE)
         else:
-            if owner is None:
-                owner = self.ensure_camera_owner(
-                    camera_id=effective_camera_id,
-                    source_url=source_url,
-                )
-
-            session = self._manager.create_session(
-                source_url,
-                provider_type,
-                media_buffer=owner.runtime.media_buffer,
+            return await self._start_provider_and_finalize_session(
+                source_url=source_url,
+                provider_type=provider_type,
+                owner_source=owner_source,
+                owner=owner,
+                effective_camera_id=effective_camera_id,
+                camera_id=camera_id,
+                auto_analyze=auto_analyze,
             )
-
-            provider = None
-            try:
-                provider = self._create_owner_ingest_provider(
-                    owner_source, owner.runtime.media_buffer
-                )
-                owner.runtime.ingest_provider = provider
-                session.provider_handle = provider
-
-                session.transition_to(SessionState.CONNECTING)
-                await asyncio.wait_for(
-                    provider.start(),
-                    timeout=self._settings.stream_provider_start_timeout_seconds,
-                )
-                if provider.is_connected():
-                    session.transition_to(SessionState.ACTIVE)
-
-                if camera_id is not None:
-                    session.metadata["camera_id"] = camera_id
-                session.metadata["auto_analyze"] = auto_analyze
-                session.metadata["dedup_camera_id"] = effective_camera_id
-                self._manager.persist_session(session)
-
-                registry.add_subscriber(effective_camera_id, session.session_id)
-
-                if auto_analyze:
-                    await self.attach_analysis(
-                        session.session_id, camera_id or effective_camera_id
-                    )
-
-                return session
-            except asyncio.TimeoutError as exc:
-                session.error = "Timed out while starting stream provider"
-                session.transition_to(SessionState.FAILED)
-                if provider is not None:
-                    await self._stop_provider_for_failed_session(session, provider)
-                self._manager.close_session(session.session_id)
-                registry.reap_owner(effective_camera_id)
-                raise StreamError(session.error) from exc
-            except StreamResolutionError:
-                session.error = "Failed to resolve stream URL"
-                if session.state != SessionState.ACTIVE:
-                    session.transition_to(SessionState.FAILED)
-                if provider is not None:
-                    await self._stop_provider_for_failed_session(session, provider)
-                self._manager.close_session(session.session_id)
-                registry.reap_owner(effective_camera_id)
-                raise
-            except Exception as exc:
-                session.error = str(exc)
-                if session.state == SessionState.CREATED:
-                    session.transition_to(SessionState.CLOSED)
-                elif session.state != SessionState.ACTIVE:
-                    session.transition_to(SessionState.FAILED)
-                if provider is not None:
-                    await self._stop_provider_for_failed_session(session, provider)
-                self._manager.close_session(session.session_id)
-                registry.reap_owner(effective_camera_id)
-                raise
 
         if camera_id is not None:
             session.metadata["camera_id"] = camera_id
@@ -309,6 +254,87 @@ class StreamOrchestrator:
         finally:
             session.provider_handle = None
 
+    async def _start_provider_and_finalize_session(
+        self,
+        source_url: str,
+        provider_type: ProviderType,
+        owner_source: OwnerSourceSpec,
+        owner: CameraOwnerRecord | None,
+        effective_camera_id: str,
+        camera_id: str | None,
+        auto_analyze: bool,
+    ) -> StreamSession:
+        if owner is None:
+            owner = self.ensure_camera_owner(
+                camera_id=effective_camera_id,
+                source_url=source_url,
+            )
+
+        session = self._manager.create_session(
+            source_url,
+            provider_type,
+            media_buffer=owner.runtime.media_buffer,
+        )
+
+        provider = None
+        try:
+            provider = self._create_owner_ingest_provider(
+                owner_source, owner.runtime.media_buffer
+            )
+            owner.runtime.ingest_provider = provider
+            session.provider_handle = provider
+
+            session.transition_to(SessionState.CONNECTING)
+            await asyncio.wait_for(
+                provider.start(),
+                timeout=self._settings.stream_provider_start_timeout_seconds,
+            )
+            if provider.is_connected():
+                session.transition_to(SessionState.ACTIVE)
+
+            if camera_id is not None:
+                session.metadata["camera_id"] = camera_id
+            session.metadata["auto_analyze"] = auto_analyze
+            session.metadata["dedup_camera_id"] = effective_camera_id
+            self._manager.persist_session(session)
+
+            get_registry().add_subscriber(effective_camera_id, session.session_id)
+
+            if auto_analyze:
+                await self.attach_analysis(
+                    session.session_id, camera_id or effective_camera_id
+                )
+
+            return session
+        except asyncio.TimeoutError as exc:
+            session.error = "Timed out while starting stream provider"
+            session.transition_to(SessionState.FAILED)
+            if provider is not None:
+                await self._stop_provider_for_failed_session(session, provider)
+            self._manager.close_session(session.session_id)
+            get_registry().reap_owner(effective_camera_id)
+            raise StreamError(session.error) from exc
+        except StreamResolutionError:
+            session.error = "Failed to resolve stream URL"
+            if session.state != SessionState.ACTIVE:
+                session.transition_to(SessionState.FAILED)
+            if provider is not None:
+                await self._stop_provider_for_failed_session(session, provider)
+            self._manager.close_session(session.session_id)
+            get_registry().reap_owner(effective_camera_id)
+            raise
+        except Exception as exc:
+            session.error = str(exc)
+            if session.state == SessionState.CREATED:
+                session.transition_to(SessionState.CLOSED)
+            elif session.state != SessionState.ACTIVE:
+                session.transition_to(SessionState.FAILED)
+            if provider is not None:
+                await self._stop_provider_for_failed_session(session, provider)
+            self._manager.close_session(session.session_id)
+            get_registry().reap_owner(effective_camera_id)
+            raise
+
     async def ingest_http_mpegts(self, camera_id: str, request) -> None:
         await self._ingest_handler.ingest(camera_id, request)
 
@@ -316,18 +342,9 @@ class StreamOrchestrator:
         session = self._manager.get_session(session_id)
         dedup_camera_id = session.metadata.get("dedup_camera_id")
 
-        should_stop_provider = True
-        provider_to_stop = None
-
-        if dedup_camera_id is not None:
-            registry = get_registry()
-            owner = registry.get_owner(dedup_camera_id)
-            if owner is not None:
-                other_subscribers = [s for s in owner.subscribers if s != session_id]
-                if other_subscribers:
-                    should_stop_provider = False
-                else:
-                    provider_to_stop = owner.runtime.ingest_provider
+        should_stop_provider, provider_to_stop = self._resolve_stop_provider(
+            session_id, dedup_camera_id
+        )
 
         await self.detach_analysis(session_id)
 
@@ -340,6 +357,23 @@ class StreamOrchestrator:
                 await session.provider_handle.stop()
 
         self._manager.close_session(session_id)
+
+    def _resolve_stop_provider(
+        self, session_id: str, dedup_camera_id: str | None
+    ) -> tuple[bool, StreamProvider | None]:
+        if dedup_camera_id is None:
+            return True, None
+
+        registry = get_registry()
+        owner = registry.get_owner(dedup_camera_id)
+        if owner is None:
+            return True, None
+
+        other_subscribers = [s for s in owner.subscribers if s != session_id]
+        if other_subscribers:
+            return False, None
+
+        return True, owner.runtime.ingest_provider
 
     async def attach_analysis(
         self, session_id: str, camera_id: str | None = None
@@ -419,19 +453,25 @@ class StreamOrchestrator:
             asyncio.create_task(self.stop_session(session_id))
             for session_id in session_ids
         ]
-        if tasks:
-            try:
-                results = await asyncio.wait_for(
-                    asyncio.gather(*tasks, return_exceptions=True),
-                    timeout=self._settings.stream_shutdown_timeout_seconds,
-                )
-            except asyncio.TimeoutError:
-                for task in tasks:
-                    task.cancel()
-                results = await asyncio.gather(*tasks, return_exceptions=True)
-                logger.warning("Timed out while shutting down stream sessions")
-            for result in results:
-                if isinstance(result, SessionNotFound):
-                    continue
-                if isinstance(result, Exception):
-                    logger.warning("Stream session shutdown error: %s", result)
+        if not tasks:
+            return
+
+        results = await self._shutdown_with_timeout(tasks)
+        for result in results:
+            if isinstance(result, SessionNotFound):
+                continue
+            if isinstance(result, Exception):
+                logger.warning("Stream session shutdown error: %s", result)
+
+    async def _shutdown_with_timeout(self, tasks: list[asyncio.Task]) -> list:
+        try:
+            return await asyncio.wait_for(
+                asyncio.gather(*tasks, return_exceptions=True),
+                timeout=self._settings.stream_shutdown_timeout_seconds,
+            )
+        except asyncio.TimeoutError:
+            for task in tasks:
+                task.cancel()
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            logger.warning("Timed out while shutting down stream sessions")
+            return results

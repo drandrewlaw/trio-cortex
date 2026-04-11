@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import threading
-
+from cortex._singletons import Singleton
 from cortex.inference.base import RuntimeStatus
 from cortex.inference.vjepa import VjepaRuntime
 from cortex.inference.yolo import YoloRuntime
@@ -48,25 +47,11 @@ class InferenceRuntime:
         return self.vjepa.encode_scene(frames_bgr, resolution=resolution)
 
 
-_runtime: InferenceRuntime | None = None
-_runtime_lock = threading.Lock()
+_runtime = Singleton(InferenceRuntime)
 
-
-def get_inference_runtime() -> InferenceRuntime:
-    global _runtime
-    if _runtime is not None:
-        return _runtime
-    with _runtime_lock:
-        if _runtime is None:
-            _runtime = InferenceRuntime()
-    return _runtime
+get_inference_runtime = _runtime.get
+reset_inference_runtime = _runtime.reset
 
 
 def warm_global_inference_runtime() -> RuntimeStatus:
     return get_inference_runtime().warmup()
-
-
-def reset_inference_runtime() -> None:
-    global _runtime
-    with _runtime_lock:
-        _runtime = None

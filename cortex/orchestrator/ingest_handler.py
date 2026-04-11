@@ -12,7 +12,7 @@ import logging
 import time
 
 from cortex.orchestrator.analysis_bridge import AnalysisBridge
-from cortex.orchestrator.camera_registry import get_registry
+from cortex.orchestrator.camera_registry import CameraOwnerRecord, get_registry
 from cortex.stream.config import StreamSettings
 from cortex.stream.manager import StreamManager
 from cortex.stream.media.keyframe import mpegts_contains_decodable_keyframe
@@ -49,7 +49,7 @@ class HttpIngestHandler:
             frame_height=self._settings.stream_analysis_height,
         )
 
-    def _ensure_owner(self, camera_id: str):
+    def _ensure_owner(self, camera_id: str) -> CameraOwnerRecord:
         """Return the existing owner or create one for http-ingest URLs."""
         registry = get_registry()
         owner = registry.get_owner(camera_id)
@@ -85,34 +85,40 @@ class HttpIngestHandler:
             old_task.cancel()
 
         timeout = self._settings.stream_ingest_camera_idle_seconds
-
-        async def _idle_reaper() -> None:
-            try:
-                await asyncio.sleep(timeout)
-            except asyncio.CancelledError:
-                return
-            logger.info(
-                "Ingest idle timeout (%.0fs) for camera %s — stopping analysis",
-                timeout,
-                camera_id,
-            )
-            self._idle_tasks.pop(camera_id, None)
-            registry = get_registry()
-            owner = registry.get_owner(camera_id)
-            if owner is not None:
-                analysis_task = owner.runtime.analysis_task
-                if analysis_task is not None and not analysis_task.done():
-                    analysis_task.cancel()
-                    try:
-                        await analysis_task
-                    except asyncio.CancelledError:
-                        pass
-                registry.reap_owner(camera_id)
-
         task = asyncio.create_task(
-            _idle_reaper(), name=f"ingest-idle-reaper-{camera_id}"
+            self._idle_reaper(camera_id, timeout),
+            name=f"ingest-idle-reaper-{camera_id}",
         )
         self._idle_tasks[camera_id] = task
+
+    async def _idle_reaper(self, camera_id: str, timeout: float) -> None:
+        try:
+            await asyncio.sleep(timeout)
+        except asyncio.CancelledError:
+            return
+        logger.info(
+            "Ingest idle timeout (%.0fs) for camera %s — stopping analysis",
+            timeout,
+            camera_id,
+        )
+        self._idle_tasks.pop(camera_id, None)
+        registry = get_registry()
+        owner = registry.get_owner(camera_id)
+        if owner is None:
+            return
+        await self._cancel_analysis_and_reap(registry, owner, camera_id)
+
+    async def _cancel_analysis_and_reap(
+        self, registry, owner: CameraOwnerRecord, camera_id: str
+    ) -> None:
+        analysis_task = owner.runtime.analysis_task
+        if analysis_task is not None and not analysis_task.done():
+            analysis_task.cancel()
+            try:
+                await analysis_task
+            except asyncio.CancelledError:
+                pass
+        registry.reap_owner(camera_id)
 
     def cancel_idle_timer(self, camera_id: str) -> None:
         """Cancel the idle reaper for a camera (e.g. during shutdown)."""
@@ -141,8 +147,7 @@ class HttpIngestHandler:
 
         shared = SharedBuffer(owner.runtime.media_buffer, owner_id=ingest_session_id)
         shared.__enter__()
-        self._bridge._session_buffers[ingest_session_id] = shared
-        self._bridge._session_camera_ids[ingest_session_id] = camera_id
+        self._bridge.register_session(ingest_session_id, camera_id, shared)
 
         task = owner.runtime.analysis_task
         if task is None or task.done():
@@ -158,7 +163,7 @@ class HttpIngestHandler:
 
                 analysis_session = _OwnerAnalysisSession(
                     camera_id=camera_id,
-                    shared_buffer=self._bridge._session_buffers.get(ingest_session_id),
+                    shared_buffer=self._bridge.get_session_buffer(ingest_session_id),
                 )
                 await run_stream_session(
                     pipeline,
@@ -170,13 +175,13 @@ class HttpIngestHandler:
             task = asyncio.create_task(_run(), name=f"ingest-analysis-{camera_id}")
             owner.runtime.analysis_task = task
             task.add_done_callback(
-                lambda completed_task: self._bridge._handle_owner_task_done(
+                lambda completed_task: self._bridge.handle_owner_task_done(
                     camera_id,
                     completed_task,
                 )
             )
 
-        self._bridge._tasks[ingest_session_id] = task
+        self._bridge.register_session_task(ingest_session_id, task)
         registry.add_subscriber(camera_id, ingest_session_id)
 
     # ------------------------------------------------------------------
@@ -196,10 +201,9 @@ class HttpIngestHandler:
         stream = request.stream().__aiter__()
         while True:
             try:
-                async with asyncio.timeout(
-                    self._settings.stream_ingest_idle_timeout_seconds
-                ):
-                    chunk = await anext(stream)
+                chunk = await self._read_next_chunk(
+                    stream, self._settings.stream_ingest_idle_timeout_seconds
+                )
             except StopAsyncIteration:
                 return
             except TimeoutError:
@@ -213,3 +217,7 @@ class HttpIngestHandler:
                 captured_at=time.monotonic(),
                 is_keyframe=mpegts_contains_decodable_keyframe(chunk),
             )
+
+    async def _read_next_chunk(self, stream, timeout_seconds: float):
+        async with asyncio.timeout(timeout_seconds):
+            return await anext(stream)

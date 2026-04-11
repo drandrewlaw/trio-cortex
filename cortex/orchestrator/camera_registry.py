@@ -13,15 +13,21 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from urllib.parse import urlparse
 
+from cortex._singletons import Singleton
+from cortex.metrics import get_metrics
 from cortex.stream.media.source import MediaBuffer
+from cortex.stream.providers.base import StreamProvider
+
+if TYPE_CHECKING:
+    from pipeline_unified import UnifiedPipeline
 
 logger = logging.getLogger(__name__)
 
 
-def _create_pipeline(camera_id: str) -> Any:
+def _create_pipeline(camera_id: str) -> UnifiedPipeline | None:
     """Create and initialize the owner pipeline lazily."""
     try:
         from pipeline_unified import UnifiedPipeline
@@ -200,8 +206,6 @@ class CameraPipelineRegistry:
                     and create_ingest_provider is not None
                 ):
                     existing.runtime.create_ingest_provider = create_ingest_provider
-                from cortex.metrics import get_metrics
-
                 metrics = get_metrics(camera_id)
                 metrics.increment_dedup_prevented()
                 return existing
@@ -209,8 +213,6 @@ class CameraPipelineRegistry:
             # Source collision check.
             collision_camera_id = self._source_index.get(normalized)
             if collision_camera_id is not None and collision_camera_id != camera_id:
-                from cortex.metrics import get_metrics
-
                 metrics = get_metrics(camera_id)
                 metrics.increment_source_collision_rejected()
                 raise SourceCollisionError(
@@ -241,7 +243,7 @@ class CameraPipelineRegistry:
             )
             return owner
 
-    def ensure_pipeline(self, camera_id: str) -> Any:
+    def ensure_pipeline(self, camera_id: str) -> UnifiedPipeline | None:
         """Initialize the shared owner pipeline exactly once."""
         with self._lock:
             owner = self._owners.get(camera_id)
@@ -264,7 +266,7 @@ class CameraPipelineRegistry:
                 owner.runtime.pipeline = pipeline
             return owner.runtime.pipeline
 
-    def ensure_ingest_provider(self, camera_id: str) -> Any:
+    def ensure_ingest_provider(self, camera_id: str) -> StreamProvider | None:
         """Initialize the shared owner ingest provider exactly once."""
         with self._lock:
             owner = self._owners.get(camera_id)
@@ -293,8 +295,6 @@ class CameraPipelineRegistry:
             if session_id not in owner.subscribers:
                 owner.subscribers.append(session_id)
 
-        from cortex.metrics import get_metrics
-
         metrics = get_metrics(camera_id)
         metrics.set_active_owners(1)
         metrics.set_subscriber_count(len(owner.subscribers))
@@ -309,8 +309,6 @@ class CameraPipelineRegistry:
                 owner.subscribers.remove(session_id)
             if not owner.subscribers:
                 self._reap_owner_locked(camera_id, owner)
-
-        from cortex.metrics import get_metrics
 
         metrics = get_metrics(camera_id)
         metrics.set_active_owners(1 if owner and owner.subscribers else 0)
@@ -386,18 +384,7 @@ class CameraPipelineRegistry:
 # Module-level singleton
 # ---------------------------------------------------------------------------
 
-_registry: CameraPipelineRegistry | None = None
+_registry = Singleton(CameraPipelineRegistry)
 
-
-def get_registry() -> CameraPipelineRegistry:
-    """Return the module-level singleton registry."""
-    global _registry
-    if _registry is None:
-        _registry = CameraPipelineRegistry()
-    return _registry
-
-
-def reset_registry() -> None:
-    """Reset the singleton (for testing only)."""
-    global _registry
-    _registry = CameraPipelineRegistry()
+get_registry = _registry.get
+reset_registry = _registry.reset

@@ -13,7 +13,7 @@ import logging
 import numpy as np
 from pathlib import Path
 
-logger = logging.getLogger("trio.face")
+logger = logging.getLogger("cortex.face")
 
 # Lazy-loaded models
 _face_app = None

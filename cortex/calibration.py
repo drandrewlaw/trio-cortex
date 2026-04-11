@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-logger = logging.getLogger("trio.calibration")
+logger = logging.getLogger("cortex.calibration")
 
 GEMINI_MODEL = "gemini-2.0-flash"
 

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+
+logger = logging.getLogger("cortex.orchestrator.analysis_bridge")
 
 from cortex.orchestrator.camera_registry import get_registry
 from cortex.stream.media.shared import SharedBuffer
@@ -40,7 +43,7 @@ async def run_stream_session(
 
     from cortex.stream.exceptions import FrameCaptureError
 
-    logger = logging.getLogger("trio.pipeline")
+    logger = logging.getLogger("cortex.orchestrator.analysis_bridge")
 
     consecutive_failures = 0
     max_consecutive_failures = 5
@@ -107,6 +110,44 @@ class AnalysisBridge:
         self._session_camera_ids: dict[str, str] = {}
         self._session_buffers: dict[str, SharedBuffer | None] = {}
         self._completion_callbacks: dict[str, Callable[[str], None]] = {}
+
+    # ------------------------------------------------------------------
+    # Public accessors for cross-module consumers
+    # ------------------------------------------------------------------
+
+    def register_session(
+        self,
+        session_id: str,
+        camera_id: str,
+        buffer: SharedBuffer | None,
+    ) -> None:
+        """Register a session's buffer and camera mapping (before the task is known)."""
+        self._session_buffers[session_id] = buffer
+        self._session_camera_ids[session_id] = camera_id
+
+    def register_session_task(self, session_id: str, task: asyncio.Task) -> None:
+        """Store the asyncio task backing a session."""
+        self._tasks[session_id] = task
+
+    def get_session_buffer(self, session_id: str) -> SharedBuffer | None:
+        """Return the shared buffer for *session_id*, or ``None``."""
+        return self._session_buffers.get(session_id)
+
+    def get_camera_id_for_session(self, session_id: str) -> str | None:
+        """Return the camera id mapped to *session_id*, or ``None``."""
+        return self._session_camera_ids.get(session_id)
+
+    def has_session_camera(self, session_id: str) -> bool:
+        """Return ``True`` if *session_id* has a camera mapping."""
+        return session_id in self._session_camera_ids
+
+    def handle_owner_task_done(self, camera_id: str, task: asyncio.Task) -> None:
+        """Public entry-point for the owner-task completion callback."""
+        self._handle_owner_task_done(camera_id, task)
+
+    # ------------------------------------------------------------------
+    # Core API
+    # ------------------------------------------------------------------
 
     async def attach(
         self,
@@ -199,8 +240,8 @@ class AnalysisBridge:
             task.exception()
         except asyncio.CancelledError:
             pass
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Owner task cleanup failed: %s", exc)
 
         registry = get_registry()
         owner = registry.get_owner(camera_id)

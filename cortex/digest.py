@@ -18,7 +18,7 @@ import logging
 
 from cortex.pg import db_conn
 
-logger = logging.getLogger("trio.digest")
+logger = logging.getLogger("cortex.digest")
 
 
 def generate_digest_prompt(
