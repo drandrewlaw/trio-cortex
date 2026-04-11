@@ -15,7 +15,6 @@ from cortex.stream.exceptions import (
     SessionNotFound,
     StreamError,
     StreamResolutionError,
-    WHIPNegotiationError,
 )
 from cortex.stream.manager import StreamManager
 from cortex.stream.metrics import reset_stream_metrics_for_tests
@@ -70,10 +69,6 @@ def make_app(*, stream_max_sessions: int = 10) -> FastAPI:
     @error_router.get("/raise/max-sessions")
     async def raise_max_sessions():
         raise MaxSessionsReached("session cap hit")
-
-    @error_router.get("/raise/whip")
-    async def raise_whip():
-        raise WHIPNegotiationError("bad whip offer")
 
     @error_router.get("/raise/resolution")
     async def raise_resolution():
@@ -166,14 +161,6 @@ def test_max_sessions_handler_returns_503() -> None:
 
     assert response.status_code == 503
     assert response.json() == {"error": "session cap hit"}
-
-
-def test_whip_negotiation_handler_returns_400() -> None:
-    with TestClient(make_app()) as client:
-        response = client.get("/raise/whip")
-
-    assert response.status_code == 400
-    assert response.json() == {"error": "bad whip offer"}
 
 
 def test_stream_resolution_handler_returns_502() -> None:

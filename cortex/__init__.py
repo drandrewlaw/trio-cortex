@@ -1,1 +1,1 @@
-"""Trio Cortex — continuous scene understanding with agent memory."""
+"""Trio Cortex — scene understanding with agent memory."""

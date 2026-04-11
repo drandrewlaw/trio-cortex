@@ -110,29 +110,6 @@ def test_create_session_with_youtube_url(monkeypatch) -> None:
     asyncio.run(run())
 
 
-def test_create_whip_session_delegates_to_lifecycle(monkeypatch) -> None:
-    orchestrator, manager, _bridge = make_orchestrator()
-    session = manager.create_session(
-        "webrtc://sess", ProviderType.WEBRTC, session_id="sess"
-    )
-
-    async def fake_create(sdp_offer, stream_manager, settings):
-        del sdp_offer, settings
-        assert stream_manager is manager
-        return "sess", "answer"
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.create_whip_peer_session", fake_create
-    )
-
-    async def run():
-        returned_session, answer = await orchestrator.create_whip_session("offer")
-        assert returned_session is session
-        assert answer == "answer"
-
-    asyncio.run(run())
-
-
 def test_stop_session_detaches_analysis_then_closes(monkeypatch) -> None:
     orchestrator, manager, bridge = make_orchestrator()
     monkeypatch.setattr(
@@ -496,7 +473,7 @@ def test_analysis_job_ids_clear_when_pipeline_finishes(monkeypatch) -> None:
 
 def test_ingest_http_mpegts_concurrent_posts_both_pump_bytes(monkeypatch) -> None:
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        "cortex.orchestrator.ingest_handler.mpegts_contains_decodable_keyframe",
         lambda payload: True,
     )
     orchestrator, _manager, bridge = make_orchestrator()
@@ -530,7 +507,7 @@ def test_ingest_http_mpegts_concurrent_posts_both_pump_bytes(monkeypatch) -> Non
 
 def test_ingest_http_mpegts_attaches_analysis_once_per_camera(monkeypatch) -> None:
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        "cortex.orchestrator.ingest_handler.mpegts_contains_decodable_keyframe",
         lambda payload: True,
     )
     orchestrator, _manager, bridge = make_orchestrator()
@@ -556,7 +533,7 @@ def test_ingest_http_mpegts_attaches_analysis_once_per_camera(monkeypatch) -> No
 
 def test_ingest_http_mpegts_idle_reaper_stops_analysis(monkeypatch) -> None:
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        "cortex.orchestrator.ingest_handler.mpegts_contains_decodable_keyframe",
         lambda payload: True,
     )
     orchestrator, _manager, _bridge = make_orchestrator(
@@ -582,7 +559,7 @@ def test_ingest_http_mpegts_idle_reaper_stops_analysis(monkeypatch) -> None:
 
 def test_ingest_http_mpegts_pumps_bytes_into_camera_buffer(monkeypatch) -> None:
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        "cortex.orchestrator.ingest_handler.mpegts_contains_decodable_keyframe",
         lambda payload: True,
     )
     orchestrator, _manager, _bridge = make_orchestrator()
@@ -605,7 +582,7 @@ def test_ingest_http_mpegts_pumps_bytes_into_camera_buffer(monkeypatch) -> None:
 
 def test_ingest_http_mpegts_logs_camera_acceptance(monkeypatch, caplog) -> None:
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.mpegts_contains_decodable_keyframe",
+        "cortex.orchestrator.ingest_handler.mpegts_contains_decodable_keyframe",
         lambda payload: True,
     )
     orchestrator, _manager, _bridge = make_orchestrator()
@@ -620,38 +597,10 @@ def test_ingest_http_mpegts_logs_camera_acceptance(monkeypatch, caplog) -> None:
     assert "Created owner for camera_id=cam-log" in caplog.text
 
 
-def test_startup_no_longer_initializes_whip_runtime(monkeypatch) -> None:
-    orchestrator, _manager, _bridge = make_orchestrator()
-    called = {"patch": 0, "reaper": 0}
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.apply_decoder_bypass",
-        lambda: called.__setitem__("patch", called["patch"] + 1),
-    )
-
-    async def fake_reaper(stream_manager, settings):
-        del stream_manager, settings
-        called["reaper"] += 1
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.start_orphan_reaper", fake_reaper
-    )
-
-    asyncio.run(orchestrator.startup())
-    assert called == {"patch": 0, "reaper": 0}
-
-
 def test_shutdown_stops_all_sessions(monkeypatch) -> None:
     orchestrator, manager, _bridge = make_orchestrator()
     monkeypatch.setattr(
         "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
-    )
-
-    async def fake_shutdown(stream_manager):
-        assert stream_manager is manager
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.shutdown_all_sessions", fake_shutdown
     )
 
     async def run():
@@ -674,13 +623,6 @@ def test_shutdown_stops_sessions_concurrently(monkeypatch) -> None:
 
     monkeypatch.setattr(
         "cortex.orchestrator.stream_orchestrator.YouTubeProvider", SlowStopProvider
-    )
-
-    async def fake_shutdown(stream_manager):
-        assert stream_manager is manager
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.shutdown_all_sessions", fake_shutdown
     )
 
     async def run():
@@ -1041,7 +983,9 @@ def test_five_sessions_same_url_single_provider(monkeypatch) -> None:
 
 
 def test_extract_youtube_video_id() -> None:
-    extract = StreamOrchestrator._extract_youtube_video_id
+    from cortex.stream.providers.detector import ProviderDetector
+
+    extract = ProviderDetector.extract_youtube_video_id
 
     # Standard watch URL
     assert extract("https://www.youtube.com/watch?v=abc123_xyz") == "abc123_xyz"
@@ -1066,37 +1010,71 @@ def test_extract_youtube_video_id() -> None:
 
 
 def test_build_owner_source_spec() -> None:
-    orchestrator, _, _ = make_orchestrator()
+    from cortex.stream.providers.detector import ProviderDetector
 
     # Earthcam
-    spec = orchestrator._build_owner_source_spec("earthcam://timessquare/")
+    spec = ProviderDetector.build_owner_spec("earthcam://timessquare/")
     assert spec.provider == "earthcam"
     assert spec.normalized_source == "earthcam://timessquare"
     assert spec.provider_data == {"earthcam_key": "timessquare"}
 
     # YouTube
-    spec = orchestrator._build_owner_source_spec("https://youtu.be/test_id")
+    spec = ProviderDetector.build_owner_spec("https://youtu.be/test_id")
     assert spec.provider == "youtube"
     assert spec.normalized_source == "youtube:test_id"
     assert spec.provider_data == {"youtube_id": "test_id"}
 
     # RTSP
-    spec = orchestrator._build_owner_source_spec("rtsp://a.com/live/")
+    spec = ProviderDetector.build_owner_spec("rtsp://a.com/live/")
     assert spec.provider == "rtsp"
     assert spec.normalized_source == "rtsp://a.com/live"
     assert spec.provider_data == {"rtsp_url": "rtsp://a.com/live/"}
 
     # HLS (HTTP)
-    spec = orchestrator._build_owner_source_spec("https://b.com/stream.m3u8/")
+    spec = ProviderDetector.build_owner_spec("https://b.com/stream.m3u8/")
     assert spec.provider == "hls"
     assert spec.normalized_source == "https://b.com/stream.m3u8"
     assert spec.provider_data == {"hls_url": "https://b.com/stream.m3u8/"}
 
     # Generic
-    spec = orchestrator._build_owner_source_spec("other://abc/")
+    spec = ProviderDetector.build_owner_spec("other://abc/")
     assert spec.provider == "generic"
     assert spec.normalized_source == "other://abc"
     assert spec.provider_data is None or spec.provider_data == {}
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_type"),
+    [
+        ("https://www.youtube.com/watch?v=abc123_xyz", ProviderType.YOUTUBE),
+        ("rtsp://camera.example/live/", ProviderType.RTSP),
+        ("earthcam://timessquare/", ProviderType.HTTP_MPEGTS),
+        ("https://b.com/stream.m3u8/", ProviderType.HTTP_MPEGTS),
+    ],
+)
+def test_detect_provider_types(url: str, expected_type: ProviderType) -> None:
+    from cortex.stream.providers.detector import ProviderDetector
+
+    assert ProviderDetector.detect(url) == expected_type
+
+
+def test_detect_and_build_owner_spec_stay_in_sync() -> None:
+    from cortex.stream.providers.detector import ProviderDetector
+    from cortex.stream.exceptions import StreamResolutionError
+
+    cases = [
+        ("https://www.youtube.com/watch?v=abc123_xyz", ProviderType.YOUTUBE, "youtube"),
+        ("rtsp://camera.example/live/", ProviderType.RTSP, "rtsp"),
+        ("earthcam://timessquare/", ProviderType.HTTP_MPEGTS, "earthcam"),
+        ("https://b.com/stream.m3u8/", ProviderType.HTTP_MPEGTS, "hls"),
+    ]
+
+    for url, expected_type, expected_provider in cases:
+        assert ProviderDetector.detect(url) == expected_type
+        assert ProviderDetector.build_owner_spec(url).provider == expected_provider
+
+    with pytest.raises(StreamResolutionError):
+        ProviderDetector.detect("other://abc/")
 
 
 def test_autostart_enabled_cameras_suppresses_exceptions(monkeypatch, caplog) -> None:

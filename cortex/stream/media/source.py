@@ -59,7 +59,7 @@ class MediaBuffer:
         gop = self._ring.slice_latest_gop()
         if gop:
             if self._input_format == "h264":
-                # Raw H.264 (WebRTC): the GOP must start at a keyframe with
+                # Raw H.264: the GOP must start at a keyframe with
                 # SPS/PPS — return it directly; no fallback to time-based
                 # slicing which would give ffmpeg delta-only data it can't decode.
                 return gop

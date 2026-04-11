@@ -9,7 +9,7 @@ from cortex.stream.config import StreamSettings
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.providers.base import StreamProvider
 from cortex.stream.media.demux_worker import build_rtsp_demux_cmd
-from cortex.stream.providers.ffmpeg_http import mpegts_contains_decodable_keyframe
+from cortex.stream.media.keyframe import mpegts_contains_decodable_keyframe
 
 logger = logging.getLogger(__name__)
 

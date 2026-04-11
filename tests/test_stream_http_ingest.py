@@ -337,13 +337,3 @@ def test_post_ingest_suppresses_client_disconnect(monkeypatch) -> None:
         )
 
     assert response.status_code == 204
-
-
-def test_whip_routes_are_absent() -> None:
-    with TestClient(make_app()) as client:
-        response = client.post(
-            "/api/stream/whip",
-            content="offer",
-            headers={"Content-Type": "application/sdp"},
-        )
-    assert response.status_code == 404

@@ -167,15 +167,10 @@ class StreamManager:
         closed_session_ids: list[str] = []
         now = datetime.now(timezone.utc)
         for record in await self._db.get_active_stream_sessions():
-            error = (
-                "Server restarted, WebRTC session not resumable"
-                if record["provider_type"] == ProviderType.WEBRTC.value
-                else "Server restarted"
-            )
             await self._db.update_stream_session_state(
                 record["session_id"],
                 SessionState.CLOSED.value,
-                error=error,
+                error="Server restarted",
                 closed_at=now,
             )
             closed_session_ids.append(record["session_id"])
@@ -214,9 +209,7 @@ class StreamManager:
                     frame_height=self._settings.stream_analysis_height,
                     session_id=actual_session_id,
                     provider_type=provider_type.value,
-                    input_format="h264"
-                    if provider_type == ProviderType.WEBRTC
-                    else "mpegts",
+                    input_format="mpegts",
                 )
             session = StreamSession(
                 session_id=actual_session_id,

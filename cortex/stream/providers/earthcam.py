@@ -9,6 +9,7 @@ from contextlib import suppress
 from cortex.stream.config import StreamSettings
 from cortex.stream.exceptions import StreamResolutionError
 from cortex.stream.media.source import MediaBuffer
+from cortex.stream.providers.base import StreamProvider
 from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 EARTHCAM_HEADERS = "User-Agent: Mozilla/5.0\r\nReferer: https://www.earthcam.com/\r\n"
 
 
-class EarthCamIngestProvider:
+class EarthCamIngestProvider(StreamProvider):
     """EarthCam HLS wrapper with token refresh support."""
 
     def __init__(

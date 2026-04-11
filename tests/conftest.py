@@ -24,8 +24,6 @@ def pytest_addoption(parser):
         "--e2e-duration",
         type=int,
         default=15,
-        help="Streaming duration for WHIP E2E test",
+        help="Streaming duration for E2E test",
     )
-    parser.addoption(
-        "--e2e-video", default=None, help="Video file path for WHIP E2E test"
-    )
+    parser.addoption("--e2e-video", default=None, help="Video file path for E2E test")

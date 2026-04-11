@@ -2,16 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, TYPE_CHECKING
-
-import numpy as np
-
-if TYPE_CHECKING:
-    pass
 
 
 class ProviderType(str, Enum):
-    WEBRTC = "webrtc"
     YOUTUBE = "youtube"
     RTSP = "rtsp"
     HTTP_MPEGTS = "http_mpegts"
@@ -40,18 +33,6 @@ VALID_TRANSITIONS: dict[SessionState, set[SessionState]] = {
 }
 
 
-class FrameSource(Protocol):
-    """Protocol for anything that delivers video frames to the analysis pipeline."""
-
-    async def get_frame(self) -> tuple[np.ndarray, float] | None: ...
-
-    async def get_clip(self, duration_seconds: float) -> bytes | None: ...
-
-    def is_active(self) -> bool: ...
-
-    async def release(self) -> None: ...
-
-
 @dataclass(slots=True)
 class ProxyConfig:
     provider: str
@@ -66,9 +47,6 @@ class StreamCacheEntry:
     metadata: dict[str, object]
     codec: str | None
     expire_ts: float | None
-
-
-ProviderHandle = "StreamProvider"
 
 
 @dataclass(slots=True)

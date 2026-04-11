@@ -18,10 +18,6 @@ class CameraIngestConflict(StreamError):
     """Raised when a camera already has an active inbound ingest."""
 
 
-class WHIPNegotiationError(StreamError):
-    """WHIP SDP negotiation failed."""
-
-
 class StreamResolutionError(StreamError):
     """Failed to resolve a stream URL."""
 

@@ -140,17 +140,6 @@ def test_startup_recovery_marks_stale_sessions_closed(tmp_path, monkeypatch) -> 
     session.transition_to(SessionState.CONNECTING)
     session.transition_to(SessionState.ACTIVE)
 
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.apply_decoder_bypass", lambda: None
-    )
-
-    async def fake_reaper(stream_manager, settings):
-        del stream_manager, settings
-        return None
-
-    monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.start_orphan_reaper", fake_reaper
-    )
     orchestrator = StreamOrchestrator(manager, FakeBridge(), StreamSettings())
     asyncio.run(orchestrator.startup())
 

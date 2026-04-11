@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.providers.base import StreamProvider
-from cortex.stream.providers.ffmpeg_http import mpegts_contains_decodable_keyframe
+from cortex.stream.media.keyframe import mpegts_contains_decodable_keyframe
 
 logger = logging.getLogger(__name__)
 

@@ -65,7 +65,9 @@ def test_create_camera_stamps_authenticated_tenant(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
     monkeypatch.setattr(
         "api.routers.auth._lookup_session",
         lambda token: {
@@ -116,7 +118,9 @@ def test_list_cameras_shows_tenant_owned_camera_even_without_name_keyword(
     ]
     app = make_app(store)
 
-    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
     monkeypatch.setattr(
         "api.routers.auth._lookup_session",
         lambda token: {
@@ -229,7 +233,9 @@ def test_create_camera_rejects_unauthenticated(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
     monkeypatch.setattr("api.routers.auth._lookup_session", lambda token: None)
 
     with TestClient(app) as client:
@@ -249,7 +255,9 @@ def test_create_camera_accepts_api_key_auth(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
     monkeypatch.setattr("api.routers.auth._lookup_session", lambda token: None)
     monkeypatch.setattr(
         "api.routers.auth._lookup_api_key",
@@ -280,7 +288,9 @@ def test_create_camera_idempotent_returns_200_on_duplicate(monkeypatch) -> None:
     store = FakeStore()
     app = make_app(store)
 
-    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
     monkeypatch.setattr(
         "api.routers.auth._lookup_session",
         lambda token: {

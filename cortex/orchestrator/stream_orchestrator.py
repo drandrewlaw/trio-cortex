@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from urllib.parse import parse_qs, urlparse
 
 from cortex.orchestrator.analysis_bridge import AnalysisBridge
 from cortex.orchestrator.camera_registry import OwnerSourceSpec, get_registry
-import time
+from cortex.orchestrator.ingest_handler import HttpIngestHandler
 
 from cortex.stream.config import StreamSettings
 from cortex.stream.exceptions import (
@@ -14,28 +13,16 @@ from cortex.stream.exceptions import (
     StreamError,
     StreamResolutionError,
 )
-from cortex.stream.media.shared import SharedBuffer
 from cortex.stream.media.source import MediaBuffer
+from cortex.stream.providers.detector import ProviderDetector
 from cortex.stream.providers.earthcam import EarthCamIngestProvider
-from cortex.stream.providers.ffmpeg_http import (
-    FfmpegHttpIngest,
-    mpegts_contains_decodable_keyframe,
-)
+from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
 from cortex.stream.manager import StreamManager
 from cortex.stream.providers.rtsp import RTSPProvider
 from cortex.stream.providers.youtube import YouTubeProvider
 from cortex.stream.types import ProviderType, SessionState
-from cortex.stream.whip import (
-    apply_decoder_bypass,
-    create_whip_session as create_whip_peer_session,
-    delete_whip_session,
-    shutdown_all_sessions,
-    start_orphan_reaper,
-)
 
 logger = logging.getLogger(__name__)
-# Keep these imports reachable — tests monkeypatch them on this module.
-_LEGACY_WHIP_RUNTIME_SYMBOLS = (apply_decoder_bypass, start_orphan_reaper)
 _BOOT_OWNER_PROVIDERS = frozenset({"earthcam", "youtube", "hls", "rtsp"})
 
 
@@ -51,76 +38,8 @@ class StreamOrchestrator:
         self._manager = stream_manager
         self._bridge = analysis_bridge
         self._settings = settings
-        self._ingest_idle_tasks: dict[str, asyncio.Task] = {}
-
-    @staticmethod
-    def _detect_provider(url: str) -> ProviderType:
-        if "youtube.com" in url or "youtu.be" in url:
-            return ProviderType.YOUTUBE
-        if url.startswith("rtsp://") or url.startswith("rtsps://"):
-            return ProviderType.RTSP
-        if url.startswith("earthcam://") or url.startswith(("http://", "https://")):
-            return ProviderType.HTTP_MPEGTS
-        raise StreamResolutionError(f"Cannot detect provider for URL: {url}")
-
-    @staticmethod
-    def _extract_youtube_video_id(source_url: str) -> str | None:
-        parsed = urlparse(source_url)
-        hostname = (parsed.hostname or "").lower()
-        if hostname not in {"youtube.com", "www.youtube.com", "youtu.be"}:
-            return None
-        if hostname == "youtu.be":
-            return parsed.path.strip("/") or None
-        if parsed.path == "/watch":
-            video_ids = parse_qs(parsed.query).get("v", [])
-            return video_ids[0] if video_ids else None
-        if parsed.path.startswith("/embed/") or parsed.path.startswith("/live/"):
-            return parsed.path.rsplit("/", 1)[-1].strip("/") or None
-        return None
-
-    def _build_owner_source_spec(self, source_url: str) -> OwnerSourceSpec:
-        if source_url.startswith("earthcam://"):
-            earthcam_key = source_url.removeprefix("earthcam://").strip("/")
-            if not earthcam_key:
-                raise StreamResolutionError("EarthCam source is missing camera key")
-            normalized_source = f"earthcam://{earthcam_key}"
-            return OwnerSourceSpec(
-                provider="earthcam",
-                source_url=source_url,
-                normalized_source=normalized_source,
-                provider_data={"earthcam_key": earthcam_key},
-            )
-
-        youtube_id = self._extract_youtube_video_id(source_url)
-        if youtube_id:
-            return OwnerSourceSpec(
-                provider="youtube",
-                source_url=source_url,
-                normalized_source=f"youtube:{youtube_id}",
-                provider_data={"youtube_id": youtube_id},
-            )
-
-        if source_url.startswith(("rtsp://", "rtsps://")):
-            return OwnerSourceSpec(
-                provider="rtsp",
-                source_url=source_url,
-                normalized_source=source_url.rstrip("/"),
-                provider_data={"rtsp_url": source_url},
-            )
-
-        parsed = urlparse(source_url)
-        if parsed.scheme in {"http", "https"}:
-            return OwnerSourceSpec(
-                provider="hls",
-                source_url=source_url,
-                normalized_source=f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/')}",
-                provider_data={"hls_url": source_url},
-            )
-
-        return OwnerSourceSpec(
-            provider="generic",
-            source_url=source_url,
-            normalized_source=source_url.rstrip("/"),
+        self._ingest_handler = HttpIngestHandler(
+            stream_manager, analysis_bridge, settings
         )
 
     def _make_owner_media_buffer(self) -> MediaBuffer:
@@ -167,7 +86,7 @@ class StreamOrchestrator:
         media_buffer: MediaBuffer | None = None,
         pipeline=None,
     ):
-        owner_source = self._build_owner_source_spec(source_url)
+        owner_source = ProviderDetector.build_owner_spec(source_url)
         owner_media_buffer = media_buffer or self._make_owner_media_buffer()
         create_ingest_provider = None
         if owner_source.provider in {"earthcam", "youtube", "hls", "rtsp"}:
@@ -212,7 +131,7 @@ class StreamOrchestrator:
             if not camera_id or not source_url:
                 continue
 
-            owner_source = self._build_owner_source_spec(source_url)
+            owner_source = ProviderDetector.build_owner_spec(source_url)
             if owner_source.provider not in _BOOT_OWNER_PROVIDERS:
                 logger.warning(
                     "Skipping boot auto-start for %s: unsupported source %s",
@@ -226,7 +145,7 @@ class StreamOrchestrator:
         async def _autostart_camera(camera_id: str, source_url: str) -> bool:
             async with semaphore:
                 try:
-                    provider_type = self._detect_provider(source_url)
+                    provider_type = ProviderDetector.detect(source_url)
                     await self.create_session(
                         source_url,
                         provider_type=provider_type,
@@ -260,68 +179,6 @@ class StreamOrchestrator:
     def get_session(self, session_id: str):
         return self._manager.get_session(session_id)
 
-    def _find_active_camera_ingest(self, camera_id: str):
-        for session in self._manager.list_sessions():
-            if session.state == SessionState.CLOSED:
-                continue
-            if session.metadata.get("camera_id") != camera_id:
-                continue
-            if session.provider_type != ProviderType.HTTP_MPEGTS:
-                continue
-            return session
-        return None
-
-    # ------------------------------------------------------------------
-    # Per-camera idle reaper for HTTP ingest byte-sink mode
-    # ------------------------------------------------------------------
-
-    def _reset_ingest_idle_timer(self, camera_id: str) -> None:
-        """Reset (or start) the idle timer for a camera's ingest.
-
-        Each incoming POST resets the timer.  If no POST arrives within
-        ``stream_ingest_camera_idle_seconds`` the analysis is detached and
-        the owner reaped.
-        """
-        old_task = self._ingest_idle_tasks.get(camera_id)
-        if old_task is not None and not old_task.done():
-            old_task.cancel()
-
-        timeout = self._settings.stream_ingest_camera_idle_seconds
-
-        async def _idle_reaper() -> None:
-            try:
-                await asyncio.sleep(timeout)
-            except asyncio.CancelledError:
-                return
-            logger.info(
-                "Ingest idle timeout (%.0fs) for camera %s — stopping analysis",
-                timeout,
-                camera_id,
-            )
-            self._ingest_idle_tasks.pop(camera_id, None)
-            registry = get_registry()
-            owner = registry.get_owner(camera_id)
-            if owner is not None:
-                analysis_task = owner.runtime.analysis_task
-                if analysis_task is not None and not analysis_task.done():
-                    analysis_task.cancel()
-                    try:
-                        await analysis_task
-                    except asyncio.CancelledError:
-                        pass
-                registry.reap_owner(camera_id)
-
-        task = asyncio.create_task(
-            _idle_reaper(), name=f"ingest-idle-reaper-{camera_id}"
-        )
-        self._ingest_idle_tasks[camera_id] = task
-
-    def cancel_ingest_idle_timer(self, camera_id: str) -> None:
-        """Cancel the idle reaper for a camera (e.g. during shutdown)."""
-        task = self._ingest_idle_tasks.pop(camera_id, None)
-        if task is not None and not task.done():
-            task.cancel()
-
     async def create_session(
         self,
         source_url: str,
@@ -329,8 +186,8 @@ class StreamOrchestrator:
         auto_analyze: bool = False,
         camera_id: str | None = None,
     ):
-        provider_type = provider_type or self._detect_provider(source_url)
-        owner_source = self._build_owner_source_spec(source_url)
+        provider_type = provider_type or ProviderDetector.detect(source_url)
+        owner_source = ProviderDetector.build_owner_spec(source_url)
         registry = get_registry()
 
         existing_owner = registry.find_owner_by_normalized_source(
@@ -452,102 +309,8 @@ class StreamOrchestrator:
         finally:
             session.provider_handle = None
 
-    async def create_whip_session(self, sdp_offer: str):
-        session_id, sdp_answer = await create_whip_peer_session(
-            sdp_offer,
-            self._manager,
-            self._settings,
-        )
-        return self._manager.get_session(session_id), sdp_answer
-
-    async def _ensure_ingest_analysis(self, camera_id: str) -> None:
-        """Attach analysis for an HTTP ingest camera (idempotent).
-
-        Uses a stable ``ingest:{camera_id}`` key so the bridge recognises
-        repeat calls and does not re-create the analysis task.
-        """
-        ingest_session_id = f"ingest:{camera_id}"
-        if self._bridge.is_attached(ingest_session_id):
-            return
-
-        registry = get_registry()
-        owner = registry.get_owner(camera_id)
-        if owner is None:
-            return
-
-        shared = SharedBuffer(owner.runtime.media_buffer, owner_id=ingest_session_id)
-        shared.__enter__()
-        self._bridge._session_buffers[ingest_session_id] = shared
-        self._bridge._session_camera_ids[ingest_session_id] = camera_id
-
-        task = owner.runtime.analysis_task
-        if task is None or task.done():
-            pipeline = owner.runtime.pipeline
-            if pipeline is None:
-                pipeline = await asyncio.to_thread(registry.ensure_pipeline, camera_id)
-
-            async def _run() -> None:
-                from cortex.orchestrator.analysis_bridge import (
-                    _OwnerAnalysisSession,
-                    run_stream_session,
-                )
-
-                analysis_session = _OwnerAnalysisSession(
-                    camera_id=camera_id,
-                    shared_buffer=self._bridge._session_buffers.get(ingest_session_id),
-                )
-                await run_stream_session(
-                    pipeline,
-                    analysis_session,
-                    bridge=self._bridge,
-                    bridge_session_id=ingest_session_id,
-                )
-
-            task = asyncio.create_task(_run(), name=f"ingest-analysis-{camera_id}")
-            owner.runtime.analysis_task = task
-            task.add_done_callback(
-                lambda completed_task: self._bridge._handle_owner_task_done(
-                    camera_id,
-                    completed_task,
-                )
-            )
-
-        self._bridge._tasks[ingest_session_id] = task
-        registry.add_subscriber(camera_id, ingest_session_id)
-
     async def ingest_http_mpegts(self, camera_id: str, request) -> None:
-        registry = get_registry()
-        owner = registry.get_owner(camera_id)
-        if owner is None:
-            owner = self.ensure_camera_owner(
-                camera_id=camera_id,
-                source_url=f"http-ingest://{camera_id}",
-            )
-        media_buffer = owner.runtime.media_buffer
-
-        await self._ensure_ingest_analysis(camera_id)
-        self._reset_ingest_idle_timer(camera_id)
-
-        stream = request.stream().__aiter__()
-        while True:
-            try:
-                async with asyncio.timeout(
-                    self._settings.stream_ingest_idle_timeout_seconds
-                ):
-                    chunk = await anext(stream)
-            except StopAsyncIteration:
-                return
-            except TimeoutError:
-                return
-
-            if not chunk:
-                continue
-
-            media_buffer.append(
-                chunk,
-                captured_at=time.monotonic(),
-                is_keyframe=mpegts_contains_decodable_keyframe(chunk),
-            )
+        await self._ingest_handler.ingest(camera_id, request)
 
     async def stop_session(self, session_id: str) -> None:
         session = self._manager.get_session(session_id)
@@ -575,9 +338,6 @@ class StreamOrchestrator:
         else:
             if session.provider_handle is not None:
                 await session.provider_handle.stop()
-            elif session.provider_type == ProviderType.WEBRTC:
-                await delete_whip_session(session_id, self._manager)
-                return
 
         self._manager.close_session(session_id)
 
@@ -675,4 +435,3 @@ class StreamOrchestrator:
                     continue
                 if isinstance(result, Exception):
                     logger.warning("Stream session shutdown error: %s", result)
-        await shutdown_all_sessions(self._manager)

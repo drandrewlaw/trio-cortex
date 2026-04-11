@@ -41,7 +41,6 @@ from cortex.stream.exceptions import (  # noqa: E402
     SessionNotFound,
     StreamError,
     StreamResolutionError,
-    WHIPNegotiationError,
 )
 
 logging.basicConfig(
@@ -86,13 +85,6 @@ def register_stream_error_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         del request
         return JSONResponse(status_code=503, content={"error": str(exc)})
-
-    @app.exception_handler(WHIPNegotiationError)
-    async def whip_error_handler(
-        request: Request, exc: WHIPNegotiationError
-    ) -> JSONResponse:
-        del request
-        return JSONResponse(status_code=400, content={"error": str(exc)})
 
     @app.exception_handler(StreamResolutionError)
     async def resolution_error_handler(

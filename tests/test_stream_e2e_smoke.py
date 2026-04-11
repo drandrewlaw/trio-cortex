@@ -107,20 +107,10 @@ def test_app_lifespan_and_stream_session_lifecycle(monkeypatch, tmp_path) -> Non
         assert closed.json()["state"] == "closed"
 
 
-def test_removed_whip_and_legacy_jpeg_ingest_routes_return_404(
-    monkeypatch, tmp_path
-) -> None:
+def test_removed_legacy_ingest_routes_return_404(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("TRIO_DB_PATH", str(tmp_path / "trio_cortex_smoke.db"))
 
     with TestClient(create_app()) as client:
-        assert (
-            client.post(
-                "/api/stream/whip",
-                content="offer",
-                headers={"Content-Type": "application/sdp"},
-            ).status_code
-            == 404
-        )
         assert (
             client.post(
                 "/api/stream/ingest",
