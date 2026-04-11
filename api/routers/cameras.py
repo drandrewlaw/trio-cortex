@@ -6,10 +6,9 @@ import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
 import time
-
-import re
 
 import cv2
 import numpy as np
@@ -17,6 +16,7 @@ import numpy as np
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from api.routers.auth import require_auth
+from api.store import CameraSnapshotRecord
 
 from api.console_models import CameraIn, CameraOut, IntentConfigOut, IntentRequest
 
@@ -27,8 +27,8 @@ router = APIRouter(tags=["console-cameras"], dependencies=[Depends(require_auth)
 
 # ── In-memory caches ─────────────────────────────────────────────────────────
 
-# Snapshot cache: camera_id -> (jpeg_bytes, timestamp)
-_snapshot_cache: dict[str, tuple[bytes, float]] = {}
+# Snapshot cache: camera_id -> snapshot record
+_snapshot_cache: dict[str, CameraSnapshotRecord] = {}
 SNAPSHOT_TTL = 30  # seconds
 
 # Resolved source URL cache: raw_url -> (resolved_url, timestamp)
@@ -36,20 +36,40 @@ _resolved_url_cache: dict[str, tuple[str, float]] = {}
 RESOLVED_URL_TTL = 300  # 5 minutes (YouTube URLs expire)
 
 
-def _get_cached_snapshot(camera_id: str) -> bytes | None:
-    """Return cached snapshot bytes if fresh, else None."""
+def _snapshot_is_fresh(snapshot: CameraSnapshotRecord) -> bool:
+    """Return True when a snapshot capture is within the freshness TTL."""
+    return time.time() - snapshot.captured_at_epoch <= SNAPSHOT_TTL
+
+
+def _get_cached_snapshot(camera_id: str) -> CameraSnapshotRecord | None:
+    """Return cached snapshot record if fresh, else None."""
     entry = _snapshot_cache.get(camera_id)
     if entry is None:
         return None
-    jpeg_bytes, ts = entry
-    if time.monotonic() - ts > SNAPSHOT_TTL:
+    if not _snapshot_is_fresh(entry):
         return None
-    return jpeg_bytes
+    return entry
 
 
-def _put_cached_snapshot(camera_id: str, jpeg_bytes: bytes) -> None:
+def _put_cached_snapshot(
+    camera_id: str,
+    jpeg_bytes: bytes,
+    captured_at: str,
+    captured_at_epoch: float | None = None,
+) -> CameraSnapshotRecord:
     """Store snapshot in the in-memory cache."""
-    _snapshot_cache[camera_id] = (jpeg_bytes, time.monotonic())
+    snapshot = CameraSnapshotRecord(
+        jpeg_bytes=jpeg_bytes,
+        captured_at=captured_at,
+        captured_at_epoch=captured_at_epoch if captured_at_epoch is not None else time.time(),
+    )
+    _snapshot_cache[camera_id] = snapshot
+    return snapshot
+
+
+def _cache_snapshot_record(camera_id: str, snapshot: CameraSnapshotRecord) -> None:
+    """Store an existing snapshot record in the in-memory cache."""
+    _snapshot_cache[camera_id] = snapshot
 
 
 def _get_cached_resolved_url(source_url: str) -> str | None:
@@ -147,6 +167,36 @@ async def _verify_camera_ownership(camera_id: str, request: Request, store) -> d
     return cam
 
 
+def _snapshot_headers(snapshot: CameraSnapshotRecord, source: str) -> dict[str, str]:
+    return {
+        "Cache-Control": "no-store",
+        "X-Frame-Captured-At": snapshot.captured_at,
+        "X-Frame-Source": source,
+    }
+
+
+def _snapshot_response(snapshot: CameraSnapshotRecord, source: str) -> Response:
+    return Response(
+        content=snapshot.jpeg_bytes,
+        media_type="image/jpeg",
+        headers=_snapshot_headers(snapshot, source),
+    )
+
+
+def _snapshot_now() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+async def _capture_and_store_snapshot(camera_id: str, source_url: str, store) -> CameraSnapshotRecord:
+    frame_bytes = await _capture_snapshot(source_url)
+    captured_at = _snapshot_now()
+    snapshot = _put_cached_snapshot(camera_id, frame_bytes, captured_at)
+    await store.save_camera_snapshot(camera_id, frame_bytes, captured_at=captured_at)
+    return snapshot
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 
@@ -189,10 +239,11 @@ async def list_cameras(request: Request):
         # Check in-memory cache first, then disk
         has = _get_cached_snapshot(cam_id) is not None
         if not has:
-            disk_bytes = await store.get_camera_snapshot(cam_id)
-            if disk_bytes is not None:
+            disk_snapshot = await store.get_camera_snapshot_record(cam_id)
+            if disk_snapshot is not None:
                 has = True
-                _put_cached_snapshot(cam_id, disk_bytes)
+                if _snapshot_is_fresh(disk_snapshot):
+                    _cache_snapshot_record(cam_id, disk_snapshot)
         cam.has_snapshot = has
         cam.snapshot_url = f"/api/cameras/{cam_id}/snapshot" if has else ""
         result.append(cam)
@@ -364,32 +415,30 @@ async def camera_snapshot(
     """Capture a live snapshot from a camera, with in-memory + disk caching."""
     store = _get_store(request)
     cam = await _verify_camera_ownership(camera_id, request, store)
+    force_fresh = request.query_params.get("fresh", "").lower() in {"1", "true", "yes"}
 
-    # 1. Check in-memory cache
-    cached = _get_cached_snapshot(camera_id)
-    if cached is not None:
-        return Response(content=cached, media_type="image/jpeg")
+    if not force_fresh:
+        # 1. Check in-memory cache
+        cached = _get_cached_snapshot(camera_id)
+        if cached is not None:
+            return _snapshot_response(cached, "memory_cache")
 
-    # 2. Check disk cache (survives restarts)
-    disk_bytes = await store.get_camera_snapshot(camera_id)
-    if disk_bytes is not None:
-        _put_cached_snapshot(camera_id, disk_bytes)
-        return Response(content=disk_bytes, media_type="image/jpeg")
+        # 2. Check disk cache (survives restarts) when still fresh
+        disk_snapshot = await store.get_camera_snapshot_record(camera_id)
+        if disk_snapshot is not None and _snapshot_is_fresh(disk_snapshot):
+            _cache_snapshot_record(camera_id, disk_snapshot)
+            return _snapshot_response(disk_snapshot, "disk_cache")
 
     # 3. Capture fresh snapshot
     try:
-        frame_bytes = await _capture_snapshot(cam["source_url"])
+        snapshot = await _capture_and_store_snapshot(camera_id, cam["source_url"], store)
     except asyncio.TimeoutError:
         raise HTTPException(504, "Snapshot capture timed out")
     except Exception as e:
         logger.error("Snapshot error for camera %s: %s", camera_id, e)
         raise HTTPException(502, f"Snapshot failed: {e}")
 
-    # Cache in memory and persist to disk
-    _put_cached_snapshot(camera_id, frame_bytes)
-    await store.save_camera_snapshot(camera_id, frame_bytes)
-
-    return Response(content=frame_bytes, media_type="image/jpeg")
+    return _snapshot_response(snapshot, "live")
 
 
 # ── Auto-Calibration ─────────────────────────────────────────────────────────
@@ -569,9 +618,7 @@ async def auto_setup_camera(
 
     # Step 3: Save initial snapshot
     try:
-        jpeg_bytes = await _capture_snapshot(source_url)
-        _put_cached_snapshot(camera_id, jpeg_bytes)
-        await store.save_camera_snapshot(camera_id, jpeg_bytes)
+        await _capture_and_store_snapshot(camera_id, source_url, store)
     except Exception:
         pass
 
@@ -620,9 +667,7 @@ async def refresh_snapshots(
         async def _refresh_one(cam: dict) -> None:
             cam_id = cam["id"]
             try:
-                frame_bytes = await _capture_snapshot(cam["source_url"])
-                _put_cached_snapshot(cam_id, frame_bytes)
-                await st.save_camera_snapshot(cam_id, frame_bytes)
+                await _capture_and_store_snapshot(cam_id, cam["source_url"], st)
                 logger.info("Refreshed snapshot for camera %s", cam_id)
             except Exception:
                 logger.warning(

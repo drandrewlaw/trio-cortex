@@ -10,9 +10,39 @@ import json
 import logging
 import os
 import uuid
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timezone
 
 logger = logging.getLogger("trio.store")
+
+
+@dataclass(frozen=True)
+class CameraSnapshotRecord:
+    jpeg_bytes: bytes
+    captured_at: str
+    captured_at_epoch: float
+
+
+def _iso_now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _iso_from_timestamp(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat().replace(
+        "+00:00", "Z"
+    )
+
+
+def _parse_snapshot_timestamp(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
 
 
 class EventStore:
@@ -240,20 +270,62 @@ class EventStore:
                     return os.path.abspath(os.path.join(self.frames_dir, row[0]))
         return None
 
-    async def save_camera_snapshot(self, camera_id: str, jpeg_bytes: bytes) -> str:
+    def _camera_snapshot_paths(self, camera_id: str) -> tuple[str, str]:
         cam_dir = os.path.join(self.frames_dir, camera_id)
-        os.makedirs(cam_dir, exist_ok=True)
-        path = os.path.join(cam_dir, "latest.jpg")
-        with open(path, "wb") as f:
+        return os.path.join(cam_dir, "latest.jpg"), os.path.join(cam_dir, "latest.json")
+
+    async def save_camera_snapshot(
+        self,
+        camera_id: str,
+        jpeg_bytes: bytes,
+        captured_at: str | None = None,
+    ) -> str:
+        image_path, metadata_path = self._camera_snapshot_paths(camera_id)
+        os.makedirs(os.path.dirname(image_path), exist_ok=True)
+        captured_at_value = captured_at or _iso_now_utc()
+
+        with open(image_path, "wb") as f:
             f.write(jpeg_bytes)
-        return path
+        with open(metadata_path, "w", encoding="utf-8") as f:
+            json.dump({"captured_at": captured_at_value}, f)
+
+        return image_path
+
+    async def get_camera_snapshot_record(self, camera_id: str) -> CameraSnapshotRecord | None:
+        image_path, metadata_path = self._camera_snapshot_paths(camera_id)
+        if not os.path.isfile(image_path):
+            return None
+        with open(image_path, "rb") as f:
+            jpeg_bytes = f.read()
+
+        captured_at: str | None = None
+        if os.path.isfile(metadata_path):
+            try:
+                with open(metadata_path, encoding="utf-8") as f:
+                    metadata = json.load(f)
+                value = metadata.get("captured_at")
+                if isinstance(value, str) and value:
+                    captured_at = value
+            except (OSError, json.JSONDecodeError, TypeError):
+                logger.warning(
+                    "Failed to read snapshot metadata for camera %s", camera_id, exc_info=True
+                )
+
+        fallback_epoch = os.path.getmtime(image_path)
+        captured_at_epoch = _parse_snapshot_timestamp(captured_at)
+        if captured_at_epoch is None:
+            captured_at_epoch = fallback_epoch
+            captured_at = _iso_from_timestamp(fallback_epoch)
+
+        return CameraSnapshotRecord(
+            jpeg_bytes=jpeg_bytes,
+            captured_at=captured_at,
+            captured_at_epoch=captured_at_epoch,
+        )
 
     async def get_camera_snapshot(self, camera_id: str) -> bytes | None:
-        path = os.path.join(self.frames_dir, camera_id, "latest.jpg")
-        if not os.path.isfile(path):
-            return None
-        with open(path, "rb") as f:
-            return f.read()
+        record = await self.get_camera_snapshot_record(camera_id)
+        return record.jpeg_bytes if record is not None else None
 
     # ── Cameras ─────────────────────────────────────────────────────────
 

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from api.routers.cameras import router as cameras_router
 from api.routers.intelligence import router as intelligence_router
 from api.routers.reports import router as reports_router
+from api.store import CameraSnapshotRecord
 
 
 class CameraStore:
@@ -33,12 +34,21 @@ class CameraStore:
         del camera_id
         return None
 
+    async def get_camera_snapshot_record(self, camera_id: str) -> CameraSnapshotRecord | None:
+        del camera_id
+        return None
+
     async def delete_camera(self, camera_id: str) -> bool:
         self.deleted_ids.append(camera_id)
         return True
 
-    async def save_camera_snapshot(self, camera_id: str, jpeg_bytes: bytes) -> None:
-        del camera_id, jpeg_bytes
+    async def save_camera_snapshot(
+        self,
+        camera_id: str,
+        jpeg_bytes: bytes,
+        captured_at: str | None = None,
+    ) -> None:
+        del camera_id, jpeg_bytes, captured_at
 
 
 class ReportStore:

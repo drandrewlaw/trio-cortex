@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.routers.cameras import router as cameras_router
-from api.store import EventStore
+from api.store import CameraSnapshotRecord, EventStore
 
 
 class FakeStore:
@@ -50,6 +50,10 @@ class FakeStore:
         return list(self.cameras)
 
     async def get_camera_snapshot(self, camera_id: str) -> bytes | None:
+        del camera_id
+        return None
+
+    async def get_camera_snapshot_record(self, camera_id: str) -> CameraSnapshotRecord | None:
         del camera_id
         return None
 
