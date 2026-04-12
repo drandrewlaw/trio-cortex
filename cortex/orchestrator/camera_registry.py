@@ -156,6 +156,16 @@ class CameraPipelineRegistry:
         with self._lock:
             return len(self._owners)
 
+    def active_stream_count(self) -> int:
+        """Count owners with a connected ingest provider."""
+        with self._lock:
+            return sum(
+                1
+                for owner in self._owners.values()
+                if owner.runtime.ingest_provider is not None
+                and owner.runtime.ingest_provider.is_connected()
+            )
+
     def get_owner(self, camera_id: str) -> CameraOwnerRecord | None:
         with self._lock:
             return self._owners.get(camera_id)

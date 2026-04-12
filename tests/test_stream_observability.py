@@ -11,7 +11,7 @@ from cortex.orchestrator import AnalysisBridge, StreamOrchestrator
 from cortex.orchestrator.camera_registry import reset_registry
 from cortex.stream.config import StreamSettings
 from cortex.stream.exceptions import (
-    MaxSessionsReached,
+    MaxStreamsReached,
     SessionNotFound,
     StreamError,
     StreamResolutionError,
@@ -48,9 +48,9 @@ def _metric_value(name: str, labels: dict[str, str]) -> float:
     return 0.0 if value is None else float(value)
 
 
-def make_app(*, stream_max_sessions: int = 10) -> FastAPI:
+def make_app(*, stream_max_streams: int = 10) -> FastAPI:
     app = FastAPI()
-    app.state.stream_settings = StreamSettings(stream_max_sessions=stream_max_sessions)
+    app.state.stream_settings = StreamSettings(stream_max_streams=stream_max_streams)
     app.state.stream_manager = StreamManager(app.state.stream_settings)
     app.state.stream_orchestrator = StreamOrchestrator(
         app.state.stream_manager,
@@ -66,9 +66,9 @@ def make_app(*, stream_max_sessions: int = 10) -> FastAPI:
     async def raise_session_not_found():
         raise SessionNotFound("missing session")
 
-    @error_router.get("/raise/max-sessions")
-    async def raise_max_sessions():
-        raise MaxSessionsReached("session cap hit")
+    @error_router.get("/raise/max-streams")
+    async def raise_max_streams():
+        raise MaxStreamsReached("session cap hit")
 
     @error_router.get("/raise/resolution")
     async def raise_resolution():
@@ -96,6 +96,7 @@ def test_stream_health_returns_expected_shape() -> None:
     assert response.json() == {
         "status": "healthy",
         "active_sessions": 0,
+        "active_streams": 0,
         "total_sessions": 0,
         "providers": {},
         "buffer_usage_bytes": 0,
@@ -155,9 +156,9 @@ def test_session_not_found_handler_returns_404() -> None:
     assert response.json() == {"error": "missing session"}
 
 
-def test_max_sessions_handler_returns_503() -> None:
+def test_max_streams_handler_returns_503() -> None:
     with TestClient(make_app()) as client:
-        response = client.get("/raise/max-sessions")
+        response = client.get("/raise/max-streams")
 
     assert response.status_code == 503
     assert response.json() == {"error": "session cap hit"}

@@ -7,6 +7,7 @@ import pytest
 
 from cortex.orchestrator.stream_orchestrator import StreamOrchestrator
 from cortex.stream.config import StreamSettings
+from cortex.stream.exceptions import MaxStreamsReached
 from cortex.stream.manager import StreamManager
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.types import ProviderType, SessionState
@@ -108,7 +109,10 @@ def make_orchestrator(
     from cortex.orchestrator.camera_registry import reset_registry
 
     reset_registry()
-    settings = StreamSettings(stream_max_sessions=10, **settings_overrides)
+    settings = StreamSettings(
+        stream_max_streams=settings_overrides.pop("stream_max_streams", 10),
+        **settings_overrides,
+    )
     manager = StreamManager(settings)
     bridge = FakeBridge()
     return StreamOrchestrator(manager, bridge, settings), manager, bridge
@@ -188,10 +192,30 @@ def test_registry_boot_provider_parity_rtsp(monkeypatch) -> None:
 def test_registry_boot_provider_parity_hls(monkeypatch) -> None:
     from cortex.orchestrator.camera_registry import get_registry
 
-    orchestrator, _manager, _bridge = make_orchestrator()
+    class FakeHLSResolverProvider:
+        def __init__(self, source_url, media_buffer, settings=None, proxy_config=None):
+            self.source_url = source_url
+            self.media_buffer = media_buffer
+            self.settings = settings
+            self.proxy_config = proxy_config
+            self.started = False
+            self.stopped = False
+
+        async def start(self):
+            self.started = True
+
+        async def stop(self):
+            self.stopped = True
+
+        def is_connected(self):
+            return self.started and not self.stopped
+
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.FfmpegHttpIngest", FakeHttpProvider
+        "cortex.orchestrator.stream_orchestrator.HLSResolverProvider",
+        FakeHLSResolverProvider,
     )
+
+    orchestrator, _manager, _bridge = make_orchestrator()
 
     owner = orchestrator.ensure_camera_owner(
         "cam-hls",
@@ -202,7 +226,7 @@ def test_registry_boot_provider_parity_hls(monkeypatch) -> None:
     assert get_registry().get_owner("cam-hls") is owner
     assert owner.owner_source.provider == "hls"
     assert owner.normalized_source == "https://cdn.example.com/live/index.m3u8"
-    assert isinstance(provider, FakeHttpProvider)
+    assert isinstance(provider, FakeHLSResolverProvider)
     assert provider.source_url == "https://cdn.example.com/live/index.m3u8?token=secret"
     assert provider.media_buffer is owner.runtime.media_buffer
 
@@ -928,7 +952,7 @@ def test_create_session_provider_failure_reaps_owner(monkeypatch) -> None:
 
 def test_manager_create_session_with_external_buffer() -> None:
     """StreamManager.create_session accepts a pre-built MediaBuffer."""
-    settings = StreamSettings(stream_max_sessions=10)
+    settings = StreamSettings(stream_max_streams=10)
     manager = StreamManager(settings)
     buf = MediaBuffer(max_seconds=30, max_bytes=1024, frame_width=640, frame_height=480)
 
@@ -938,7 +962,7 @@ def test_manager_create_session_with_external_buffer() -> None:
 
 def test_manager_create_session_without_buffer_creates_default() -> None:
     """StreamManager.create_session creates a buffer when none is passed."""
-    settings = StreamSettings(stream_max_sessions=10)
+    settings = StreamSettings(stream_max_streams=10)
     manager = StreamManager(settings)
 
     session = manager.create_session("rtsp://x", ProviderType.RTSP)
@@ -1130,5 +1154,117 @@ def test_autostart_enabled_cameras_suppresses_exceptions(monkeypatch, caplog) ->
             assert successful_camera_ids == ["cam-1", "cam-2"]
 
             assert "Auto-start failed for cam-fail" in caplog.text
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# Stream cap tests (session-count → stream-count refactor)
+# ---------------------------------------------------------------------------
+
+
+def test_many_sessions_same_url_never_hit_stream_cap(monkeypatch) -> None:
+    """Many sessions on the same URL share one stream and never hit the cap.
+
+    Even with stream_max_streams=3, creating 10 sessions for the same
+    RTSP URL should all succeed because they reuse the single provider.
+    """
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, _manager, _bridge = make_orchestrator(stream_max_streams=3)
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
+
+    async def run():
+        url = "rtsp://camera.example/live"
+        sessions = []
+        for _ in range(10):
+            s = await orchestrator.create_session(url)
+            sessions.append(s)
+
+        # All 10 sessions succeed — they share 1 stream/owner
+        assert len(sessions) == 10
+        provider = sessions[0].provider_handle
+        buf = sessions[0].media_buffer
+        for s in sessions:
+            assert s.provider_handle is provider
+            assert s.media_buffer is buf
+            assert s.state == SessionState.ACTIVE
+
+        registry = get_registry()
+        assert registry.owner_count() == 1
+
+    asyncio.run(run())
+
+
+def test_stream_cap_rejects_new_unique_source(monkeypatch) -> None:
+    """When the stream cap is full, a new unique source raises MaxStreamsReached.
+
+    With stream_max_streams=2, two different URLs succeed. A third unique
+    URL should be rejected with MaxStreamsReached.
+    """
+    orchestrator, _manager, _bridge = make_orchestrator(stream_max_streams=2)
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.YouTubeProvider", FakeProvider
+    )
+
+    async def run():
+        from cortex.orchestrator.camera_registry import get_registry
+
+        s1 = await orchestrator.create_session("rtsp://camera-1.example/live")
+        s2 = await orchestrator.create_session("rtsp://camera-2.example/live")
+        assert s1.state == SessionState.ACTIVE
+        assert s2.state == SessionState.ACTIVE
+
+        with pytest.raises(MaxStreamsReached):
+            await orchestrator.create_session("rtsp://camera-3.example/live")
+
+        # First two sessions are still active
+        assert s1.state == SessionState.ACTIVE
+        assert s2.state == SessionState.ACTIVE
+
+        registry = get_registry()
+        assert registry.owner_count() == 2
+
+    asyncio.run(run())
+
+
+def test_session_on_existing_url_succeeds_at_stream_cap(monkeypatch) -> None:
+    """A session for an already-streaming URL succeeds even at the stream cap.
+
+    This is the key dedup + cap interaction: with stream_max_streams=2 and
+    two unique URLs streaming, creating another session for URL #1 should
+    succeed because it reuses the existing provider (dedup), not adding a
+    new stream.
+    """
+    from cortex.orchestrator.camera_registry import get_registry
+
+    orchestrator, _manager, _bridge = make_orchestrator(stream_max_streams=2)
+    monkeypatch.setattr(
+        "cortex.orchestrator.stream_orchestrator.RTSPProvider", FakeProvider
+    )
+
+    async def run():
+        url_1 = "rtsp://camera-1.example/live"
+        url_2 = "rtsp://camera-2.example/live"
+
+        s1 = await orchestrator.create_session(url_1)
+        s2 = await orchestrator.create_session(url_2)
+        assert s1.state == SessionState.ACTIVE
+        assert s2.state == SessionState.ACTIVE
+
+        # Cap is full (2 unique streams), but same URL dedupes
+        s3 = await orchestrator.create_session(url_1)
+        assert s3.state == SessionState.ACTIVE
+        assert s3.provider_handle is s1.provider_handle
+        assert s3.media_buffer is s1.media_buffer
+
+        # Still only 2 unique owners
+        registry = get_registry()
+        assert registry.owner_count() == 2
 
     asyncio.run(run())

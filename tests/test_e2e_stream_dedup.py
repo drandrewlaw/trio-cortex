@@ -41,9 +41,12 @@ class FakeHttpProvider:
     _instances: list[FakeHttpProvider] = []
     _start_count: int = 0
 
-    def __init__(self, source_url, media_buffer, settings=None, headers=None):
+    def __init__(
+        self, source_url, media_buffer, settings=None, proxy_config=None, headers=None
+    ):
         self.source_url = source_url
         self.media_buffer = media_buffer
+        self.proxy_config = proxy_config
         self.headers = headers
         self.started = False
         self.stopped = False
@@ -90,7 +93,7 @@ def make_orchestrator(
     **settings_overrides,
 ) -> tuple[StreamOrchestrator, StreamManager, FakeBridge]:
     reset_registry()
-    settings = StreamSettings(stream_max_sessions=20, **settings_overrides)
+    settings = StreamSettings(stream_max_streams=20, **settings_overrides)
     manager = StreamManager(settings)
     bridge = FakeBridge()
     return StreamOrchestrator(manager, bridge, settings), manager, bridge
@@ -144,7 +147,7 @@ def test_e2e_same_url_hls_dedup(monkeypatch) -> None:
     FakeHttpProvider.reset()
     orchestrator, _manager, _bridge = make_orchestrator()
     monkeypatch.setattr(
-        "cortex.orchestrator.stream_orchestrator.FfmpegHttpIngest",
+        "cortex.orchestrator.stream_orchestrator.HLSResolverProvider",
         FakeHttpProvider,
     )
 

@@ -34,7 +34,9 @@ class CameraStore:
         del camera_id
         return None
 
-    async def get_camera_snapshot_record(self, camera_id: str) -> CameraSnapshotRecord | None:
+    async def get_camera_snapshot_record(
+        self, camera_id: str
+    ) -> CameraSnapshotRecord | None:
         del camera_id
         return None
 

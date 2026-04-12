@@ -28,8 +28,10 @@ def _iso_now_utc() -> str:
 
 
 def _iso_from_timestamp(timestamp: float) -> str:
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat().replace(
-        "+00:00", "Z"
+    return (
+        datetime.fromtimestamp(timestamp, tz=timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
     )
 
 
@@ -291,7 +293,9 @@ class EventStore:
 
         return image_path
 
-    async def get_camera_snapshot_record(self, camera_id: str) -> CameraSnapshotRecord | None:
+    async def get_camera_snapshot_record(
+        self, camera_id: str
+    ) -> CameraSnapshotRecord | None:
         image_path, metadata_path = self._camera_snapshot_paths(camera_id)
         if not os.path.isfile(image_path):
             return None
@@ -308,7 +312,9 @@ class EventStore:
                     captured_at = value
             except (OSError, json.JSONDecodeError, TypeError):
                 logger.warning(
-                    "Failed to read snapshot metadata for camera %s", camera_id, exc_info=True
+                    "Failed to read snapshot metadata for camera %s",
+                    camera_id,
+                    exc_info=True,
                 )
 
         fallback_epoch = os.path.getmtime(image_path)

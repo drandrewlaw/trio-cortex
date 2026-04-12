@@ -33,7 +33,9 @@ class FakeStore:
     async def list_cameras(self) -> list[dict]:
         return list(self.cameras)
 
-    async def get_camera_snapshot_record(self, camera_id: str) -> CameraSnapshotRecord | None:
+    async def get_camera_snapshot_record(
+        self, camera_id: str
+    ) -> CameraSnapshotRecord | None:
         assert camera_id == "cam-edge"
         return self.disk_snapshot
 
@@ -47,7 +49,9 @@ class FakeStore:
 
 
 def _enable_auth(monkeypatch) -> None:
-    monkeypatch.setattr("api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False)
+    monkeypatch.setattr(
+        "api.routers.auth._AUTH_DB_URL", "postgresql://fake", raising=False
+    )
     monkeypatch.setattr(
         "api.routers.auth._lookup_session",
         lambda token: {
@@ -133,7 +137,9 @@ def test_camera_snapshot_recaptures_stale_disk_snapshot(monkeypatch) -> None:
     _snapshot_cache.clear()
 
 
-def test_camera_snapshot_fresh_query_bypasses_memory_and_disk_cache(monkeypatch) -> None:
+def test_camera_snapshot_fresh_query_bypasses_memory_and_disk_cache(
+    monkeypatch,
+) -> None:
     _snapshot_cache.clear()
     _enable_auth(monkeypatch)
     store = FakeStore(
@@ -176,7 +182,9 @@ def test_event_store_snapshot_record_preserves_capture_metadata(tmp_path) -> Non
     store = EventStore(frames_dir=str(tmp_path))
     captured_at = "2026-04-11T12:34:56Z"
 
-    asyncio.run(store.save_camera_snapshot("cam-edge", b"frame", captured_at=captured_at))
+    asyncio.run(
+        store.save_camera_snapshot("cam-edge", b"frame", captured_at=captured_at)
+    )
     record = asyncio.run(store.get_camera_snapshot_record("cam-edge"))
 
     assert record is not None

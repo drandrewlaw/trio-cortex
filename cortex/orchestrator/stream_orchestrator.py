@@ -13,6 +13,7 @@ from cortex.orchestrator.ingest_handler import HttpIngestHandler
 
 from cortex.stream.config import StreamSettings
 from cortex.stream.exceptions import (
+    MaxStreamsReached,
     SessionNotFound,
     StreamError,
     StreamResolutionError,
@@ -20,9 +21,10 @@ from cortex.stream.exceptions import (
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.providers.detector import ProviderDetector
 from cortex.stream.providers.earthcam import EarthCamIngestProvider
-from cortex.stream.providers.ffmpeg_http import FfmpegHttpIngest
+from cortex.stream.providers.hls_resolver import HLSResolverProvider
 from cortex.stream.manager import StreamManager
 from cortex.stream.providers.base import StreamProvider
+from cortex.stream.providers.proxy import resolve_proxy_config
 from cortex.stream.providers.rtsp import RTSPProvider
 from cortex.stream.providers.youtube import YouTubeProvider
 from cortex.stream.session import StreamSession
@@ -68,10 +70,11 @@ class StreamOrchestrator:
         if owner_source.provider == "rtsp":
             return RTSPProvider(owner_source.source_url, media_buffer, self._settings)
         if owner_source.provider == "hls":
-            return FfmpegHttpIngest(
+            return HLSResolverProvider(
                 owner_source.source_url,
                 media_buffer,
                 settings=self._settings,
+                proxy_config=resolve_proxy_config(self._settings),
             )
         if owner_source.provider == "earthcam":
             earthcam_key = owner_source.provider_data["earthcam_key"]
@@ -95,7 +98,12 @@ class StreamOrchestrator:
         owner_source = ProviderDetector.build_owner_spec(source_url)
         owner_media_buffer = media_buffer or self._make_owner_media_buffer()
         create_ingest_provider = None
-        if owner_source.provider in {"earthcam", "youtube", "hls", "rtsp"}:
+        if owner_source.provider in {
+            "earthcam",
+            "youtube",
+            "hls",
+            "rtsp",
+        }:
 
             def create_ingest_provider():
                 return self._create_owner_ingest_provider(
@@ -209,6 +217,12 @@ class StreamOrchestrator:
         shared_buffer = owner.runtime.media_buffer if owner is not None else None
 
         needs_start = shared_provider is None or not shared_provider.is_connected()
+
+        if (
+            needs_start
+            and registry.active_stream_count() >= self._settings.stream_max_streams
+        ):
+            raise MaxStreamsReached("Maximum stream limit reached")
 
         if owner is not None and not needs_start:
             session = self._manager.create_session(

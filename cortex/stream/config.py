@@ -2,8 +2,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class StreamSettings(BaseSettings):
-    # --- Session limits ---
-    stream_max_sessions: int = 20
+    # --- Stream limits ---
+    stream_max_streams: int = 20
     stream_autostart_max_concurrency: int = 3
 
     # --- Media buffer ---
@@ -38,5 +38,8 @@ class StreamSettings(BaseSettings):
 
     # --- URL cache ---
     stream_url_ttl_seconds: int = 7200
+
+    # --- HLS resolver ---
+    stream_hls_resolve_refresh_interval_seconds: int = 1200
 
     model_config = SettingsConfigDict(env_prefix="")

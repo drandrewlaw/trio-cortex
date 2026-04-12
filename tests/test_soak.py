@@ -90,7 +90,7 @@ def _patch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _make_orch() -> tuple[StreamOrchestrator, StreamManager, AnalysisBridge]:
-    settings = StreamSettings(stream_max_sessions=200)
+    settings = StreamSettings(stream_max_streams=200)
     manager = StreamManager(settings)
     bridge = AnalysisBridge()
     return StreamOrchestrator(manager, bridge, settings), manager, bridge

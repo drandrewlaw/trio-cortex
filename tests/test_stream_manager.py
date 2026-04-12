@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 from cortex.stream.config import StreamSettings
-from cortex.stream.exceptions import MaxSessionsReached, SessionNotFound
+from cortex.stream.exceptions import SessionNotFound
 from cortex.stream.manager import StreamManager
 from cortex.stream.types import ProviderType, SessionState
 
 
-def make_manager(max_sessions: int = 10) -> StreamManager:
+def make_manager() -> StreamManager:
     return StreamManager(
         StreamSettings(
-            stream_max_sessions=max_sessions,
+            stream_max_streams=10,
             stream_buffer_max_seconds=15.0,
             stream_buffer_max_bytes=8_000_000,
         )
@@ -69,18 +69,6 @@ def test_list_sessions_returns_all_active_sessions() -> None:
     }
 
 
-def test_create_session_enforces_max_sessions() -> None:
-    manager = make_manager(max_sessions=1)
-    manager.create_session("rtsp://one", ProviderType.RTSP)
-
-    try:
-        manager.create_session("rtsp://two", ProviderType.RTSP)
-    except MaxSessionsReached:
-        pass
-    else:
-        raise AssertionError("Expected MaxSessionsReached")
-
-
 def test_session_count_tracks_create_and_close() -> None:
     manager = make_manager()
     first = manager.create_session("rtsp://one", ProviderType.RTSP)
@@ -98,7 +86,7 @@ def test_session_count_tracks_create_and_close() -> None:
 def test_closed_sessions_are_pruned_after_ttl() -> None:
     manager = StreamManager(
         StreamSettings(
-            stream_max_sessions=10,
+            stream_max_streams=10,
             stream_closed_session_ttl_seconds=0,
         )
     )
@@ -144,7 +132,7 @@ def test_find_sessions_by_camera_returns_active_sessions_only() -> None:
 def test_camera_id_index_cleans_up_on_prune() -> None:
     manager = StreamManager(
         StreamSettings(
-            stream_max_sessions=10,
+            stream_max_streams=10,
             stream_closed_session_ttl_seconds=0,
         )
     )

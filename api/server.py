@@ -37,7 +37,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 
 from api.store import EventStore  # noqa: E402
 from cortex.stream.exceptions import (  # noqa: E402
-    MaxSessionsReached,
+    MaxStreamsReached,
     SessionNotFound,
     StreamError,
     StreamResolutionError,
@@ -79,9 +79,9 @@ def register_stream_error_handlers(app: FastAPI) -> None:
         del request
         return JSONResponse(status_code=404, content={"error": str(exc)})
 
-    @app.exception_handler(MaxSessionsReached)
-    async def max_sessions_handler(
-        request: Request, exc: MaxSessionsReached
+    @app.exception_handler(MaxStreamsReached)
+    async def max_streams_handler(
+        request: Request, exc: MaxStreamsReached
     ) -> JSONResponse:
         del request
         return JSONResponse(status_code=503, content={"error": str(exc)})

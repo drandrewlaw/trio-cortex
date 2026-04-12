@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from cortex.db import TrioDB
 from cortex.stream.config import StreamSettings
-from cortex.stream.exceptions import MaxSessionsReached, SessionNotFound
+from cortex.stream.exceptions import SessionNotFound
 from cortex.stream.media.source import MediaBuffer
 from cortex.stream.metrics import (
     clear_buffer_bytes,
@@ -186,14 +186,6 @@ class StreamManager:
     ) -> StreamSession:
         with self._lock:
             self._prune_closed_sessions_locked()
-            active_count = sum(
-                1
-                for existing_session in self._sessions.values()
-                if existing_session.state != SessionState.CLOSED
-            )
-            if active_count >= self._settings.stream_max_sessions:
-                raise MaxSessionsReached("Maximum stream session limit reached")
-
             actual_session_id = session_id or uuid4().hex
             if media_buffer is not None:
                 buf = media_buffer

@@ -61,7 +61,9 @@ def _put_cached_snapshot(
     snapshot = CameraSnapshotRecord(
         jpeg_bytes=jpeg_bytes,
         captured_at=captured_at,
-        captured_at_epoch=captured_at_epoch if captured_at_epoch is not None else time.time(),
+        captured_at_epoch=captured_at_epoch
+        if captured_at_epoch is not None
+        else time.time(),
     )
     _snapshot_cache[camera_id] = snapshot
     return snapshot
@@ -189,7 +191,9 @@ def _snapshot_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-async def _capture_and_store_snapshot(camera_id: str, source_url: str, store) -> CameraSnapshotRecord:
+async def _capture_and_store_snapshot(
+    camera_id: str, source_url: str, store
+) -> CameraSnapshotRecord:
     frame_bytes = await _capture_snapshot(source_url)
     captured_at = _snapshot_now()
     snapshot = _put_cached_snapshot(camera_id, frame_bytes, captured_at)
@@ -431,7 +435,9 @@ async def camera_snapshot(
 
     # 3. Capture fresh snapshot
     try:
-        snapshot = await _capture_and_store_snapshot(camera_id, cam["source_url"], store)
+        snapshot = await _capture_and_store_snapshot(
+            camera_id, cam["source_url"], store
+        )
     except asyncio.TimeoutError:
         raise HTTPException(504, "Snapshot capture timed out")
     except Exception as e:

@@ -10,8 +10,8 @@ class SessionNotFound(StreamError):
     """Raised when a session_id doesn't exist in the manager."""
 
 
-class MaxSessionsReached(StreamError):
-    """Raised when max concurrent sessions limit is hit."""
+class MaxStreamsReached(StreamError):
+    """Raised when max concurrent streams limit is hit."""
 
 
 class CameraIngestConflict(StreamError):

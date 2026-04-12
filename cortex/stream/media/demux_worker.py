@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import select
 import subprocess
 import threading
 from collections.abc import Callable
@@ -161,10 +162,16 @@ class FfmpegDemuxWorker:
         self._start_stderr_drain()
         logger.info("[DemuxWorker] Started ffmpeg demux for %s", self.stream_url)
 
-    def read_chunk(self) -> bytes:
+    def read_chunk(self, timeout_seconds: float | None = None) -> bytes:
         if self.process is None or self.process.stdout is None:
             return b""
-        return self.process.stdout.read(self._chunk_size)
+        stdout = self.process.stdout
+        if timeout_seconds is not None:
+            ready, _, _ = select.select([stdout], [], [], timeout_seconds)
+            if not ready:
+                return b""
+            return os.read(stdout.fileno(), self._chunk_size)
+        return stdout.read(self._chunk_size)
 
     def stop(self) -> None:
         proc = self.process

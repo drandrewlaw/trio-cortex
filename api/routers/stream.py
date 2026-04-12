@@ -17,6 +17,7 @@ from api.stream_models import (
 )
 from cortex.stream.exceptions import SessionNotFound
 from cortex.stream.types import ProviderType, SessionState
+from cortex.orchestrator.camera_registry import get_registry
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ def _orchestrator(request: Request):
 async def stream_health(req: Request) -> dict[str, object]:
     manager = getattr(req.app.state, "stream_manager", None)
     if manager is None:
-        return {"status": "not_initialized", "active_sessions": 0}
+        return {"status": "not_initialized", "active_sessions": 0, "active_streams": 0}
     sessions = manager.list_sessions()
 
     providers: dict[str, dict[str, int]] = {}
@@ -66,8 +67,11 @@ async def stream_health(req: Request) -> dict[str, object]:
         if session.media_buffer is not None:
             total_buffer += session.media_buffer.snapshot()[0]
 
+    active_streams = get_registry().active_stream_count()
+
     return {
         "status": "healthy",
+        "active_streams": active_streams,
         "active_sessions": active_sessions,
         "total_sessions": len(sessions),
         "providers": providers,
