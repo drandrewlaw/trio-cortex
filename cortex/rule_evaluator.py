@@ -4,7 +4,7 @@ Uses a two-tier strategy:
   1. Fast keyword matching for simple conditions
   2. LLM-based semantic matching for complex natural-language conditions
 
-The LLM fallback uses the same OpenAI-compatible API configured for VLM.
+The LLM fallback uses the shared cortex.llm module.
 """
 
 from __future__ import annotations
@@ -12,9 +12,7 @@ from __future__ import annotations
 import logging
 import re
 
-import httpx
-
-from cortex.config import get_config
+from cortex.llm import llm_complete
 
 logger = logging.getLogger("cortex.rule_eval")
 
@@ -122,38 +120,15 @@ def _keyword_match(condition: str, description: str) -> bool | None:
 
 
 def _llm_match(condition: str, description: str) -> bool:
-    """Use LLM to semantically evaluate if an event matches a rule condition.
-
-    Falls back to False if LLM is unavailable.
-    """
-    prompt = (
-        "You are an alert rule evaluator. Determine if the following event "
-        "matches the alert condition. Reply with ONLY 'YES' or 'NO'.\n\n"
-        f"Alert Condition: {condition}\n\n"
-        f"Event Description: {description}\n\n"
-        "Does this event match the condition? Reply YES or NO."
-    )
-
     try:
-        cfg = get_config()
-        resp = httpx.post(
-            f"{cfg.vlm_api_base}/chat/completions",
-            headers={"Authorization": f"Bearer {cfg.vlm_api_key}"},
-            json={
-                "model": cfg.vlm_model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 10,
-                "temperature": 0.0,
-            },
-            timeout=30,
+        prompt = (
+            "You are an alert rule evaluator. Determine if the following event "
+            "matches the alert condition. Reply with ONLY 'YES' or 'NO'.\n\n"
+            f"Alert Condition: {condition}\n\n"
+            f"Event Description: {description}\n\n"
+            "Does this event match the condition? Reply YES or NO."
         )
-        if resp.status_code != 200:
-            logger.warning("LLM rule eval failed: %d", resp.status_code)
-            return False
-
-        data = resp.json()
-        text = data["choices"][0]["message"]["content"].strip().upper()
-        # Strip thinking tags if present
+        text = llm_complete(prompt, temperature=0.0, max_tokens=10)
         text = (
             re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip().upper()
         )

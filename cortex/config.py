@@ -30,12 +30,9 @@ class CortexConfig(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = "gemini-2.5-flash"
 
-    # ── VLM (vision-language model) ──────────────────────────────────────
+    # ── VLM (vision-language model via trio-core) ───────────────────────
 
-    trio_inference_url: str = ""
-    vlm_api_base: str = ""
-    vlm_api_key: str = "not-needed"
-    vlm_model: str = "mlx-community/Qwen3-VL-8B-Instruct-4bit"
+    trio_inference_url: str = "http://localhost:11565"
 
     # ── Notifications (Resend email) ─────────────────────────────────────
 
@@ -57,9 +54,6 @@ class CortexConfig(BaseSettings):
         # LLM_API_KEY falls back to GEMINI_API_KEY for backward compat
         if not self.llm_api_key:
             self.llm_api_key = os.environ.get("GEMINI_API_KEY", "")
-        # VLM_API_BASE falls back to localhost default
-        if not self.vlm_api_base:
-            self.vlm_api_base = "http://localhost:8899/v1"
         # YOLO model path falls back to project-root default
         if not self.trio_yolo_model:
             self.trio_yolo_model = str(_PROJECT_ROOT / "models" / "yolov10n.pt")

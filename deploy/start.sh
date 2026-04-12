@@ -63,7 +63,6 @@ if [ -z "$DATABASE_URL" ]; then
 fi
 export DATABASE_URL
 export TRIO_INFERENCE_URL=http://localhost:11565
-export VLM_API_BASE=http://localhost:11565/v1
 export CORS_ORIGINS="*"
 export TRIO_MODEL=Qwen/Qwen3-VL-4B-Instruct
 # ── Trio-core (VLM + YOLO server) ──────────────────────────────────────

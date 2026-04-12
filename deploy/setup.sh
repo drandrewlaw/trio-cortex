@@ -56,16 +56,11 @@ LLM_BASE_URL=https://gateway.iotex.ai/v1
 LLM_API_KEY=
 LLM_MODEL=gemini-2.5-flash
 
-# VLM (vision inference — OpenAI-compatible endpoint)
-VLM_API_BASE=
-VLM_API_KEY=
-VLM_MODEL=
-
-# Trio-core (local YOLO+VLM inference, optional)
-TRIO_INFERENCE_URL=
+# Trio-core (local YOLO+VLM inference)
+TRIO_INFERENCE_URL=http://localhost:11565
 ENVEOF
     chmod 600 /etc/trio-cortex.env
-    echo ">>> Edit /etc/trio-cortex.env to fill in secrets (DATABASE_URL, LLM_API_KEY, VLM_*)"
+    echo ">>> Edit /etc/trio-cortex.env to fill in secrets (DATABASE_URL, LLM_API_KEY)"
 fi
 
 # Systemd service

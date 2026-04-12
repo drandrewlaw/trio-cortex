@@ -6,14 +6,13 @@ import sys
 import httpx
 
 
-def test_describe_frame_falls_back_to_openai_on_trio_core_404(monkeypatch) -> None:
+def test_describe_frame_calls_trio_core_and_returns_result(monkeypatch) -> None:
     module_name = "cortex.vlm_client"
     config_name = "cortex.config"
     sys.modules.pop(module_name, None)
     sys.modules.pop(config_name, None)
 
     monkeypatch.setenv("TRIO_INFERENCE_URL", "http://localhost:11565")
-    monkeypatch.setenv("VLM_API_BASE", "http://localhost:11565/v1")
 
     vlm_client = importlib.import_module(module_name)
 
@@ -23,17 +22,13 @@ def test_describe_frame_falls_back_to_openai_on_trio_core_404(monkeypatch) -> No
         calls.append(url)
         request = httpx.Request("POST", url)
         if url.endswith("/api/inference/describe"):
-            response = httpx.Response(404, request=request)
-            raise httpx.HTTPStatusError("missing", request=request, response=response)
-        if url.endswith("/chat/completions"):
             return httpx.Response(
                 200,
                 request=request,
                 json={
-                    "choices": [
-                        {"message": {"content": "scene ok"}},
-                    ],
-                    "usage": {"total_tokens": 5},
+                    "text": "a busy street scene",
+                    "model": "trio-core",
+                    "usage": {"total_tokens": 42},
                 },
             )
         raise AssertionError(f"unexpected url {url}")
@@ -42,8 +37,31 @@ def test_describe_frame_falls_back_to_openai_on_trio_core_404(monkeypatch) -> No
 
     result = vlm_client.describe_frame("abcd", "describe this")
 
-    assert result["text"] == "scene ok"
+    assert result["text"] == "a busy street scene"
+    assert result["model"] == "trio-core"
     assert calls == [
         "http://localhost:11565/api/inference/describe",
-        "http://localhost:11565/v1/chat/completions",
     ]
+
+
+def test_describe_frame_returns_error_dict_on_trio_core_failure(monkeypatch) -> None:
+    module_name = "cortex.vlm_client"
+    config_name = "cortex.config"
+    sys.modules.pop(module_name, None)
+    sys.modules.pop(config_name, None)
+
+    monkeypatch.setenv("TRIO_INFERENCE_URL", "http://localhost:11565")
+
+    vlm_client = importlib.import_module(module_name)
+
+    def fake_post(url: str, **kwargs):
+        request = httpx.Request("POST", url)
+        response = httpx.Response(500, request=request)
+        raise httpx.HTTPStatusError("server error", request=request, response=response)
+
+    monkeypatch.setattr(vlm_client.httpx, "post", fake_post)
+
+    result = vlm_client.describe_frame("abcd", "describe this")
+
+    assert "error" in result
+    assert result["text"] == "ERROR: VLM inference failed"

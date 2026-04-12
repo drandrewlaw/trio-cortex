@@ -1,15 +1,10 @@
-"""VLM Client — routes to shared-service inference only.
+"""VLM Client — trio-core inference service.
 
-Priority: TRIO_INFERENCE_URL (HTTP) → VLM_API_BASE (OpenAI-compatible fallback).
+Routes all vision-language model requests to the trio-core HTTP service
+at TRIO_INFERENCE_URL (default: http://localhost:11565).
 
-IMPORTANT: Local in-process VLM fallback is FORBIDDEN. Shared-service unavailability
-causes capability degradation, not heavy model loading in cortex.
-
-Config via env vars:
-  TRIO_INFERENCE_URL=http://host:11565  (trio-core HTTP, highest priority)
-  VLM_API_BASE=http://localhost:8899/v1  (OpenAI-compatible fallback)
-  VLM_API_KEY=sk-xxx                           (API key for OpenAI-compatible)
-  VLM_MODEL=gemini-2.5-flash                   (model ID for OpenAI-compatible)
+Config via env var:
+  TRIO_INFERENCE_URL=http://host:11565
 """
 
 from __future__ import annotations
@@ -25,30 +20,13 @@ from cortex.config import get_config
 logger = logging.getLogger("cortex.vlm")
 
 
-def _use_trio_core() -> bool:
-    return bool(get_config().trio_inference_url)
-
-
 def _strip_thinking(text: str) -> str:
-    """Remove <think>...</think> blocks from Qwen3 output."""
     return re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip()
 
 
 def describe_frame(
     image_b64: str, prompt: str, max_tokens: int = 512, temperature: float = 0.1
 ) -> dict:
-    if _use_trio_core():
-        result = _describe_trio_core(image_b64, prompt)
-        if result.get("error") == "HTTPStatusError" and get_config().vlm_api_base:
-            logger.warning(
-                "trio-core native describe endpoint unavailable; falling back to OpenAI-compatible API"
-            )
-            return _describe_openai(image_b64, prompt, max_tokens, temperature)
-        return result
-    return _describe_openai(image_b64, prompt, max_tokens, temperature)
-
-
-def _describe_trio_core(image_b64: str, prompt: str) -> dict:
     cfg = get_config()
     t0 = time.time()
     try:
@@ -63,7 +41,7 @@ def _describe_trio_core(image_b64: str, prompt: str) -> dict:
         text = data.get("text", data.get("description", ""))
         text = _strip_thinking(text)
         latency = (time.time() - t0) * 1000
-        logger.info("VLM describe (trio-core): %d chars, %.0fms", len(text), latency)
+        logger.info("VLM describe: %d chars, %.0fms", len(text), latency)
 
         return {
             "text": text,
@@ -73,107 +51,10 @@ def _describe_trio_core(image_b64: str, prompt: str) -> dict:
         }
     except Exception as e:
         latency = (time.time() - t0) * 1000
-        logger.error("VLM describe failed (trio-core, %.0fms): %s", latency, e)
+        logger.error("VLM describe failed (%.0fms): %s", latency, e)
         return {
             "text": "ERROR: VLM inference failed",
             "latency_ms": latency,
             "model": "trio-core",
-            "error": type(e).__name__,
-        }
-
-
-def _describe_openai(
-    image_b64: str, prompt: str, max_tokens: int = 512, temperature: float = 0.1
-) -> dict:
-    cfg = get_config()
-    t0 = time.time()
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
-                },
-                {"type": "text", "text": prompt},
-            ],
-        }
-    ]
-    try:
-        resp = httpx.post(
-            f"{cfg.vlm_api_base}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {cfg.vlm_api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": cfg.vlm_model,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-            },
-            timeout=120,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        text = data["choices"][0]["message"]["content"]
-        text = _strip_thinking(text)
-        latency = (time.time() - t0) * 1000
-        logger.info(
-            "VLM describe (openai): %d chars, %.0fms, model=%s",
-            len(text),
-            latency,
-            cfg.vlm_model,
-        )
-        return {
-            "text": text,
-            "latency_ms": latency,
-            "model": cfg.vlm_model,
-            "usage": data.get("usage", {}),
-        }
-    except Exception as e:
-        latency = (time.time() - t0) * 1000
-        logger.error("VLM describe failed (openai, %.0fms): %s", latency, e)
-        return {
-            "text": "ERROR: VLM inference failed",
-            "latency_ms": latency,
-            "model": cfg.vlm_model,
-            "error": type(e).__name__,
-        }
-
-
-def detect_objects(image_b64: str) -> dict:
-    """Detect objects via shared HTTP YOLO service only.
-
-    Local YOLO fallback is forbidden — if shared service is unavailable,
-    the function degrades gracefully (returns zero counts) rather than loading
-    heavy models in-process.
-    """
-    if not _use_trio_core():
-        logger.warning(
-            "Shared YOLO service not configured (TRIO_INFERENCE_URL not set) — "
-            "detection disabled. Configure shared service to enable detection."
-        )
-        return {"people_count": 0, "vehicle_count": 0, "by_class": {}, "crops_b64": []}
-
-    try:
-        resp = httpx.post(
-            f"{get_config().trio_inference_url}/api/inference/detect",
-            json={"image_b64": image_b64},
-            timeout=30,
-        )
-        resp.raise_for_status()
-        return resp.json()
-    except Exception as e:
-        logger.error(
-            "Shared YOLO service failed: %s — detection disabled. "
-            "Check TRIO_INFERENCE_URL health.",
-            e,
-        )
-        return {
-            "people_count": 0,
-            "vehicle_count": 0,
-            "by_class": {},
-            "crops_b64": [],
             "error": type(e).__name__,
         }

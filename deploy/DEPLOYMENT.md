@@ -34,7 +34,7 @@ Frontend (Next.js, Northflank) reads PG directly
 
 ```bash
 # Local dev
-cp .env.example .env        # fill in VLM_API_BASE, DATABASE_URL, etc.
+cp .env.example .env        # fill in DATABASE_URL, LLM_API_KEY, etc.
 python -m api.server         # auto-loads .env, auto-starts pipelines
 
 # Deploy to GPU server
@@ -160,9 +160,8 @@ Result: ~80% of VLM calls saved on stable scenes
 | Var | Required | Description |
 |-----|----------|-------------|
 | `DATABASE_URL` | Yes | Hetzner PG connection string |
-| `VLM_API_BASE` | Auto | Set by start.sh to `http://localhost:11565/v1` |
-| `VLM_MODEL` | Auto | `Qwen/Qwen2.5-VL-7B-Instruct` |
-| `TRIO_MODEL` | Auto | Same as VLM_MODEL |
+| `TRIO_INFERENCE_URL` | Auto | Set by start.sh to `http://localhost:11565` |
+| `TRIO_MODEL` | Auto | `Qwen/Qwen3-VL-4B-Instruct` |
 | `CORS_ORIGINS` | Auto | `*` |
 
 ### GitHub Secrets

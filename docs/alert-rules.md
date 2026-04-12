@@ -67,7 +67,7 @@ Example:
 
 ### Tier 2: LLM Semantic Matching (slower, ~1-5s)
 
-Uses the same OpenAI-compatible API configured for VLM (`VLM_API_BASE`, `VLM_API_KEY`, `VLM_MODEL`). Sends a text-only prompt asking the model to answer YES/NO whether the event matches the condition.
+Uses the LLM API (same as `LLM_BASE_URL`/`LLM_MODEL`). Sends a text-only prompt asking the model to answer YES/NO whether the event matches the condition.
 
 Falls back to NO MATCH if the LLM is unavailable.
 

@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Frozen evaluation harness for Trio Cortex autoresearch.
 
+DEPRECATED: This eval script relies on in-process VLM via cortex.describer.VLMDescriber,
+which has been removed. The pipeline now uses HTTP-based inference via trio-core.
+This file is retained for reference only and will not run without the removed modules.
+
+To evaluate pipeline quality, use the HTTP-based vlm_client against a running
+trio-core inference service instead.
+
 NEVER MODIFY THIS FILE — it is the source of truth.
 
 Loads ground_truth.json, runs the pipeline on each frame,

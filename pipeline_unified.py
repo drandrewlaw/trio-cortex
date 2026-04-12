@@ -211,7 +211,7 @@ class UnifiedPipeline:
         baseline = self.memory.get_baseline(self.camera_id, self.camera_name)
         logger.info(
             "Components ready (YOLO/V-JEPA in-process, VLM via %s) | Memory: %d episodes, %d obs, %d vehicles (%d regular)",
-            INFERENCE_URL or "VLM_API_BASE fallback",
+            "TRIO_INFERENCE_URL",
             len(self.memory.episodic),
             baseline.total_observations,
             len(baseline.known_vehicles),
