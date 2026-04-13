@@ -65,9 +65,13 @@ def _enable_auth(monkeypatch) -> None:
     )
 
 
-def _make_app(store: FakeStore) -> FastAPI:
+def _make_app(store: FakeStore, stream_manager=None) -> FastAPI:
     app = FastAPI()
     app.state.event_store = store
+    if stream_manager is not None:
+        app.state.stream_manager = stream_manager
+    else:
+        app.state.stream_manager = None
     app.include_router(cameras_router)
     return app
 
@@ -85,11 +89,6 @@ def test_camera_snapshot_returns_fresh_disk_snapshot_with_metadata(monkeypatch) 
     )
     app = _make_app(store)
 
-    async def _unexpected_capture(source_url: str) -> bytes:
-        raise AssertionError(f"unexpected live capture for {source_url}")
-
-    monkeypatch.setattr("api.routers.cameras._capture_snapshot", _unexpected_capture)
-
     with TestClient(app) as client:
         response = client.get(
             "/api/cameras/cam-edge/snapshot",
@@ -103,7 +102,9 @@ def test_camera_snapshot_returns_fresh_disk_snapshot_with_metadata(monkeypatch) 
     _snapshot_cache.clear()
 
 
-def test_camera_snapshot_recaptures_stale_disk_snapshot(monkeypatch) -> None:
+def test_camera_snapshot_returns_503_when_stale_disk_and_no_stream(
+    monkeypatch,
+) -> None:
     _snapshot_cache.clear()
     _enable_auth(monkeypatch)
     store = FakeStore(
@@ -115,29 +116,18 @@ def test_camera_snapshot_recaptures_stale_disk_snapshot(monkeypatch) -> None:
     )
     app = _make_app(store)
 
-    async def _capture_snapshot(source_url: str) -> bytes:
-        assert source_url == "rtsp://example.test/stream"
-        return b"live-frame"
-
-    monkeypatch.setattr("api.routers.cameras._capture_snapshot", _capture_snapshot)
-
     with TestClient(app) as client:
         response = client.get(
             "/api/cameras/cam-edge/snapshot",
             headers={"Authorization": "Bearer any-token"},
         )
 
-    assert response.status_code == 200
-    assert response.content == b"live-frame"
-    assert response.headers["x-frame-source"] == "live"
-    assert response.headers["x-frame-captured-at"].endswith("Z")
-    assert store.saved_snapshots == [
-        ("cam-edge", b"live-frame", response.headers["x-frame-captured-at"])
-    ]
+    assert response.status_code == 503
+    assert "offline" in response.json()["detail"].lower()
     _snapshot_cache.clear()
 
 
-def test_camera_snapshot_fresh_query_bypasses_memory_and_disk_cache(
+def test_camera_snapshot_fresh_query_bypasses_caches_uses_stream(
     monkeypatch,
 ) -> None:
     _snapshot_cache.clear()
@@ -149,7 +139,6 @@ def test_camera_snapshot_fresh_query_bypasses_memory_and_disk_cache(
             captured_at_epoch=time.time(),
         )
     )
-    app = _make_app(store)
 
     _snapshot_cache["cam-edge"] = CameraSnapshotRecord(
         jpeg_bytes=b"cached-frame",
@@ -157,11 +146,17 @@ def test_camera_snapshot_fresh_query_bypasses_memory_and_disk_cache(
         captured_at_epoch=time.time(),
     )
 
-    async def _capture_snapshot(source_url: str) -> bytes:
-        assert source_url == "rtsp://example.test/stream"
-        return b"forced-live-frame"
+    async def _fake_grab_frame(camera_id, st, manager):
+        return CameraSnapshotRecord(
+            jpeg_bytes=b"stream-frame",
+            captured_at="2026-04-11T12:00:02Z",
+            captured_at_epoch=time.time(),
+        )
 
-    monkeypatch.setattr("api.routers.cameras._capture_snapshot", _capture_snapshot)
+    monkeypatch.setattr(
+        "api.routers.cameras._grab_stream_frame_from_manager", _fake_grab_frame
+    )
+    app = _make_app(store, stream_manager=object())
 
     with TestClient(app) as client:
         response = client.get(
@@ -170,11 +165,61 @@ def test_camera_snapshot_fresh_query_bypasses_memory_and_disk_cache(
         )
 
     assert response.status_code == 200
-    assert response.content == b"forced-live-frame"
-    assert response.headers["x-frame-source"] == "live"
-    assert store.saved_snapshots == [
-        ("cam-edge", b"forced-live-frame", response.headers["x-frame-captured-at"])
-    ]
+    assert response.content == b"stream-frame"
+    assert response.headers["x-frame-source"] == "stream"
+    _snapshot_cache.clear()
+
+
+def test_camera_snapshot_returns_503_when_no_stream_manager(monkeypatch) -> None:
+    _snapshot_cache.clear()
+    _enable_auth(monkeypatch)
+    store = FakeStore()
+    app = _make_app(store, stream_manager=None)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/cameras/cam-edge/snapshot",
+            headers={"Authorization": "Bearer any-token"},
+        )
+
+    assert response.status_code == 503
+    _snapshot_cache.clear()
+
+
+def test_camera_snapshot_uses_stream_when_disk_stale(
+    monkeypatch,
+) -> None:
+    _snapshot_cache.clear()
+    _enable_auth(monkeypatch)
+    store = FakeStore(
+        disk_snapshot=CameraSnapshotRecord(
+            jpeg_bytes=b"stale-frame",
+            captured_at="2026-04-11T11:00:00Z",
+            captured_at_epoch=time.time() - SNAPSHOT_TTL - 5,
+        )
+    )
+
+    async def _fake_grab_frame(camera_id, st, manager):
+        return CameraSnapshotRecord(
+            jpeg_bytes=b"stream-frame",
+            captured_at="2026-04-11T12:00:00Z",
+            captured_at_epoch=time.time(),
+        )
+
+    monkeypatch.setattr(
+        "api.routers.cameras._grab_stream_frame_from_manager", _fake_grab_frame
+    )
+    app = _make_app(store, stream_manager=object())
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/cameras/cam-edge/snapshot",
+            headers={"Authorization": "Bearer any-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.content == b"stream-frame"
+    assert response.headers["x-frame-source"] == "stream"
     _snapshot_cache.clear()
 
 

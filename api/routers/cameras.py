@@ -17,6 +17,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from api.routers.auth import require_auth
 from api.store import CameraSnapshotRecord
+from cortex.stream.exceptions import FrameCaptureError
+from cortex.stream.types import SessionState
 
 from api.console_models import CameraIn, CameraOut, IntentConfigOut, IntentRequest
 
@@ -198,6 +200,49 @@ async def _capture_and_store_snapshot(
     captured_at = _snapshot_now()
     snapshot = _put_cached_snapshot(camera_id, frame_bytes, captured_at)
     await store.save_camera_snapshot(camera_id, frame_bytes, captured_at=captured_at)
+    return snapshot
+
+
+async def _grab_stream_frame_from_manager(
+    camera_id: str, store, manager
+) -> CameraSnapshotRecord | None:
+    """Grab a JPEG from an active stream session via the StreamManager.
+
+    Returns a CameraSnapshotRecord if a frame was captured, or None if
+    no active session exists for this camera.
+    """
+    sessions = manager.find_sessions_by_camera(camera_id)
+    active_session = next(
+        (
+            s
+            for s in sessions
+            if s.state == SessionState.ACTIVE and s.media_buffer is not None
+        ),
+        None,
+    )
+
+    if active_session is None:
+        return None
+
+    try:
+        result = await active_session.media_buffer.get_frame(timeout_seconds=5.0)
+    except FrameCaptureError:
+        logger.warning("Frame decode failed for camera %s stream session", camera_id)
+        return None
+
+    if result is None:
+        return None
+
+    frame_arr, _ts = result
+    ok, jpeg_buf = cv2.imencode(".jpg", frame_arr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    if not ok:
+        logger.warning("JPEG encode failed for camera %s", camera_id)
+        return None
+
+    jpeg_bytes = bytes(jpeg_buf.tobytes())
+    captured_at = _snapshot_now()
+    snapshot = _put_cached_snapshot(camera_id, jpeg_bytes, captured_at)
+    await store.save_camera_snapshot(camera_id, jpeg_bytes, captured_at=captured_at)
     return snapshot
 
 
@@ -416,35 +461,40 @@ async def configure_intent(
 async def camera_snapshot(
     request: Request, camera_id: str, user: dict = Depends(require_auth)
 ):
-    """Capture a live snapshot from a camera, with in-memory + disk caching."""
+    """Return a snapshot for a camera.
+
+    Resolution order:
+      1. In-memory cache (30s TTL) — instant, no I/O
+      2. Disk cache (30s TTL) — file read, no ffmpeg
+      3. Active stream session → MediaBuffer.get_frame() → JPEG encode
+      4. No active session → 503 (camera offline)
+    """
     store = _get_store(request)
-    cam = await _verify_camera_ownership(camera_id, request, store)
+    await _verify_camera_ownership(camera_id, request, store)
     force_fresh = request.query_params.get("fresh", "").lower() in {"1", "true", "yes"}
 
     if not force_fresh:
-        # 1. Check in-memory cache
         cached = _get_cached_snapshot(camera_id)
         if cached is not None:
             return _snapshot_response(cached, "memory_cache")
 
-        # 2. Check disk cache (survives restarts) when still fresh
         disk_snapshot = await store.get_camera_snapshot_record(camera_id)
         if disk_snapshot is not None and _snapshot_is_fresh(disk_snapshot):
             _cache_snapshot_record(camera_id, disk_snapshot)
             return _snapshot_response(disk_snapshot, "disk_cache")
 
-    # 3. Capture fresh snapshot
-    try:
-        snapshot = await _capture_and_store_snapshot(
-            camera_id, cam["source_url"], store
-        )
-    except asyncio.TimeoutError:
-        raise HTTPException(504, "Snapshot capture timed out")
-    except Exception as e:
-        logger.error("Snapshot error for camera %s: %s", camera_id, e)
-        raise HTTPException(502, f"Snapshot failed: {e}")
+    stream_manager = getattr(request.app.state, "stream_manager", None)
 
-    return _snapshot_response(snapshot, "live")
+    if stream_manager is not None:
+        snapshot = await _grab_stream_frame_from_manager(
+            camera_id, store, stream_manager
+        )
+        if snapshot is not None:
+            return _snapshot_response(snapshot, "stream")
+
+    raise HTTPException(
+        503, f"Camera {camera_id} is offline — no active stream session"
+    )
 
 
 # ── Auto-Calibration ─────────────────────────────────────────────────────────
