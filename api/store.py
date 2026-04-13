@@ -70,6 +70,9 @@ class EventStore:
             self._pg_url,
             min_size=1,
             max_size=5,
+            max_idle=30,  # prune connections idle > 30s (before server idle_session_timeout kills them)
+            max_lifetime=300,  # force-refresh after 5min regardless
+            timeout=30,  # wait up to 30s to get a connection from pool
             open=False,
         )
         await self._pg_pool.open()
