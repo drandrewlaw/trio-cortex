@@ -1,11 +1,24 @@
 from __future__ import annotations
 
 import base64
+import os
 
 import cv2
 import numpy as np
 import torch
 from dataclasses import dataclass
+
+# PyTorch defaults to 1 thread per CPU core, which causes massive idle CPU
+# from GIL contention and CUDA sync polling.  Cap at max(total_cpus / 4, 1).
+try:
+    _total_cpus = os.cpu_count() or 1
+    _capped = max(_total_cpus // 4, 1)
+    if torch.get_num_threads() > _capped:
+        torch.set_num_threads(_capped)
+    if torch.get_num_interop_threads() > _capped:
+        torch.set_num_interop_threads(_capped)
+except (RuntimeError, ValueError):
+    pass
 
 
 @dataclass(slots=True)
