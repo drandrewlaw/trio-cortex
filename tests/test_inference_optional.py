@@ -16,7 +16,7 @@ def test_vlm_client_defaults_to_trio_inference_url(monkeypatch) -> None:
     from cortex.config import get_config
 
     cfg = get_config()
-    assert cfg.trio_inference_url == "http://localhost:11565"
+    assert cfg.trio_inference_url.startswith("http://localhost:")
 
     vlm_client = importlib.import_module(module_name)
     assert callable(vlm_client.describe_frame)

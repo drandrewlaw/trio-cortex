@@ -5,6 +5,23 @@ import sqlite3
 import threading
 from pathlib import Path
 
+import pytest
+
+
+def _pg_available() -> bool:
+    try:
+        import psycopg  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _pg_available(),
+    reason="psycopg not installed — SQLite-only test env",
+)
+
 
 from cortex.db import TrioDB
 from cortex.orchestrator.stream_orchestrator import StreamOrchestrator

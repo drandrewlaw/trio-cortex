@@ -206,15 +206,10 @@ def create_app() -> FastAPI:
         auth,
         auto_alerts,
         cameras,
-        chat,
         entities,
         events,
         stream,
-        insights,
-        intelligence,
         metrics,
-        report_export,
-        reports,
         system_metrics,
     )
 
@@ -224,13 +219,8 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
     app.include_router(metrics.router)
     app.include_router(analytics.router)
-    app.include_router(insights.router)
-    app.include_router(intelligence.router)
-    app.include_router(reports.router)
-    app.include_router(report_export.router)
     app.include_router(alerts.router)
     app.include_router(auto_alerts.router)
-    app.include_router(chat.router)
     app.include_router(system_metrics.router)
     app.include_router(stream.router)
 

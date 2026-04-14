@@ -20,10 +20,6 @@ def __getattr__(name: str):
         from cortex.synthesis import SynthesisEngine
 
         return SynthesisEngine
-    if name == "InsightExtractor":
-        from cortex.insights import InsightExtractor
-
-        return InsightExtractor
     if name == "AgentMemory":
         from cortex.memory import AgentMemory
 

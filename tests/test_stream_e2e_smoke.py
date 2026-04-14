@@ -1,11 +1,29 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
+
+import pytest
 
 from fastapi.testclient import TestClient
 
 from api.server import create_app
+
+
+def _pg_available() -> bool:
+    try:
+        import psycopg  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _pg_available(),
+    reason="psycopg_pool not installed — SQLite-only test env",
+)
 
 
 class FakeProvider:
