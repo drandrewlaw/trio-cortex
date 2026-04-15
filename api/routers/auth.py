@@ -493,7 +493,36 @@ async def get_me(
 
 
 @router.post("/api/auth/logout")
-async def logout():
+async def logout(authorization: str | None = Header(None)):
+    """Invalidate the current session.
+
+    Deletes the session row from the database and evicts the bearer token
+    from the in-memory cache so the token cannot be reused.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        return {"status": "ok"}
+
+    token = authorization[len("Bearer "):]
+
+    # 1. Evict from in-memory cache immediately
+    _session_cache.pop(token, None)
+
+    # 2. Delete the session row from the database
+    pool = _get_pg_pool()
+    if pool is not None:
+        try:
+            import psycopg_pool as _  # noqa: F401
+
+            with pool.connection() as conn:
+                conn.execute("DELETE FROM session WHERE token = %s", (token,))
+        except ImportError:
+            try:
+                pool.execute("DELETE FROM session WHERE token = %s", (token,))
+            except Exception as exc:
+                logger.warning("Auth: failed to delete session on logout: %s", exc)
+        except Exception as exc:
+            logger.warning("Auth: failed to delete session on logout: %s", exc)
+
     return {"status": "ok"}
 
 
