@@ -15,6 +15,7 @@ import logging
 import os
 import time
 
+import bcrypt
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
@@ -250,24 +251,51 @@ router = APIRouter(tags=["console-auth"])
 # API Key validation (X-API-Key header)
 # ---------------------------------------------------------------------------
 
-# Cache: key_hash -> (record, expire_ts)
+# Cache: raw_key -> (record, expire_ts)
 _api_key_cache: dict[str, tuple[dict, float]] = {}
 _API_KEY_CACHE_TTL = 120  # seconds
 
 
-def _hash_api_key(raw_key: str) -> str:
-    """SHA-256 hash an API key for lookup."""
+def _hash_api_key_sha256(raw_key: str) -> str:
+    """Legacy SHA-256 hash for backwards compatibility."""
     return hashlib.sha256(raw_key.encode()).hexdigest()
+
+
+def _hash_api_key_bcrypt(raw_key: str) -> str:
+    """Bcrypt hash an API key for secure storage."""
+    return bcrypt.hashpw(raw_key.encode(), bcrypt.gensalt()).decode()
+
+
+def _verify_api_key_bcrypt(raw_key: str, hashed: str) -> bool:
+    """Verify a raw API key against a bcrypt hash."""
+    try:
+        return bcrypt.checkpw(raw_key.encode(), hashed.encode())
+    except Exception:
+        return False
+
+
+def _key_prefix(raw_key: str) -> str:
+    """First 8 characters of the API key, used as a lookup prefix."""
+    return raw_key[:8]
+
+
+def _is_bcrypt_hash(h: str) -> bool:
+    """Check whether a stored hash is bcrypt (starts with $2b$)."""
+    return h.startswith("$2b$")
 
 
 def _lookup_api_key(raw_key: str) -> dict | None:
     """Validate an API key against the api_keys table in PG.
 
+    Supports two hash formats during transition:
+    - **Legacy (SHA-256):** exact match on key_hash column.
+    - **Bcrypt:** lookup by key_prefix column, then verify with bcrypt.
+
     Returns dict with id, user_id, tenant, enabled or None.
     """
-    key_hash = _hash_api_key(raw_key)
-
-    cached = _api_key_cache.get(key_hash)
+    # --- cache check (keyed on the raw key itself) ---
+    cache_key = raw_key
+    cached = _api_key_cache.get(cache_key)
     if cached and cached[1] > time.time():
         return cached[0]
 
@@ -275,45 +303,69 @@ def _lookup_api_key(raw_key: str) -> dict | None:
     if pool is None:
         return None
 
+    prefix = _key_prefix(raw_key)
+    sha256_hash = _hash_api_key_sha256(raw_key)
+
+    # Query: find rows matching either the legacy SHA-256 hash OR the new
+    # key_prefix.  This keeps the migration window seamless.
+    query = """
+        SELECT id, user_id, tenant, enabled, key_hash
+        FROM api_keys
+        WHERE key_hash = %s
+           OR key_prefix = %s
+    """
+
+    matched_row = None
+
     try:
         import psycopg_pool as _  # noqa: F401
 
         with pool.connection() as conn:
-            row = conn.execute(
-                """
-                SELECT id, user_id, tenant, enabled
-                FROM api_keys WHERE key_hash = %s
-                """,
-                (key_hash,),
-            ).fetchone()
-            if row:
+            rows = conn.execute(query, (sha256_hash, prefix)).fetchall()
+            matched_row = _match_api_key_row(rows, raw_key, sha256_hash)
+            if matched_row:
                 conn.execute(
                     "UPDATE api_keys SET last_used_at = NOW() WHERE id = %s",
-                    (row[0],),
+                    (matched_row[0],),
                 )
     except ImportError:
-        row = pool.execute(
-            "SELECT id, user_id, tenant, enabled FROM api_keys WHERE key_hash = %s",
-            (key_hash,),
-        ).fetchone()
-        if row:
+        rows = pool.execute(query, (sha256_hash, prefix)).fetchall()
+        matched_row = _match_api_key_row(rows, raw_key, sha256_hash)
+        if matched_row:
             pool.execute(
-                "UPDATE api_keys SET last_used_at = NOW() WHERE id = %s", (row[0],)
+                "UPDATE api_keys SET last_used_at = NOW() WHERE id = %s",
+                (matched_row[0],),
             )
 
-    if not row:
-        _api_key_cache.pop(key_hash, None)
+    if not matched_row:
+        _api_key_cache.pop(cache_key, None)
         return None
 
     record = {
-        "id": row[0],
-        "user_id": row[1],
-        "tenant": row[2],
-        "enabled": row[3],
+        "id": matched_row[0],
+        "user_id": matched_row[1],
+        "tenant": matched_row[2],
+        "enabled": matched_row[3],
     }
 
-    _api_key_cache[key_hash] = (record, time.time() + _API_KEY_CACHE_TTL)
+    _api_key_cache[cache_key] = (record, time.time() + _API_KEY_CACHE_TTL)
     return record
+
+
+def _match_api_key_row(
+    rows: list[tuple], raw_key: str, sha256_hash: str
+) -> tuple | None:
+    """From candidate rows, return the one whose hash matches the raw key."""
+    for row in rows:
+        stored_hash = row[4]
+        if _is_bcrypt_hash(stored_hash):
+            if _verify_api_key_bcrypt(raw_key, stored_hash):
+                return row
+        else:
+            # Legacy SHA-256 comparison
+            if stored_hash == sha256_hash:
+                return row
+    return None
 
 
 # ---------------------------------------------------------------------------
